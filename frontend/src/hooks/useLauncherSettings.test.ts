@@ -1,0 +1,120 @@
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LauncherSettings } from '../types/launcher'
+
+const updateSingleSetting = vi.fn()
+const persistTheme = vi.fn()
+let snapshot: Record<string, unknown>
+
+function buildSnapshot(overrides: Record<string, unknown> = {}) {
+  return {
+    theme: 'dark',
+    language: 'zh-Hans',
+    windowWidth: 1280,
+    windowHeight: 800,
+    windowMaximized: false,
+    updateChannel: 'stable',
+    downloadMirrorEnabled: true,
+    launchJavaPath: 'C:/java/bin/java.exe',
+    launchMaxMemoryMb: 8192,
+    launchMinMemoryMb: 2048,
+    launchAutoDownloadJava: false,
+    launchJvmPreset: 'standard',
+    launchFullscreen: false,
+    launchResolutionWidth: 854,
+    launchResolutionHeight: 480,
+    launchCloseOnLaunch: false,
+    updatedAtMs: 100,
+    enabled: true,
+    storageKind: 'sqlite',
+    pathKind: 'appRoot',
+    initErrorCode: '',
+    ...overrides,
+  }
+}
+
+vi.mock('../services/settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/settings')>()
+  return {
+    ...actual,
+    fetchSettingsSnapshot: vi.fn(async () => snapshot),
+    persistTheme: (...args: unknown[]) => persistTheme(...args),
+    updateSingleSetting: (...args: unknown[]) => updateSingleSetting(...args),
+  }
+})
+
+import { useLauncherSettings, LOCAL_ONLY_FIELDS } from './useLauncherSettings'
+
+describe('useLauncherSettings 持久化字段', () => {
+  beforeEach(() => {
+    snapshot = buildSnapshot()
+    updateSingleSetting.mockReset().mockResolvedValue({})
+    persistTheme.mockReset().mockResolvedValue(true)
+  })
+
+  it('回显 SQLite 中已持久化的启动设置字段', async () => {
+    snapshot = buildSnapshot({
+      launchMinMemoryMb: 3072,
+      launchAutoDownloadJava: true,
+      launchJvmPreset: 'aikar',
+      launchFullscreen: true,
+      launchResolutionWidth: 1600,
+      launchResolutionHeight: 900,
+      launchCloseOnLaunch: true,
+    })
+    const { result } = renderHook(() => useLauncherSettings())
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    expect(result.current.settings.minMemoryMb).toBe(3072)
+    expect(result.current.settings.autoDownloadJava).toBe(true)
+    expect(result.current.settings.jvmPreset).toBe('aikar')
+    expect(result.current.settings.fullscreen).toBe(true)
+    expect(result.current.settings.resolutionWidth).toBe(1600)
+    expect(result.current.settings.resolutionHeight).toBe(900)
+    expect(result.current.settings.closeOnLaunch).toBe(true)
+  })
+
+  it('修改已开放设置时逐项写入后端，未开放字段保持仅本地且不写入', async () => {
+    const { result } = renderHook(() => useLauncherSettings())
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    updateSingleSetting.mockClear()
+    const next: LauncherSettings = {
+      ...result.current.settings,
+      minMemoryMb: 4096,
+      autoDownloadJava: true,
+      jvmPreset: 'zgc',
+      fullscreen: true,
+      resolutionWidth: 1920,
+      resolutionHeight: 1080,
+      closeOnLaunch: true,
+      // 以下字段尚未开放：只应更新本地状态，不得发给后端伪装成已保存。
+      enableDiscordRPC: true,
+      instancesDirectory: 'D:/fake/instances',
+    }
+    act(() => { result.current.updateSettings(next) })
+    await waitFor(() => expect(result.current.lastSavedAt).not.toBeNull())
+    expect(result.current.saveError).toBeNull()
+    const calls = updateSingleSetting.mock.calls.map((call) => [call[0], call[1]])
+    expect(calls).toEqual(expect.arrayContaining([
+      ['launch.minMemoryMb', 4096],
+      ['launch.autoDownloadJava', true],
+      ['launch.jvmPreset', 'zgc'],
+      ['launch.fullscreen', true],
+      ['launch.resolutionWidth', 1920],
+      ['launch.resolutionHeight', 1080],
+      ['launch.closeOnLaunch', true],
+    ]))
+    expect(calls.some(([key]) => key === 'launch.enableDiscordRPC' || key === 'launch.instancesDirectory')).toBe(false)
+  })
+
+  it('尚未开放的字段保留在 LOCAL_ONLY_FIELDS 中供界面显示「尚未支持」', () => {
+    expect([...LOCAL_ONLY_FIELDS]).toEqual(expect.arrayContaining([
+      'enableDiscordRPC',
+      'instancesDirectory',
+      'javaRuntimeDirectory',
+      'accentTheme',
+    ]))
+    for (const supported of ['minMemoryMb', 'autoDownloadJava', 'jvmPreset', 'fullscreen', 'resolutionWidth', 'resolutionHeight', 'closeOnLaunch']) {
+      expect([...LOCAL_ONLY_FIELDS]).not.toContain(supported)
+    }
+  })
+})

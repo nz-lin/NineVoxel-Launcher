@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/errors'
 import React, { useEffect, useState } from 'react';
 import {
   Settings,
@@ -81,6 +82,8 @@ interface SettingsViewProps {
   saveError?: string | null;
   /** 最近一次成功写入后端的时间戳；变化即表示刚刚保存成功。 */
   lastSavedAt?: number | null;
+  /** 仅本会话有效、后端尚无对应持久化能力的字段名。 */
+  unsupportedFields?: readonly string[];
   javaRuntimes: JavaRuntime[];
   onOpenJavaManager: () => void;
   onOpenFolder: (path: string) => void;
@@ -90,6 +93,8 @@ interface SettingsViewProps {
    * 0 或未提供表示未知：滑块回退到保守上限，界面不得假装知道机器有多大。
    */
   totalMemoryMb?: number;
+  /** 当前选中实例：用于重建前显示该实例核心的磁盘空间预估。 */
+  selectedInstanceId?: string;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -98,10 +103,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   saving = false,
   saveError = null,
   lastSavedAt = null,
+  unsupportedFields = [],
   javaRuntimes,
   onOpenJavaManager,
   onOpenFolder,
-  totalMemoryMb
+  totalMemoryMb,
+  selectedInstanceId
 }) => {
   const [localSettings, setLocalSettings] = useState<LauncherSettings>(settings);
   const [savedBadge, setSavedBadge] = useState(false);
@@ -116,10 +123,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
    * 把进度条走到 100% 当成「成功」会在中途失败时给出错误结论。
    */
   const [rebuildProgress, setRebuildProgress] = useState<{ phase: string; ratio: number } | null>(null);
+  /** 重建确认框展示的磁盘空间预估；读取失败时为 null。 */
+  const [rebuildSpace, setRebuildSpace] = useState<{
+    needBytes: number; availableBytes: number; shortfallBytes: number; extraCacheBytes: number; sufficient: boolean; unknown?: boolean
+  } | null>(null);
   /** 清理未使用核心的确认框、进行状态与结果提示。 */
   const [confirmCleanupOpen, setConfirmCleanupOpen] = useState(false);
   const [cleanupBusy, setCleanupBusy] = useState(false);
   const [cleanupMessage, setCleanupMessage] = useState<string | null>(null);
+  /** 后端尚未支持的字段集合：对应控件禁用并如实提示「尚未支持」。 */
+  const unsupported = new Set(unsupportedFields);
 
   // 滑块上限与刻度按真实物理内存计算，不再写死一个数字。
   const memoryCeilingMb = resolveMemoryCeilingMb(totalMemoryMb);
@@ -168,8 +181,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [rebuildBusy]);
 
   /** 打开确认框：重建会整体替换核心目录，必须先让用户知道代价。 */
-  const handleRebuildCore = () => {
+  const handleRebuildCore = async () => {
     if (rebuildBusy) return;
+    setRebuildSpace(null);
+    if (selectedInstanceId) {
+      try {
+        setRebuildSpace(await instanceService.previewCoreSpace(selectedInstanceId));
+      } catch {
+        setRebuildSpace(null);
+      }
+    }
     setConfirmRebuildOpen(true);
   };
 
@@ -194,7 +215,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           setCleanupMessage(`已回收 ${removed.length} 个版本，释放 ${megabytes} MB。`);
         }
       } catch (cause) {
-        setCleanupMessage(cause instanceof Error ? cause.message : String(cause));
+        setCleanupMessage(errorMessage(cause));
       } finally {
         setCleanupBusy(false);
       }
@@ -214,7 +235,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           `已重建 ${result.versions} 个版本、${result.files} 个文件（${megabytes} MB）。`
         );
       } catch (cause) {
-        setRebuildMessage(cause instanceof Error ? cause.message : String(cause));
+        setRebuildMessage(errorMessage(cause));
       } finally {
         setRebuildBusy(false);
         // 结束后清掉进度：留着 100% 的条会让人以为还可以再点一次同样的操作。
@@ -245,8 +266,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </h1>
           <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
-            配置主题外观、Java 运行路径、实例沙盒目录、全局物理内存分配与镜像下载线路
+            仅主题、Java 路径、默认最大内存与下载镜像开关会写入设置库；标注「尚未支持」的控件不会生效也不会保存。
           </p>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-semibold">
+              来源：global 全局设置（SQLite 持久化，启动时读取）
+            </span>
+            {unsupportedFields.length > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-semibold">
+                temporary / 尚未支持：{unsupportedFields.join('、')}（仅本次会话，不保存）
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
@@ -391,10 +422,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 type="checkbox"
                 checked={localSettings.autoDownloadJava}
+                disabled={unsupported.has('autoDownloadJava')}
                 onChange={(e) => handleSave({ ...localSettings, autoDownloadJava: e.target.checked })}
                 className="accent-emerald-500"
               />
-              <span>启动游戏时若缺失指定大版本 Java，自动从镜像源静默下载到 javaruntime/</span>
+              <span>
+                启动游戏时若缺失指定大版本 Java，自动从镜像源静默下载到 javaruntime/
+                {unsupported.has('autoDownloadJava') && <em className="ml-2 not-italic text-amber-600 dark:text-amber-400">尚未支持（仅本次会话）</em>}
+              </span>
             </label>
           </div>
         </div>
@@ -414,6 +449,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <button
               onClick={() => onOpenFolder(localSettings.instancesDirectory)}
+              disabled={unsupported.has('instancesDirectory')}
               className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <FolderOpen className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-400" />
@@ -426,13 +462,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span className="text-slate-500 dark:text-neutral-400">实例根目录: </span>
               <span className="text-slate-800 dark:text-neutral-200 font-semibold">{localSettings.instancesDirectory}</span>
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-neutral-500">独立沙盒目录结构</span>
+            <span className="text-[11px] text-slate-500 dark:text-neutral-500">
+              {unsupported.has('instancesDirectory') ? '尚未支持修改（当前为设计占位）' : '实例独立核心目录'}
+            </span>
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
             <p>
-              游戏的依赖库与资源统一存放在核心目录，由所有实例共享；
-              实例目录只保留存档、模组与配置。
+              每个实例默认拥有独立的 core 目录（versions、loaders、libraries、assets、core-index）；
+              启动只读取实例自己的核心，数据根下的核心目录仅作为下载缓存。
             </p>
             <p>
               删除实例不会立即释放核心磁盘空间：版本目录会保留到没有实例引用为止，
@@ -454,7 +492,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
             <button
-              onClick={handleRebuildCore}
+                    onClick={() => { void handleRebuildCore() }}
               disabled={rebuildBusy}
               className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer"
             >
@@ -590,10 +628,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
+          {/* 最小内存下限：与全局/实例内存配合，低于下限时启动前提升 */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-neutral-800 text-xs">
+            <div>
+              <span className="text-slate-700 dark:text-neutral-200 font-semibold">最小内存下限（MiB）</span>
+              <span className="ml-2 text-[10px] text-slate-500 dark:text-neutral-500">来源：global · 启动时生效</span>
+            </div>
+            <input
+              type="number"
+              min={512}
+              max={memoryCeilingMb}
+              step={512}
+              value={Number.isFinite(localSettings.minMemoryMb) ? localSettings.minMemoryMb : 2048}
+              disabled={unsupported.has('minMemoryMb')}
+              onChange={(e) => setLocalSettings({ ...localSettings, minMemoryMb: Number(e.target.value) })}
+              onBlur={(e) => handleSave({ ...localSettings, minMemoryMb: Number(e.currentTarget.value) })}
+              className="w-28 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono text-slate-800 dark:text-neutral-200 disabled:opacity-50"
+            />
+          </div>
+
           {/* JVM Presets */}
           <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-neutral-800">
             <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block">
               垃圾收集器预设 (GC Preset)
+              {unsupported.has('jvmPreset') && <span className="ml-2 font-normal text-amber-600 dark:text-amber-400">尚未支持（仅本次会话）</span>}
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {[
@@ -604,6 +662,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <button
                   key={preset.id}
                   type="button"
+                  disabled={unsupported.has('jvmPreset')}
                   onClick={() => handleSave({ ...localSettings, jvmPreset: preset.id })}
                   className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     localSettings.jvmPreset === preset.id
@@ -668,30 +727,63 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <input
                 type="checkbox"
                 checked={localSettings.fullscreen}
+                disabled={unsupported.has('fullscreen')}
                 onChange={(e) => handleSave({ ...localSettings, fullscreen: e.target.checked })}
                 className="accent-emerald-500"
               />
-              <span>启动游戏时自动全屏模式运行</span>
+              <span>启动游戏时自动全屏模式运行{unsupported.has('fullscreen') && <em className="ml-1 not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}</span>
             </label>
 
             <label className="flex items-center gap-2.5 text-slate-700 dark:text-neutral-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={localSettings.closeOnLaunch}
+                disabled={unsupported.has('closeOnLaunch')}
                 onChange={(e) => handleSave({ ...localSettings, closeOnLaunch: e.target.checked })}
                 className="accent-emerald-500"
               />
-              <span>游戏启动后自动最小化到系统托盘</span>
+              <span>游戏成功启动后最小化启动器主窗口{unsupported.has('closeOnLaunch') && <em className="ml-1 not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}</span>
             </label>
+
+            <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-700 dark:text-neutral-300">
+              <span className="font-semibold">游戏窗口分辨率 <span className="ml-1 font-normal text-[10px] text-slate-500 dark:text-neutral-500">来源：global · 启动时作为 --width/--height</span></span>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-500 dark:text-neutral-400">宽</span>
+                <input
+                  type="number"
+                  min={320}
+                  max={7680}
+                  value={localSettings.resolutionWidth}
+                  disabled={unsupported.has('resolutionWidth')}
+                  onChange={(e) => setLocalSettings({ ...localSettings, resolutionWidth: Number(e.target.value) })}
+                  onBlur={(e) => handleSave({ ...localSettings, resolutionWidth: Number(e.currentTarget.value) })}
+                  className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono disabled:opacity-50"
+                />
+              </label>
+              <label className="flex items-center gap-1.5">
+                <span className="text-slate-500 dark:text-neutral-400">高</span>
+                <input
+                  type="number"
+                  min={240}
+                  max={4320}
+                  value={localSettings.resolutionHeight}
+                  disabled={unsupported.has('resolutionHeight')}
+                  onChange={(e) => setLocalSettings({ ...localSettings, resolutionHeight: Number(e.target.value) })}
+                  onBlur={(e) => handleSave({ ...localSettings, resolutionHeight: Number(e.currentTarget.value) })}
+                  className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono disabled:opacity-50"
+                />
+              </label>
+            </div>
 
             <label className="flex items-center gap-2.5 text-slate-700 dark:text-neutral-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={localSettings.enableDiscordRPC}
+                disabled={unsupported.has('enableDiscordRPC')}
                 onChange={(e) => handleSave({ ...localSettings, enableDiscordRPC: e.target.checked })}
                 className="accent-emerald-500"
               />
-              <span>启用 Discord Rich Presence 状态同步</span>
+              <span>启用 Discord Rich Presence 状态同步{unsupported.has('enableDiscordRPC') && <em className="ml-1 not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}</span>
             </label>
           </div>
         </div>
@@ -700,7 +792,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {confirmRebuildOpen && (
         <ConfirmDialog
           title="重建游戏核心"
-          message="将按已安装清单重新生成共享核心，并替换当前的 libraries、assets、versions 与 loaders。过程中请勿退出启动器；有游戏运行时请先退出。"
+          message={`将按当前选中实例的安装清单重建该实例自己的 core 目录，其他实例与共享下载缓存不受影响。过程中请勿退出启动器；该实例有游戏运行时会被拒绝。${
+            rebuildSpace
+              ? rebuildSpace.unknown
+                ? ' 无法读取当前磁盘可用空间，将在开始重建前再次检查。'
+                : ` 预计需要 ${(rebuildSpace.needBytes / 1048576).toFixed(1)} MB，当前可用 ${(rebuildSpace.availableBytes / 1048576).toFixed(1)} MB，${rebuildSpace.sufficient ? '空间充足' : `缺少 ${(rebuildSpace.shortfallBytes / 1048576).toFixed(1)} MB`}；独立 core 会在下载缓存之外额外占用约 ${(rebuildSpace.extraCacheBytes / 1048576).toFixed(1)} MB 副本。`
+              : ''
+          }`}
           confirmLabel="开始重建"
           onConfirm={confirmRebuildCore}
           onCancel={() => setConfirmRebuildOpen(false)}
@@ -719,3 +817,4 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     </div>
   );
 };
+

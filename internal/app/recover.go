@@ -7,11 +7,14 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/content"
 	"example.com/ninevoxel/launcher/internal/core"
 	"example.com/ninevoxel/launcher/internal/logging"
 )
@@ -29,6 +32,58 @@ func logger() *logging.Logger {
 		appLogger = logging.Default.WithComponent("app")
 	})
 	return appLogger
+}
+
+// recoverContentTransactions 恢复各实例未完成的内容事务并清理孤儿临时文件。
+func recoverContentTransactions() {
+	root, rootErr := artifact.DataRoot()
+	if rootErr != nil {
+		return
+	}
+	recovered, err := content.RecoverAllContentTransactions(root)
+	if err != nil {
+		logger().Warn("内容事务恢复失败", logging.Fields{
+			Event:     "content.transaction.recover.failed",
+			ErrorCode: "CONTENT_TXN_001",
+		})
+		return
+	}
+	if recovered > 0 {
+		logger().Info("已完成内容事务恢复", logging.Fields{
+			Event: "content.transaction.recover",
+			Attributes: map[string]string{
+				"recovered": strconv.Itoa(recovered),
+			},
+		})
+	}
+}
+
+// recoverInstanceCoreRebuilds 恢复各实例 core 中未完成的重建事务。
+func recoverInstanceCoreRebuilds() {
+	root, rootErr := artifact.DataRoot()
+	if rootErr != nil {
+		return
+	}
+	instancesDir := filepath.Join(root, "instances")
+	entries, err := os.ReadDir(instancesDir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "inst-") {
+			continue
+		}
+		coreRoot := filepath.Join(instancesDir, entry.Name(), "core")
+		if info, statErr := os.Stat(coreRoot); statErr != nil || !info.IsDir() {
+			continue
+		}
+		if recoverErr := core.RecoverRebuild(coreRoot); recoverErr != nil {
+			logger().Warn("实例核心重建事务恢复失败", logging.Fields{
+				Event:     "core.rebuild.instance.recover.failed",
+				ErrorCode: "CORE_REBUILD_003",
+			})
+		}
+	}
 }
 
 // recoverCoreRebuild 回滚上次未完成的核心重建事务。

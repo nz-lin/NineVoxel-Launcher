@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -66,6 +67,24 @@ type Instance struct {
 	InstallTaskID        string  `json:"installTaskId"`
 	VersionID            string  `json:"versionId"`
 	CreatedAtMS          int64   `json:"createdAtMs"`
+	// 内容统计来自实例目录真实扫描（不是前端写死的 0）。
+	ModsCount         int `json:"modsCount"`
+	ShaderCount       int `json:"shaderCount"`
+	ResourcePackCount int `json:"resourcePackCount"`
+	// LastPlayedMS 与 PlayTimeSeconds 可选：当前尚未记录时省略。
+	LastPlayedMS    int64  `json:"lastPlayedMs,omitempty"`
+	PlayTimeSeconds int64  `json:"playTimeSeconds,omitempty"`
+	LastOutcome     string `json:"lastOutcome,omitempty"`
+
+	// 以下是列表快速路径返回的「上一次核心核验」派生字段（不写入 instance.json）：
+	// VerificationStatus 为 ok / damaged / incomplete / unknown。
+	VerificationStatus string `json:"verificationStatus,omitempty"`
+	// VerificationInProgress 表示后台核验正在进行，界面显示「正在校验核心」。
+	VerificationInProgress bool `json:"verificationInProgress,omitempty"`
+	// VerificationCheckedAtMs 是最近一次核验完成时间（Unix 毫秒）。
+	VerificationCheckedAtMs int64 `json:"verificationCheckedAtMs,omitempty"`
+	// VerificationProblemCount 是最近一次核验发现的问题文件数。
+	VerificationProblemCount int `json:"verificationProblemCount,omitempty"`
 }
 
 type List struct {
@@ -141,12 +160,40 @@ type InstanceService struct {
 	// installCancels / installDone 用于在删除实例时停止正在进行的安装。
 	installCancels map[string]context.CancelFunc
 	installDone    map[string]chan struct{}
+	// reconciledNames 记录最近一次完整对账时的活跃实例目录名集合。
+	reconciledNames string
+	// verificationCache 是核心完整性核验的持久化缓存（见 verification.go）。
+	verificationCache map[string]CoreVerificationCache
+	// verificationGenerations 按实例递增，使修复/重建/删除时晚到的后台结果作废。
+	verificationGenerations map[string]uint64
+	// verificationInFlight 标记正在后台核验的实例，避免重复遍历。
+	verificationInFlight map[string]bool
 }
 
 var openInstanceDirectory = func(target string) error { return platform.Current.Directory.OpenDirectory(target) }
 
+// defaultInstanceService 供应用退出钩子取消并等待所有安装 worker。
+var defaultInstanceService *InstanceService
+
 func NewWailsService() application.Service {
-	return application.NewService(&InstanceService{dbProvider: database.Default})
+	service := &InstanceService{dbProvider: database.Default}
+	defaultInstanceService = service
+	// 真实游玩统计：launch 在 Cmd.Wait() 返回并完成 finalize 后回调持久化。
+	// 由实例服务负责写入 instance.json 与 SQLite 索引，避免 launch 反向依赖。
+	launch.SetPlaySessionRecorder(func(record launch.PlaySessionRecord) {
+		if err := service.RecordPlaySession(record); err != nil {
+			// 统计写入失败不影响游戏退出与后续操作，仅记录告警由调用方日志系统处理。
+			_ = err
+		}
+	})
+	return application.NewService(service)
+}
+
+// ShutdownDefaultInstanceService 取消安装/下载并等待实例服务工作协程退出。
+func ShutdownDefaultInstanceService() {
+	if service := defaultInstanceService; service != nil {
+		_ = service.ServiceShutdown()
+	}
 }
 
 func (s *InstanceService) openLocked() error {
@@ -206,6 +253,10 @@ func (s *InstanceService) openLocked() error {
 		s.cancel()
 		return err
 	}
+	// 载入上次进程持久化的核心核验缓存：manifest 未变时重启后的首次列表
+	// 也能走快速路径，不再对数千文件重新 stat。
+	s.loadCoreVerificationCacheLocked()
+	s.reconciledNames = s.activeInstanceNamesLocked()
 	items, err := s.listLocked()
 	if err != nil {
 		closeOwnedDB()
@@ -239,6 +290,11 @@ func (s *InstanceService) ServiceShutdown() error {
 	s.closed = true
 	if s.cancel != nil {
 		s.cancel()
+	}
+	for _, cancel := range s.installCancels {
+		if cancel != nil {
+			cancel()
+		}
 	}
 	s.mu.Unlock()
 	s.workers.Wait()
@@ -323,28 +379,9 @@ func (s *InstanceService) listLocked() (List, error) {
 	// 也会把「核心暂时不可访问」误记成「实例未安装」。
 	for index := range result.Items {
 		result.Items[index] = s.withActualInstallState(result.Items[index])
+		result.Items[index] = s.fillContentStats(result.Items[index])
 	}
 	return result, nil
-}
-
-// withActualInstallState 用核心现状修正实例的安装状态。
-//
-// 只处理「清单说已安装、但核心里找不到对应版本」这一种情况：其余状态
-// （安装中、失败、未安装）由各自的流程维护，不应在这里覆盖。
-func (s *InstanceService) withActualInstallState(item Instance) Instance {
-	if item.InstallationState != "installed" {
-		return item
-	}
-	versionID := strings.TrimSpace(item.VersionID)
-	if versionID == "" {
-		versionID = strings.TrimSpace(item.MCVersion)
-	}
-	if coreVersionInstalled(s.root, versionID) {
-		return item
-	}
-	item.InstallationState = "not_installed"
-	item.InstallationProgress = 0
-	return item
 }
 
 func (s *InstanceService) getLocked(id string) (Instance, error) {
@@ -697,10 +734,59 @@ func (s *InstanceService) ListInstances() (List, error) {
 	if err := s.openLocked(); err != nil {
 		return List{}, err
 	}
-	if err := s.reconcileLocked(); err != nil {
-		return List{}, err
+	// 列表是前端安装/启动轮询的高频只读入口。只有活跃实例目录集合发生变化
+	//（新建/外部删除/移入回收站）时才做完整对账；集合未变时跳过重复扫描
+	// 与逐实例 upsert，避免进度轮询与创建/保存操作争抢写锁。
+	names := s.activeInstanceNamesLocked()
+	needsReconcile := names != s.reconciledNames
+	var current List
+	if !needsReconcile {
+		var listErr error
+		current, listErr = s.listLocked()
+		if listErr != nil {
+			return List{}, listErr
+		}
+		for _, item := range current.Items {
+			if !containsActiveName(names, item.ID) {
+				needsReconcile = true
+				break
+			}
+		}
 	}
-	return s.listLocked()
+	if needsReconcile {
+		if err := s.reconcileLocked(); err != nil {
+			return List{}, err
+		}
+		s.reconciledNames = names
+		return s.listLocked()
+	}
+	return current, nil
+}
+
+func containsActiveName(names, target string) bool {
+	for _, name := range strings.Split(names, "\x00") {
+		if name == target {
+			return true
+		}
+	}
+	return false
+}
+
+// activeInstanceNamesLocked 返回 instances 目录下形如实例目录的名字集合签名。
+func (s *InstanceService) activeInstanceNamesLocked() string {
+	entries, err := os.ReadDir(filepath.Join(s.root, instancesRootRel))
+	if err != nil {
+		return ""
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() && validateInstanceID(name) {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, "\x00")
 }
 
 func (s *InstanceService) CreateInstance(c Config) (Instance, error) {
@@ -729,6 +815,10 @@ func (s *InstanceService) CreateInstance(c Config) (Instance, error) {
 	instanceDir := filepath.Dir(dir)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return Instance{}, errors.New("创建实例目录失败")
+	}
+	if err := s.ensureInstanceCoreDirs(id); err != nil {
+		_ = os.RemoveAll(instanceDir)
+		return Instance{}, err
 	}
 	if err := writeInstanceManifest(instanceDir, manifestFromInstance(item, 0)); err != nil {
 		_ = os.RemoveAll(instanceDir)
@@ -772,6 +862,9 @@ func (s *InstanceService) UpdateInstance(req UpdateRequest) (Instance, error) {
 	}
 	item, err := s.getLocked(req.InstanceID)
 	if err != nil {
+		return Instance{}, err
+	}
+	if err := s.checkInstanceMutableLocked(item.ID); err != nil {
 		return Instance{}, err
 	}
 	if err := s.requireGroupLocked(c.Partition); err != nil {
@@ -840,6 +933,10 @@ func (s *InstanceService) DeleteInstance(req IDRequest) (List, error) {
 			s.mu.Unlock()
 			return List{}, err
 		}
+	}
+	if err := s.checkInstanceMutableLocked(item.ID); err != nil {
+		s.mu.Unlock()
+		return List{}, err
 	}
 	cancel := s.installCancels[item.ID]
 	done := s.installDone[item.ID]
@@ -934,11 +1031,17 @@ func directoryWritable(directory string) bool {
 // 几十到几百毫秒后释放。重试几次可以避免「明明没在玩游戏却删不掉」。
 // 长期占用（游戏仍在运行）重试也无效，由调用方给出占用提示。
 func renameWithRetry(source, target string) error {
+	return renameWithRetryUsing(os.Rename, time.Sleep, source, target)
+}
+
+// renameWithRetryUsing 是可注入重命名/等待函数的实现：正常路径成功时只调用
+// 一次 rename，不执行任何退避等待；失败才按 80ms 起步、倍增、最多 5 次重试。
+func renameWithRetryUsing(rename func(string, string) error, wait func(time.Duration), source, target string) error {
 	const attempts = 5
 	delay := 80 * time.Millisecond
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
-		if err := os.Rename(source, target); err == nil {
+		if err := rename(source, target); err == nil {
 			return nil
 		} else {
 			lastErr = err
@@ -947,7 +1050,7 @@ func renameWithRetry(source, target string) error {
 		if attempt == attempts-1 {
 			break
 		}
-		time.Sleep(delay)
+		wait(delay)
 		delay *= 2
 	}
 	return lastErr
@@ -957,6 +1060,9 @@ func renameWithRetry(source, target string) error {
 func (s *InstanceService) deleteInstanceLocked(item Instance) (List, error) {
 	if item.InstallationState == "installing" {
 		return List{}, errors.New("正在取消安装，请稍后重试")
+	}
+	if err := s.checkInstanceMutableLocked(item.ID); err != nil {
+		return List{}, err
 	}
 	game, err := s.gameDir(item)
 	if err != nil {
@@ -1016,6 +1122,8 @@ func (s *InstanceService) deleteInstanceLocked(item Instance) (List, error) {
 		}
 		return List{}, errors.New("移除实例失败")
 	}
+	// 已删除实例的核验缓存（含落盘记录）必须一起失效，避免还原/新建后复用旧结果。
+	s.invalidateCoreVerificationLocked(item.ID)
 	return s.listLocked()
 }
 
@@ -1037,6 +1145,9 @@ func (s *InstanceService) InstallInstance(req IDRequest) (Instance, error) {
 func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 	if item.InstallationState == "installing" {
 		return item, nil
+	}
+	if err := s.checkInstanceMutableLocked(item.ID); err != nil {
+		return Instance{}, err
 	}
 	if _, err := s.gameDir(item); err != nil {
 		return Instance{}, err
@@ -1063,8 +1174,12 @@ func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 			close(done)
 			cancelInstall()
 			s.mu.Lock()
-			delete(s.installCancels, item.ID)
-			delete(s.installDone, item.ID)
+			// 只清理属于本 worker 的登记：取消后立即重试会先写入新的
+			// cancel/done，旧 worker 晚到的 defer 不能把新上下文删掉。
+			if s.installDone[item.ID] == done {
+				delete(s.installCancels, item.ID)
+				delete(s.installDone, item.ID)
+			}
 			s.mu.Unlock()
 		}()
 		install := s.installer
@@ -1078,7 +1193,10 @@ func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 		if readErr != nil {
 			return
 		}
-		if err != nil {
+		if installCtx.Err() != nil {
+			latest.InstallationState = "failed"
+			latest.InstallationError = "安装已取消，可重试安装。"
+		} else if err != nil {
 			latest.InstallationState = "failed"
 			latest.InstallationError = err.Error()
 		} else {
@@ -1089,7 +1207,35 @@ func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 		if saveErr := s.saveLocked(latest); saveErr != nil {
 			return
 		}
+		// 安装/取消/失败都可能改变核心布局；主动失效核验缓存，下次列表
+		// 会重新在后台核验（失败/取消后不展示旧的「完整」结论）。
+		s.invalidateCoreVerificationLocked(item.ID)
 	}()
+	return item, nil
+}
+
+// CancelInstall 取消一个正在排队/下载/执行的实例安装任务。
+// 取消会同时终止该实例操作组下的下载队列任务；后台 worker 会在清理后
+// 将状态写为 failed（可重试），由前端轮询或实例列表刷新观察。
+func (s *InstanceService) CancelInstall(req IDRequest) (Instance, error) {
+	s.mu.Lock()
+	if err := s.openLocked(); err != nil {
+		s.mu.Unlock()
+		return Instance{}, err
+	}
+	item, err := s.getLocked(req.InstanceID)
+	if err != nil {
+		s.mu.Unlock()
+		return Instance{}, err
+	}
+	cancel := s.installCancels[item.ID]
+	if item.InstallationState != "installing" || cancel == nil {
+		s.mu.Unlock()
+		return item, errors.New("该实例没有正在进行的安装任务")
+	}
+	s.mu.Unlock()
+	cancel()
+	_ = download.CancelDownloadOperation(item.ID)
 	return item, nil
 }
 

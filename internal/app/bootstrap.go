@@ -10,9 +10,13 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"sync"
+	"time"
 
 	"example.com/ninevoxel/launcher/internal/account"
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/content"
 	"example.com/ninevoxel/launcher/internal/download"
 	"example.com/ninevoxel/launcher/internal/instance"
 	"example.com/ninevoxel/launcher/internal/launch"
@@ -182,6 +186,7 @@ func Options(in Bootstrap) application.Options {
 	// 账号 SPI 首期：在运行时服务之后追加账号服务（只追加注册，不改变已有顺序）。
 	in = RegisterAccountService(in)
 	in.Services = append(in.Services, loader.NewWailsService())
+	in.Services = append(in.Services, content.NewWailsService())
 	in.Services = append(in.Services, instance.NewWailsService())
 
 	// 账号子系统与启动链路的唯一衔接点：把「账号 id → 启动身份」的解析器注入
@@ -197,21 +202,11 @@ func Options(in Bootstrap) application.Options {
 		if err != nil {
 			return launch.InstanceLaunchConfig{}, err
 		}
-		return launch.InstanceLaunchConfig{
-			GameDirectory:       config.GameDirectory,
-			MCVersion:           config.MCVersion,
-			PatchDirectory:      config.PatchDirectory,
-			MemoryMB:            config.MemoryMB,
-			JVMArgs:             config.JVMArgs,
-			JavaMode:            config.JavaMode,
-			CustomJavaPath:      config.CustomJavaPath,
-			CustomJavaRuntimeID: config.CustomJavaRuntimeID,
-			Installed:           config.Installed,
-		}, nil
+		return instanceToLaunchConfig(config), nil
 	})
 	launch.SetJavaRuntimeResolvers(runtime.ResolveRuntimeExecutable, runtime.ResolveSelectedRuntimeExecutable)
-	// 按版本要求的 Java 大版本自动匹配：没有显式全局 Java 时的默认路径。
-	launch.SetJavaMajorResolver(runtime.ResolveRuntimeExecutableForMajor)
+	// 严格按版本要求的大版本自动匹配：缺失时如实报错并触发下载流程，不静默用更高版本替代。
+	launch.SetJavaMajorResolver(runtime.ResolveRuntimeExecutableExactMajor)
 	instance.SetInstallJavaResolver(func(customPath, customRuntimeID, mcVersion string) (string, error) {
 		if customRuntimeID != "" {
 			return runtime.ResolveRuntimeExecutable(customRuntimeID)
@@ -224,9 +219,12 @@ func Options(in Bootstrap) application.Options {
 		}
 		// 没有显式配置时按版本要求自动匹配：安装器对 Java 版本同样敏感。
 		if major := launch.RequiredJavaMajorForVersion(mcVersion); major > 0 {
-			if path, majorErr := runtime.ResolveRuntimeExecutableForMajor(major); majorErr == nil {
+			if path, majorErr := runtime.ResolveRuntimeExecutableExactMajor(major); majorErr == nil {
 				return path, nil
 			}
+			// 严格匹配：缺少要求的大版本时不得静默用更高版本运行安装器
+			// （processor 行为与版本声明不一致时失败原因会被掩盖）。
+			return "", fmt.Errorf("该版本需要 Java %d 才能运行加载器安装器，请先安装或指定 Java %d", major, major)
 		}
 		return runtime.ResolveSelectedRuntimeExecutable()
 	})
@@ -249,6 +247,26 @@ func Options(in Bootstrap) application.Options {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
+	}
+}
+
+// instanceToLaunchConfig 是实例解析结果到启动器内部配置的唯一映射点。
+// 内存/JVM 的 custom/global 模式与自定义值必须完整透传，避免 UI 显示了
+// 实例值而真实 Java 命令仍在用全局默认值。
+func instanceToLaunchConfig(config instance.LaunchConfig) launch.InstanceLaunchConfig {
+	return launch.InstanceLaunchConfig{
+		GameDirectory:       config.GameDirectory,
+		CoreDirectory:       config.CoreDirectory,
+		MCVersion:           config.MCVersion,
+		PatchDirectory:      config.PatchDirectory,
+		MemoryMB:            config.MemoryMB,
+		MemoryMode:          config.MemoryMode,
+		JVMArgs:             config.JVMArgs,
+		JVMMode:             config.JVMMode,
+		JavaMode:            config.JavaMode,
+		CustomJavaPath:      config.CustomJavaPath,
+		CustomJavaRuntimeID: config.CustomJavaRuntimeID,
+		Installed:           config.Installed,
 	}
 }
 
@@ -295,6 +313,10 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	// 磁盘上会留下新旧混合的核心；必须在允许任何安装或启动之前回滚，
 	// 否则后续操作会基于一个自相矛盾的核心。
 	recoverCoreRebuild()
+	// 恢复上次未完成的内容安装/删除事务，并清理孤儿临时文件。
+	recoverContentTransactions()
+	// 恢复实例自己的 core 中未完成的重建事务。
+	recoverInstanceCoreRebuilds()
 
 	// 把重建进度事件的发射器绑定到应用实例。
 	//
@@ -322,7 +344,7 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	// 且该文件属 P1-01 授权范围，本卡不得修改。
 	// OnShutdown 是应用级的最后一个可执行点，覆盖面更完整。
 	wailsApp.OnShutdown(func() {
-		launch.ShutdownActiveLaunch()
+		shutdownApplicationServices(15 * time.Second)
 	})
 
 	// 就绪回调为 nil 时只做绑定，不注册事件监听（避免无意义的空回调）。
@@ -335,6 +357,36 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	wailsApp.Event.OnApplicationEvent(wailsEvents.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		onReady()
 	})
+}
+
+// shutdownApplicationServices 并行停止启动器持有的后台工作并等待退出：
+// 游戏进程、实例安装 worker、内容任务、下载队列全部取消，避免关窗后残留
+// 进程/连接/文件句柄。等待有硬上限，防止异常 goroutine 永久阻塞退出。
+func shutdownApplicationServices(timeout time.Duration) {
+	shutdowns := []func(){
+		launch.ShutdownActiveLaunch,
+		instance.ShutdownDefaultInstanceService,
+		content.ShutdownDefaultContentService,
+		download.ShutdownDownloadQueue,
+	}
+	done := make(chan struct{})
+	go func() {
+		var wg sync.WaitGroup
+		for _, shutdown := range shutdowns {
+			wg.Add(1)
+			go func(run func()) {
+				defer wg.Done()
+				defer func() { _ = recover() }()
+				run()
+			}(shutdown)
+		}
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+	}
 }
 
 // 应用元信息常量：应用名同时用于 macOS 菜单栏与默认关于窗口。

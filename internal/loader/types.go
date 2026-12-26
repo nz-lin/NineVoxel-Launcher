@@ -25,6 +25,9 @@ type Error struct {
 	Code      string `json:"code"`
 	Message   string `json:"message"`
 	Retryable bool   `json:"retryable"`
+	// Processor 仅在 Forge/NeoForge 安装步骤失败时填充，携带真实退出码、
+	// stdout/stderr 尾部与预期输出状态，供日志、诊断文件与界面定位原因。
+	Processor *ProcessorFailure `json:"processor,omitempty"`
 }
 
 func (e *Error) Error() string {

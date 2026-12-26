@@ -7,6 +7,7 @@
  *
  * 注意：日志内容在后端写入前已脱敏，前端只需展示，不做二次处理。
  */
+import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_PAGE_SIZE, fetchLogStatus, queryLogEntries } from '../services/logs';
 import type { LogStatus } from '../services/logs';
@@ -86,7 +87,7 @@ export function useLauncherLogs(level = ''): LauncherLogsState {
       setStatus(logStatus);
     } catch (cause) {
       if (cancelledRef.current) return;
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       if (!cancelledRef.current) setLoading(false);
     }
@@ -102,3 +103,4 @@ export function useLauncherLogs(level = ''): LauncherLogsState {
 
   return { entries, status, loading, error, reload };
 }
+

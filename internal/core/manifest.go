@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -29,6 +30,8 @@ const manifestSchemaVersion = 2
 const (
 	// GroupLibrary 是版本 JSON 声明的依赖库与 processor 的 classpath 依赖。
 	GroupLibrary = "library"
+	// GroupClient 是 Mojang 原版客户端 JAR（versions/<mc>/<mc>.jar）。
+	GroupClient = "client"
 	// GroupProcessor 是 processor 生成的产物（如 Forge 的 client jar）。
 	GroupProcessor = "processor"
 	// GroupVersionJSON 是版本元数据文件本身。
@@ -98,8 +101,12 @@ type Manifest struct {
 }
 
 // manifestPath 返回清单相对核心根的路径。
-func manifestPath(versionDir, versionID string) string {
-	return versionDir + "/" + versionID + "/" + manifestFileName
+//
+// versionDir 是版本目录相对核心根的完整路径（`versions/<id>` 或
+// `loaders/<id>`），清单直接位于该目录下；versionID 仅保留在签名中用于
+// 调用方语义对称，不参与路径拼接，避免生成 `<dir>/<id>/` 的重复层级。
+func manifestPath(versionDir, _ string) string {
+	return versionDir + "/" + manifestFileName
 }
 
 // FilesOfGroup 返回指定分组的文件列表。
@@ -269,24 +276,52 @@ func (r VerifyReport) ProblemFiles() []string {
 //
 // 参数 root 为已归一化的核心根；manifest 需先通过 Validate。
 func verifyManifest(root string, manifest Manifest, level VerifyLevel) (VerifyReport, error) {
+	report, _, err := verifyManifestWithSnapshot(context.Background(), root, manifest, level)
+	return report, err
+}
+
+// VerifyManifestWithSnapshot 校验清单并返回文件元数据快照指纹。
+//
+// 快照按清单顺序对每个条目的路径、存在性、大小与 mtime 做 SHA-256，
+// 用于判断「同一份清单下文件集合是否被改动过」。调用方负责先 ReadManifest。
+// ctx 允许后台核验在应用退出或实例被修复/重建时快速中止。
+func VerifyManifestWithSnapshot(ctx context.Context, root string, manifest Manifest, level VerifyLevel) (VerifyReport, string, error) {
+	if err := manifest.Validate(); err != nil {
+		return VerifyReport{}, "", err
+	}
+	return verifyManifestWithSnapshot(ctx, root, manifest, level)
+}
+
+// verifyManifestWithSnapshot 按指定深度校验并生成快照指纹。
+func verifyManifestWithSnapshot(ctx context.Context, root string, manifest Manifest, level VerifyLevel) (VerifyReport, string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	report := VerifyReport{Level: level}
+	digest := sha256.New()
 	for _, file := range manifest.RequiredFiles() {
+		if err := ctx.Err(); err != nil {
+			return VerifyReport{}, "", err
+		}
 		absolute, resolveErr := artifact.ResolveInsideRoot(root, file.Path)
 		if resolveErr != nil {
-			return VerifyReport{}, fmt.Errorf("清单路径无法解析：%s", file.Path)
+			return VerifyReport{}, "", fmt.Errorf("清单路径无法解析：%s", file.Path)
 		}
 		info, statErr := os.Stat(absolute)
 		if statErr != nil {
 			if os.IsNotExist(statErr) {
 				report.Missing = append(report.Missing, file.Path)
+				fmt.Fprintf(digest, "%s\x00missing\x00", file.Path)
 				continue
 			}
-			return VerifyReport{}, fmt.Errorf("无法读取核心文件：%s", file.Path)
+			return VerifyReport{}, "", fmt.Errorf("无法读取核心文件：%s", file.Path)
 		}
 		if !info.Mode().IsRegular() {
 			report.Missing = append(report.Missing, file.Path)
+			fmt.Fprintf(digest, "%s\x00nonregular\x00", file.Path)
 			continue
 		}
+		fmt.Fprintf(digest, "%s\x00regular\x00%d\x00%d\x00", file.Path, info.Size(), info.ModTime().UnixNano())
 		report.Checked++
 		if info.Size() != file.Size {
 			report.SizeMismatch = append(report.SizeMismatch, file.Path)
@@ -297,13 +332,13 @@ func verifyManifest(root string, manifest Manifest, level VerifyLevel) (VerifyRe
 		}
 		actual, hashErr := hashFile(absolute)
 		if hashErr != nil {
-			return VerifyReport{}, fmt.Errorf("无法计算核心文件哈希：%s", file.Path)
+			return VerifyReport{}, "", fmt.Errorf("无法计算核心文件哈希：%s", file.Path)
 		}
 		if !strings.EqualFold(actual, file.SHA256) {
 			report.HashMismatch = append(report.HashMismatch, file.Path)
 		}
 	}
-	return report, nil
+	return report, hex.EncodeToString(digest.Sum(nil)), nil
 }
 
 // hashFile 计算文件的 SHA-256（十六进制小写）。

@@ -482,7 +482,14 @@ func mergeInstallParent(child *installMergedVersion, parent *installVersionJSON)
 		child.AssetIndex = cloneAssetIndex(parent.AssetIndex)
 	}
 	if child.ClientDownload == nil {
-		child.ClientDownload = cloneDownload(parent.downloadsClient())
+		// 客户端 JAR 的定位必须跟随真正提供 downloads.client 的版本节点。
+		// Fabric/Quilt 的版本 JSON 只声明 inheritsFrom，不含自己的客户端下载；
+		// 若仍沿用链首 loader 的 ClientJarID，安装计划会把 Mojang 客户端 JAR
+		// 下载/记录成 loaders/<loader>/<loader>.jar，而继承启动只查父版本目录。
+		if parentDownload := parent.downloadsClient(); parentDownload != nil {
+			child.ClientDownload = cloneDownload(parentDownload)
+			child.ClientJarID = clientJarID(parent, parent.ID)
+		}
 	}
 	if child.MinecraftArguments == "" {
 		child.MinecraftArguments = parent.MinecraftArguments

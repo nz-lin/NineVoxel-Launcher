@@ -72,6 +72,9 @@ func (s *InstanceService) SaveVersionPatch(req SaveVersionPatchRequest) (Version
 	if err != nil {
 		return VersionPatchDocument{}, err
 	}
+	if err := s.checkInstanceMutableLocked(item.ID); err != nil {
+		return VersionPatchDocument{}, err
+	}
 	if item.InstallationState == "installing" {
 		return VersionPatchDocument{}, errors.New("实例正在安装，请等待完成后再修改版本覆盖")
 	}
@@ -110,6 +113,9 @@ func (s *InstanceService) DeleteVersionPatch(req IDRequest) (VersionPatchDocumen
 	}
 	item, err := s.getLocked(req.InstanceID)
 	if err != nil {
+		return VersionPatchDocument{}, err
+	}
+	if err := s.checkInstanceMutableLocked(item.ID); err != nil {
 		return VersionPatchDocument{}, err
 	}
 	versionID := launchVersionIDOf(item)

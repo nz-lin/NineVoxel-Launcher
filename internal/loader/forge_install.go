@@ -110,6 +110,11 @@ type ProcessorStep struct {
 
 // ForgeInstallPlan 是一次 Forge / NeoForge 安装的完整计划。
 type ForgeInstallPlan struct {
+	// Root 是本次安装使用的核心根目录（数据根）。
+	//
+	// processor 失败时的完整诊断（stdout/stderr 尾部、完整参数等）会写到
+	// <root>/logs 下，便于在真实 Windows 环境复现后离线分析。
+	Root string
 	// VersionID 是产出该加载器后的版本标识。
 	VersionID string
 	// MCVersion 是 profile 声明的 Minecraft 版本。
@@ -258,6 +263,7 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 	}
 
 	plan := ForgeInstallPlan{
+		Root:               root,
 		VersionID:          versionDocument.ID,
 		MCVersion:          profile.Minecraft,
 		VersionJSON:        versionBody,
@@ -778,11 +784,37 @@ func (r *forgeValueResolver) substitute(text string) (string, *Error) {
 	for round := 0; round < 8; round++ {
 		next, replaced := r.substituteOnce(result)
 		if !replaced {
-			return result, nil
+			break
 		}
 		result = next
 	}
+	// Forge 安装器还会把整段形如 `[group:artifact:version(:classifier)]` 的
+	// 参数替换为 libraries 下的绝对路径。真实 47.4.32 的第一个客户端 processor
+	// 就是 `--input [de.oceanlabs.mcp:mcp_config:...@zip]`；只替换 `{KEY}`
+	// 会把方括号坐标原样交给 Java，进程会以「找不到输入文件」非零退出。
+	trimmed := strings.TrimSpace(result)
+	if len(trimmed) > 2 && strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
+		resolved, err := r.resolveMavenReference(trimmed[1 : len(trimmed)-1])
+		if err != nil {
+			return "", err
+		}
+		return resolved, nil
+	}
 	return result, nil
+}
+
+// resolveMavenReference 把 `[group:artifact:version(:classifier)]` 解析为
+// libraries 下的绝对路径。它只用于参数/数据引用，不记为 processor 产物。
+func (r *forgeValueResolver) resolveMavenReference(coordinate string) (string, *Error) {
+	relative, pathErr := mavenArtifactPath(strings.TrimSpace(coordinate))
+	if pathErr != nil {
+		return "", installerError("官方安装配置包含无效的处理器参数坐标，文件可能已损坏。", false)
+	}
+	absolute, resolveErr := artifact.ResolveInsideRoot(r.root, artifact.DirLibraries+"/"+relative)
+	if resolveErr != nil {
+		return "", installerError("处理器参数引用的依赖库路径无效。", false)
+	}
+	return absolute, nil
 }
 
 // substituteOnce 做一轮替换，返回是否发生过替换。

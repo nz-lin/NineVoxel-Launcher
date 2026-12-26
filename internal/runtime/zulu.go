@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
 
@@ -58,7 +59,7 @@ var zuluHTTPClientFactory = newZuluHTTPClient
 
 // newZuluHTTPClient 构造带白名单与超时的 HTTP 客户端。
 func newZuluHTTPClient() *http.Client {
-	transport := &http.Transport{
+	transport := httpclient.UseHTTP11(&http.Transport{
 		Proxy: platform.ProxyFunc(),
 		DialContext: (&net.Dialer{
 			Timeout:   adoptiumDialTimeout,
@@ -67,7 +68,7 @@ func newZuluHTTPClient() *http.Client {
 		TLSHandshakeTimeout:   adoptiumDialTimeout,
 		ResponseHeaderTimeout: adoptiumOverallTimeout,
 		MaxIdleConnsPerHost:   2,
-	}
+	})
 	return &http.Client{
 		Transport:     transport,
 		CheckRedirect: checkZuluRedirect,

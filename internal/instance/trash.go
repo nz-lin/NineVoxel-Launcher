@@ -108,6 +108,7 @@ func (s *InstanceService) RestoreInstanceFromTrash(req TrashIDRequest) (List, er
 		_ = os.Rename(destination, source)
 		return List{}, err
 	}
+	s.invalidateCoreVerificationLocked(item.ID)
 	return s.listLocked()
 }
 

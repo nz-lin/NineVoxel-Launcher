@@ -38,8 +38,8 @@ func TestUninstallLoaderKeepsVersionReferencedByOthers(t *testing.T) {
 	}
 	loaderVersion := "0.16.14"
 	loaderID := "fabric-loader-" + loaderVersion + "-" + first.MCVersion
-	writeCoreVersion(t, s.root, first.MCVersion)
-	writeLoaderCoreVersion(t, s.root, loaderID)
+	writeCoreVersionWithManifest(t, s.root, first.MCVersion)
+	writeLoaderCoreVersionWithManifest(t, s.root, loaderID)
 
 	for _, item := range []Instance{first, second} {
 		updated := item
@@ -49,6 +49,9 @@ func TestUninstallLoaderKeepsVersionReferencedByOthers(t *testing.T) {
 		updated.InstallationState = "installed"
 		if err := s.saveLocked(updated); err != nil {
 			t.Fatal(err)
+		}
+		if err := s.materializeInstanceCore(item.ID, loaderID, false); err != nil {
+			t.Fatalf("物化实例核心失败: %v", err)
 		}
 	}
 
@@ -84,8 +87,11 @@ func TestUninstallLoaderRemovesUnreferencedVersion(t *testing.T) {
 	}
 	loaderVersion := "0.16.14"
 	loaderID := "fabric-loader-" + loaderVersion + "-" + item.MCVersion
-	writeCoreVersion(t, s.root, item.MCVersion)
-	writeLoaderCoreVersion(t, s.root, loaderID)
+	writeCoreVersionWithManifest(t, s.root, item.MCVersion)
+	writeLoaderCoreVersionWithManifest(t, s.root, loaderID)
+	if err := s.materializeInstanceCore(item.ID, item.MCVersion, false); err != nil {
+		t.Fatalf("物化原版实例核心失败: %v", err)
+	}
 
 	updated := item
 	updated.Loader = "fabric"
@@ -140,7 +146,7 @@ func TestListInstancesReportsMissingCoreVersion(t *testing.T) {
 	}
 
 	// 补上核心版本后应恢复为已安装。
-	writeCoreVersion(t, s.root, item.MCVersion)
+	writeCoreVersionWithManifest(t, s.root, item.MCVersion)
 	list, err = s.ListInstances()
 	if err != nil {
 		t.Fatal(err)

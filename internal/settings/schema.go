@@ -67,6 +67,25 @@ const (
 	// 上限给到 1 TiB 只是防垃圾输入——**真实可用上限由界面按本机物理内存动态计算**，
 	// 存储层不知道也不该知道运行它的是哪台机器。
 	KeyLaunchMaxMemoryMb = "launch.maxMemoryMb"
+
+	// KeyLaunchMinMemoryMb 为实例/全局最小内存下限（MiB）：启动解析内存时不会低于该值。
+	KeyLaunchMinMemoryMb = "launch.minMemoryMb"
+
+	// KeyLaunchAutoDownloadJava 表示启动前缺少 Java 时自动下载启动器管理的运行时。
+	KeyLaunchAutoDownloadJava = "launch.autoDownloadJava"
+
+	// KeyLaunchJVMPreset 为全局 JVM 垃圾回收预设（standard / aikar / zgc / shenandoah）。
+	KeyLaunchJVMPreset = "launch.jvmPreset"
+
+	// KeyLaunchFullscreen 表示启动游戏时追加 --fullscreen。
+	KeyLaunchFullscreen = "launch.fullscreen"
+
+	// KeyLaunchResolutionWidth 与 KeyLaunchResolutionHeight 为游戏窗口初始分辨率。
+	KeyLaunchResolutionWidth  = "launch.resolutionWidth"
+	KeyLaunchResolutionHeight = "launch.resolutionHeight"
+
+	// KeyLaunchCloseOnLaunch 表示游戏成功启动后最小化启动器主窗口。
+	KeyLaunchCloseOnLaunch = "launch.closeOnLaunch"
 )
 
 // 各设置项的合法取值。
@@ -109,6 +128,12 @@ const (
 	// MinLaunchMemoryMb 与 MaxLaunchMemoryMb 为 launch.maxMemoryMb 的闭区间。
 	MinLaunchMemoryMb = 2048
 	MaxLaunchMemoryMb = 1024 * 1024
+
+	// 游戏窗口分辨率的合法范围（与 Minecraft 可接受的窗口尺寸保持一致）。
+	MinLaunchResolutionWidth  = 320
+	MaxLaunchResolutionWidth  = 7680
+	MinLaunchResolutionHeight = 240
+	MaxLaunchResolutionHeight = 4320
 )
 
 // ===== 设置项错误码（接口冻结清单 §8.3）=====
@@ -262,6 +287,55 @@ var schemaDefinitions = []Schema{
 		MinInt:      MinLaunchMemoryMb,
 		MaxInt:      MaxLaunchMemoryMb,
 		Description: "全局默认最大分配内存（MiB）；真实上限由界面按物理内存动态计算。",
+	},
+	{
+		Key:         KeyLaunchMinMemoryMb,
+		Kind:        KindInt,
+		Default:     2048,
+		MinInt:      512,
+		MaxInt:      MaxLaunchMemoryMb,
+		Description: "启动时的最小内存下限（MiB）；全局与实例取值低于该值时会提升到该值。",
+	},
+	{
+		Key:         KeyLaunchAutoDownloadJava,
+		Kind:        KindBool,
+		Default:     false,
+		Description: "启动前缺少 Java 时是否自动下载启动器管理的运行时（默认关闭，避免未经确认消耗流量）。",
+	},
+	{
+		Key:            KeyLaunchJVMPreset,
+		Kind:           KindString,
+		Default:        "standard",
+		AllowedStrings: []string{"standard", "aikar", "zgc", "shenandoah"},
+		Description:    "全局 JVM 垃圾回收预设；实例选择自定义 JVM 参数时不叠加全局预设。",
+	},
+	{
+		Key:         KeyLaunchFullscreen,
+		Kind:        KindBool,
+		Default:     false,
+		Description: "启动游戏时传入 --fullscreen。",
+	},
+	{
+		Key:         KeyLaunchResolutionWidth,
+		Kind:        KindInt,
+		Default:     854,
+		MinInt:      MinLaunchResolutionWidth,
+		MaxInt:      MaxLaunchResolutionWidth,
+		Description: "启动游戏时的窗口宽度（像素），对应 --width。",
+	},
+	{
+		Key:         KeyLaunchResolutionHeight,
+		Kind:        KindInt,
+		Default:     480,
+		MinInt:      MinLaunchResolutionHeight,
+		MaxInt:      MaxLaunchResolutionHeight,
+		Description: "启动游戏时的窗口高度（像素），对应 --height。",
+	},
+	{
+		Key:         KeyLaunchCloseOnLaunch,
+		Kind:        KindBool,
+		Default:     false,
+		Description: "游戏成功启动后最小化启动器主窗口。",
 	},
 }
 

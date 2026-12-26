@@ -34,6 +34,9 @@ type instanceManifest struct {
 	VersionID            string  `json:"versionId,omitempty"`
 	CreatedAtMS          int64   `json:"createdAtMs"`
 	TrashedAtMS          int64   `json:"trashedAtMs,omitempty"`
+	LastPlayedMS         int64   `json:"lastPlayedMs,omitempty"`
+	PlayTimeSeconds      int64   `json:"playTimeSeconds,omitempty"`
+	LastOutcome          string  `json:"lastOutcome,omitempty"`
 	needsRewrite         bool
 }
 
@@ -50,6 +53,9 @@ func manifestFromInstance(item Instance, trashedAtMS int64) instanceManifest {
 		VersionID:            item.VersionID,
 		CreatedAtMS:          item.CreatedAtMS,
 		TrashedAtMS:          trashedAtMS,
+		LastPlayedMS:         item.LastPlayedMS,
+		PlayTimeSeconds:      item.PlayTimeSeconds,
+		LastOutcome:          item.LastOutcome,
 	}
 }
 
@@ -65,6 +71,9 @@ func (m instanceManifest) toInstance(folderPath string) Instance {
 		InstallTaskID:        m.InstallTaskID,
 		VersionID:            m.VersionID,
 		CreatedAtMS:          m.CreatedAtMS,
+		LastPlayedMS:         m.LastPlayedMS,
+		PlayTimeSeconds:      m.PlayTimeSeconds,
+		LastOutcome:          m.LastOutcome,
 	}
 }
 

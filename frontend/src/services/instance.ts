@@ -17,6 +17,17 @@ export interface CoreRebuildProgress {
   progress: number
 }
 
+/** 实例核心操作前的磁盘空间预估（字节）。 */
+export interface CoreSpacePreview {
+  needBytes: number
+  availableBytes: number
+  shortfallBytes: number
+  marginBytes: number
+  extraCacheBytes: number
+  sufficient: boolean
+  unknown?: boolean
+}
+
 export type InstanceConfig = Pick<Instance, 'name' | 'mcVersion' | 'loader' | 'loaderVersion' | 'partition' | 'icon' | 'memoryMode' | 'memoryMb' | 'jvmMode' | 'jvmArgs' | 'javaMode' | 'description' | 'isFavorite' | 'customJavaPath' | 'customJavaRuntimeId'>
 
 function config(input: InstanceConfig): Config {
@@ -32,12 +43,30 @@ function config(input: InstanceConfig): Config {
   }
 }
 
-function toInstance(item: StoredInstance): Instance {
+export function toInstance(item: StoredInstance): Instance {
+  // 核验状态字段由后端列表快速路径派生；旧绑定生成物可能尚未包含它们，
+  // 这里显式放宽读取并在缺失时给出安全默认值。
+  const verified = item as StoredInstance & {
+    verificationStatus?: string
+    verificationInProgress?: boolean
+    verificationCheckedAtMs?: number
+    verificationProblemCount?: number
+  }
   return {
     ...item, loader: item.loader as Instance['loader'], loaderVersion: item.loaderVersion || '', installedLoaders: [],
-    playTimeMinutes: 0, lastPlayed: '从未运行', modsCount: 0,
+    // 统计来自后端真实扫描；尚无记录时如实显示「暂无记录」，不伪造运行时长。
+    playTimeMinutes: item.playTimeSeconds ? Math.floor(item.playTimeSeconds / 60) : 0,
+    lastPlayed: item.lastPlayedMs ? new Date(item.lastPlayedMs).toLocaleDateString() : '暂无记录',
+    lastOutcome: item.lastOutcome,
+    modsCount: item.modsCount ?? 0,
+    shaderCount: item.shaderCount ?? 0,
+    resourcePackCount: item.resourcePackCount ?? 0,
     status: 'ready', isolatedDirectory: true,
     installationState: item.installationState as Instance['installationState'],
+    verificationStatus: (verified.verificationStatus as Instance['verificationStatus']) ?? 'unknown',
+    verificationInProgress: verified.verificationInProgress === true,
+    verificationCheckedAtMs: verified.verificationCheckedAtMs ?? undefined,
+    verificationProblemCount: verified.verificationProblemCount ?? 0,
     // 后端用枚举存储，前端用字符串字面量做展示与分支判断；
     // 空值（旧数据）统一归为「跟随全局」，与后端归一化行为一致。
     memoryMode: item.memoryMode === 'custom' ? 'custom' : 'global',
@@ -94,6 +123,8 @@ export const instanceService = {
   async openFolder(id: string) { await call(() => InstanceService.OpenInstanceFolder({ instanceId: id })) },
   async remove(id: string) { await call(() => InstanceService.DeleteInstance({ instanceId: id })) },
   async install(id: string) { return toInstance(await call(() => InstanceService.InstallInstance({ instanceId: id }))) },
+  /** 取消正在排队/下载/执行 processor 的实例安装任务。 */
+  async cancelInstall(id: string) { return toInstance(await call(() => InstanceService.CancelInstall({ instanceId: id }))) },
   async updateLoader(id: string, loader: Instance['loader'], loaderVersion: string) {
     return toInstance(await call(() => InstanceService.UpdateLoader({ instanceId: id, loader, loaderVersion })))
   },
@@ -130,6 +161,10 @@ export const instanceService = {
    */
   async cleanupUnusedCore() {
     return call(() => InstanceService.CleanupUnusedCoreForUser())
+  },
+  /** 预估重建当前实例核心所需的磁盘空间（只读，不写盘）。 */
+  async previewCoreSpace(instanceId: string): Promise<CoreSpacePreview> {
+    return call(() => InstanceService.PreviewInstanceCoreSpace({ instanceId }))
   },
   /** 读取实例的版本声明覆盖（patches/<versionId>.json）。 */
   async readVersionPatch(instanceId: string) {

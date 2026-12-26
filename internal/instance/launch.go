@@ -18,9 +18,13 @@ var launchDataRoot = artifact.DataRoot
 // game directory is an absolute path and must stay in the backend.
 type LaunchConfig struct {
 	GameDirectory string
+	// CoreDirectory 是实例自己的核心目录（instances/<id>/core）。
+	CoreDirectory string
 	MCVersion     string
 	MemoryMB      int
+	MemoryMode    launch.MemoryMode
 	JVMArgs       string
+	JVMMode       launch.JVMMode
 	// PatchDirectory 是实例补丁目录的绝对路径；空表示没有实例级覆盖。
 	PatchDirectory string
 	// JavaMode 决定 Java 来源；只在 managed / custom 时才采用下面两个字段。
@@ -74,6 +78,13 @@ func ResolveLaunchConfig(instanceID string) (LaunchConfig, error) {
 	if info, statErr := filepath.Abs(gameDirectory); statErr == nil {
 		gameDirectory = info
 	}
+	coreDirectory, coreErr := artifact.ResolveInsideRoot(root, instanceCoreRel(id))
+	if coreErr != nil {
+		return LaunchConfig{}, errors.New("实例核心目录无效")
+	}
+	if info, statErr := filepath.Abs(coreDirectory); statErr == nil {
+		coreDirectory = info
+	}
 
 	launchVersionID := strings.TrimSpace(manifest.VersionID)
 	if launchVersionID == "" {
@@ -82,13 +93,28 @@ func ResolveLaunchConfig(instanceID string) (LaunchConfig, error) {
 	if _, pathErr := artifact.ValidateRelativePath(launchVersionID); pathErr != nil || strings.ContainsAny(launchVersionID, `/\\:`) {
 		return LaunchConfig{}, errors.New("实例启动版本标识无效")
 	}
+	// 旧开发数据可能仍把版本放在共享核心：在实例首次解析启动配置时按清单
+	// 把必需文件迁移到实例自己的 core；之后启动只读取实例 core。
+	// 只有实例 core 从未物化（没有清单）时才迁移；已有清单但文件损坏时
+	// 不在这里静默重拷，交给校验/修复流程如实报告。
+	if manifest.InstallationState == "installed" && !instanceCoreHasManifest(root, id, launchVersionID) {
+		_ = migrateLegacyInstanceCore(root, id, launchVersionID)
+	}
 	installed := manifest.InstallationState == "installed" &&
-		coreVersionInstalled(root, launchVersionID)
+		instanceCoreVersionInstalled(root, id, launchVersionID)
 	// 模式字段可能为空（旧数据或前端的部分提交）：归一化为「跟随全局」，
 	// 避免空字符串在 switch 里落空后行为不确定。
 	javaMode := manifest.JavaMode
 	if javaMode != launch.JavaManaged && javaMode != launch.JavaCustom {
 		javaMode = launch.JavaFollowGlobal
+	}
+	memoryMode := manifest.MemoryMode
+	if memoryMode != launch.MemoryCustom {
+		memoryMode = launch.MemoryFollowGlobal
+	}
+	jvmMode := manifest.JVMMode
+	if jvmMode != launch.JVMCustom {
+		jvmMode = launch.JVMFollowGlobal
 	}
 	// 补丁目录只在存在时返回：不存在的目录交给 launch 侧按「无覆盖」处理，
 	// 而不是让每次读取都先 Stat 一个必然不存在的路径。
@@ -102,9 +128,12 @@ func ResolveLaunchConfig(instanceID string) (LaunchConfig, error) {
 	}
 	return LaunchConfig{
 		GameDirectory:       gameDirectory,
+		CoreDirectory:       coreDirectory,
 		MCVersion:           launchVersionID,
 		MemoryMB:            manifest.MemoryMB,
+		MemoryMode:          memoryMode,
 		JVMArgs:             manifest.JVMArgs,
+		JVMMode:             jvmMode,
 		PatchDirectory:      patchDirectory,
 		JavaMode:            javaMode,
 		CustomJavaPath:      manifest.CustomJavaPath,

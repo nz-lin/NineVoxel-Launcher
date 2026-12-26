@@ -90,6 +90,23 @@ type SettingsSnapshot struct {
 	// 物理内存动态计算，因此该值可能大于当前机器的内存（换机器后回显旧值）。
 	LaunchMaxMemoryMb int `json:"launchMaxMemoryMb"`
 
+	// LaunchMinMemoryMb 对应 `launch.minMemoryMb`：启动时的最小内存下限（MiB）。
+	LaunchMinMemoryMb int `json:"launchMinMemoryMb"`
+
+	// LaunchAutoDownloadJava 对应 `launch.autoDownloadJava`。
+	LaunchAutoDownloadJava bool `json:"launchAutoDownloadJava"`
+
+	// LaunchJVMPreset 对应 `launch.jvmPreset`。
+	LaunchJVMPreset string `json:"launchJvmPreset"`
+
+	// LaunchFullscreen / LaunchResolutionWidth / LaunchResolutionHeight 为游戏窗口参数。
+	LaunchFullscreen       bool `json:"launchFullscreen"`
+	LaunchResolutionWidth  int  `json:"launchResolutionWidth"`
+	LaunchResolutionHeight int  `json:"launchResolutionHeight"`
+
+	// LaunchCloseOnLaunch 对应 `launch.closeOnLaunch`：启动成功后最小化主窗口。
+	LaunchCloseOnLaunch bool `json:"launchCloseOnLaunch"`
+
 	// UpdatedAtMs 为最近一次写入时间（UTC Unix 毫秒）；从未写入时为 0。
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 
@@ -238,18 +255,25 @@ func (s *Service) Snapshot() (SettingsSnapshot, error) {
 // 对外结构也始终是类型正确的六个值。
 func (s *Service) buildSnapshotLocked() SettingsSnapshot {
 	result := SettingsSnapshot{
-		Theme:                 stringValue(s.snapshot, KeyAppearanceTheme, ThemeSystem),
-		Language:              stringValue(s.snapshot, KeyAppearanceLanguage, LocaleZhHans),
-		WindowWidth:           intValue(s.snapshot, KeyWindowWidth, 1120),
-		WindowHeight:          intValue(s.snapshot, KeyWindowHeight, 760),
-		WindowMaximized:       boolValue(s.snapshot, KeyWindowMaximized, false),
-		UpdateChannel:         stringValue(s.snapshot, KeyUpdateChannel, ChannelStable),
-		DownloadMirrorEnabled: boolValue(s.snapshot, KeyDownloadMirrorEnabled, false),
-		LaunchJavaPath:        stringValue(s.snapshot, KeyLaunchJavaPath, ""),
-		LaunchMaxMemoryMb:     intValue(s.snapshot, KeyLaunchMaxMemoryMb, 8192),
-		Enabled:               s.enabled,
-		PathKind:              s.pathStatus,
-		InitErrorCode:         s.initErr,
+		Theme:                  stringValue(s.snapshot, KeyAppearanceTheme, ThemeSystem),
+		Language:               stringValue(s.snapshot, KeyAppearanceLanguage, LocaleZhHans),
+		WindowWidth:            intValue(s.snapshot, KeyWindowWidth, 1120),
+		WindowHeight:           intValue(s.snapshot, KeyWindowHeight, 760),
+		WindowMaximized:        boolValue(s.snapshot, KeyWindowMaximized, false),
+		UpdateChannel:          stringValue(s.snapshot, KeyUpdateChannel, ChannelStable),
+		DownloadMirrorEnabled:  boolValue(s.snapshot, KeyDownloadMirrorEnabled, false),
+		LaunchJavaPath:         stringValue(s.snapshot, KeyLaunchJavaPath, ""),
+		LaunchMaxMemoryMb:      intValue(s.snapshot, KeyLaunchMaxMemoryMb, 8192),
+		LaunchMinMemoryMb:      intValue(s.snapshot, KeyLaunchMinMemoryMb, 2048),
+		LaunchAutoDownloadJava: boolValue(s.snapshot, KeyLaunchAutoDownloadJava, false),
+		LaunchJVMPreset:        stringValue(s.snapshot, KeyLaunchJVMPreset, "standard"),
+		LaunchFullscreen:       boolValue(s.snapshot, KeyLaunchFullscreen, false),
+		LaunchResolutionWidth:  intValue(s.snapshot, KeyLaunchResolutionWidth, 854),
+		LaunchResolutionHeight: intValue(s.snapshot, KeyLaunchResolutionHeight, 480),
+		LaunchCloseOnLaunch:    boolValue(s.snapshot, KeyLaunchCloseOnLaunch, false),
+		Enabled:                s.enabled,
+		PathKind:               s.pathStatus,
+		InitErrorCode:          s.initErr,
 	}
 
 	if s.enabled {
@@ -348,17 +372,24 @@ func (s *Service) emitSettingsChanged(keys []string, updatedAtMs int64) {
 // 而不是把「服务不可用」渲染成整页失败。
 func SnapshotOrDefault() SettingsSnapshot {
 	return SettingsSnapshot{
-		Theme:             ThemeSystem,
-		Language:          LocaleZhHans,
-		WindowWidth:       1120,
-		WindowHeight:      760,
-		WindowMaximized:   false,
-		UpdateChannel:     ChannelStable,
-		LaunchJavaPath:    "",
-		LaunchMaxMemoryMb: 8192,
-		Enabled:           false,
-		StorageKind:       StorageKindMemory,
-		PathKind:          PathKindUnavailable,
+		Theme:                  ThemeSystem,
+		Language:               LocaleZhHans,
+		WindowWidth:            1120,
+		WindowHeight:           760,
+		WindowMaximized:        false,
+		UpdateChannel:          ChannelStable,
+		LaunchJavaPath:         "",
+		LaunchMaxMemoryMb:      8192,
+		LaunchMinMemoryMb:      2048,
+		LaunchAutoDownloadJava: false,
+		LaunchJVMPreset:        "standard",
+		LaunchFullscreen:       false,
+		LaunchResolutionWidth:  854,
+		LaunchResolutionHeight: 480,
+		LaunchCloseOnLaunch:    false,
+		Enabled:                false,
+		StorageKind:            StorageKindMemory,
+		PathKind:               PathKindUnavailable,
 	}
 }
 

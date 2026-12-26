@@ -757,10 +757,12 @@ function toLaunchStopResult(value: unknown): LaunchStopResult {
  * @param value 原始字符串
  * @returns 合法结局；无法识别时为空字符串
  */
-function toLaunchOutcome(value: unknown): LaunchOutcome {
+export function toLaunchOutcome(value: unknown): LaunchOutcome {
   switch (value) {
     case 'exited_normally':
     case 'stopped_by_user':
+    case 'stop_timeout_killed':
+    case 'force_killed':
     case 'crashed':
       return value
     default:

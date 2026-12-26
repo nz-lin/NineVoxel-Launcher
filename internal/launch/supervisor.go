@@ -17,6 +17,7 @@ package launch
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -139,6 +140,12 @@ const (
 
 	// OutcomeStoppedByUser 表示用户请求停止后退出。
 	OutcomeStoppedByUser = "stopped_by_user"
+
+	// OutcomeStopTimeoutKilled 表示普通停止等待超时后升级为强制终止。
+	OutcomeStopTimeoutKilled = "stop_timeout_killed"
+
+	// OutcomeForceKilled 表示用户主动强制结束（或失败清理直接结束进程）。
+	OutcomeForceKilled = "force_killed"
 
 	// OutcomeCrashed 表示非零退出且非用户请求。
 	OutcomeCrashed = "crashed"
@@ -283,6 +290,9 @@ type launchRecord struct {
 	// versionID 为本次启动的版本 id（供 UI 展示）。
 	versionID string
 
+	// instanceID 为本次启动所属实例；为空表示不按实例启动（兼容旧调用）。
+	instanceID string
+
 	// gameDirectory 为游戏根目录（仅供内部日志，不返回前端）。
 	gameDirectory string
 
@@ -315,6 +325,15 @@ type supervisor struct {
 
 // globalSupervisor 是进程级 supervisor 单例。
 var globalSupervisor = &supervisor{}
+
+// postLaunchHook 在游戏进程成功进入 running 后调用（截至装配层注入）。
+// 用于实现「启动后最小化启动器」等界面行为；调用失败不影响启动本身。
+var postLaunchHook func()
+
+// SetPostLaunchHook 注入启动成功后的回调；nil 表示停用。
+func SetPostLaunchHook(hook func()) {
+	postLaunchHook = hook
+}
 
 // BindSupervisorEmitter 把事件发射器绑定给 supervisor。
 //
@@ -472,6 +491,36 @@ func currentLeaseManager() *core.LeaseManager {
 	return launchLeaseMgr
 }
 
+// InstanceActiveState 返回实例当前是否有尚未结束的启动生命周期。
+//
+// 只要实例对应的活动启动处于非终态（preparing / building_arguments /
+// starting_process / running / stopping 等），就返回 (state, true)。
+// 实例写入操作必须调用本函数并在活动期间拒绝修改，避免运行中的游戏
+// 读取到被替换、删除或改名后的内容文件。
+func InstanceActiveState(instanceID string) (string, bool) {
+	id := strings.TrimSpace(instanceID)
+	if id == "" {
+		return "", false
+	}
+	globalSupervisor.mu.Lock()
+	record := globalSupervisor.active
+	globalSupervisor.mu.Unlock()
+	if record == nil {
+		return "", false
+	}
+	record.mu.Lock()
+	defer record.mu.Unlock()
+	if record.instanceID != id {
+		return "", false
+	}
+	switch record.state {
+	case StateExited, StateFailed, StateCancelled:
+		return record.state, false
+	default:
+		return record.state, true
+	}
+}
+
 // acquireVersionLease 为即将启动的版本登记运行时租约。
 //
 // 必须在 `StartGameProcess` **之前**调用：若先启动进程再登记，中间存在一个
@@ -521,6 +570,7 @@ func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 		state:            StatePreparing,
 		stateChangedAtMs: time.Now().UTC().UnixMilli(),
 		versionID:        strings.TrimSpace(req.VersionID),
+		instanceID:       strings.TrimSpace(req.InstanceID),
 		gameDirectory:    strings.TrimSpace(req.GameDirectory),
 	}
 
@@ -631,6 +681,9 @@ func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 		go globalSupervisor.finishRecord(record, process, StateStopping, StopReasonStartupFailed, StopResultKilled, true)
 		return failLaunch(record, transErr)
 	}
+	if hook := postLaunchHook; hook != nil {
+		hook()
+	}
 
 	// 退出监视：**单一 goroutine** 调用 Cmd.Wait()（卡面第 5 条）。
 	go globalSupervisor.watchProcess(record, process)
@@ -712,14 +765,22 @@ func (s *supervisor) watchProcess(record *launchRecord, process *GameProcess) {
 	record.hasExitCode = true
 	record.endedAtMs = time.Now().UTC().UnixMilli()
 	stopRequested := record.stopRequested
+	stopResult := record.stopResult
 	record.mu.Unlock()
 
-	// 判定退出结局（卡面第 5 条的三类）。
+	// 判定退出结局：必须如实区分正常退出、普通请求后自行退出、超时强杀、
+	// 用户主动强制结束与崩溃，不能把所有 stopRequested 都记成同一种结果。
 	outcome := OutcomeExitedNormally
 	switch {
 	case stopRequested:
-		// 用户（或应用退出）请求过停止：无论退出码如何都算「用户停止」。
-		outcome = OutcomeStoppedByUser
+		switch stopResult {
+		case StopResultKilled:
+			outcome = OutcomeForceKilled
+		case StopResultTimeout:
+			outcome = OutcomeStopTimeoutKilled
+		default:
+			outcome = OutcomeStoppedByUser
+		}
 	case exitCode != 0:
 		outcome = OutcomeCrashed
 	}
@@ -767,6 +828,14 @@ func (s *supervisor) finalize(record *launchRecord, process *GameProcess) {
 	// 文件的 JVM 读不到参数。
 	if process != nil {
 		process.CleanupTempFiles()
+	}
+
+	// 第 2 步半：记录真实游玩时长与最后启动时间（Cmd.Wait 已返回）。
+	record.mu.Lock()
+	session, hasSession := buildPlaySessionRecord(record)
+	record.mu.Unlock()
+	if hasSession {
+		emitPlaySessionRecord(session)
 	}
 
 	// 第 2 步半：释放运行时租约。
@@ -873,7 +942,7 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 	}
 
 	// P2-01：Java 三层校验。
-	javaResult := validateJavaPath(javaPath)
+	javaResult := validateJavaPathForLaunch(javaPath)
 	if !javaResult.Valid {
 		// 把 Java 校验的错误码与文案原样透传（用户需要知道是哪个问题）。
 		code := javaResult.ErrorCode
@@ -889,13 +958,18 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 		return nil, pathErr
 	}
 
-	// 共享核心根：版本 JSON、libraries、assets、versions 都在这里。
-	//
-	// 版本元数据必须从核心根读取：实例目录在共享布局下只剩可变状态，
-	// 从实例目录找 versions/<id>/<id>.json 必然落空。
-	resourceRoot, rootErr := resolveResourceRoot()
-	if rootErr != nil {
-		return nil, rootErr
+	// 核心根：实例启动只读取实例自己的 core 目录（由实例解析器注入到
+	// StartLaunchRequest.CoreDirectory）；未指定核心目录的旧调用才回退到
+	// 数据根核心，供预览与外部目录等兼容路径使用。
+	resourceRoot := strings.TrimSpace(req.CoreDirectory)
+	if resourceRoot == "" {
+		baseRoot, rootErr := resolveResourceRoot()
+		if rootErr != nil {
+			return nil, rootErr
+		}
+		resourceRoot = baseRoot
+	} else if absolute, absErr := filepath.Abs(resourceRoot); absErr == nil {
+		resourceRoot = absolute
 	}
 
 	versionID := strings.TrimSpace(req.VersionID)
@@ -966,6 +1040,9 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 
 	return plan, nil
 }
+
+// validateJavaPathForLaunch 是启动前 Java 校验的可测试接缝；生产始终指向真实校验。
+var validateJavaPathForLaunch = validateJavaPath
 
 // available 判断日志通道是否具备落盘能力。
 //
@@ -1060,12 +1137,12 @@ func (s *supervisor) performStop(record *launchRecord, process *GameProcess, for
 		//
 		// **风险必须明示**（D-3）：Windows 无 SIGTERM 语义，`Kill()` 不会让 JVM
 		// 执行关闭钩子，Minecraft 可能来不及保存世界数据。
-		if process.Process != nil {
-			_ = process.Process.Kill()
-		}
 		record.mu.Lock()
 		record.stopResult = StopResultKilled
 		record.mu.Unlock()
+		if process.Process != nil {
+			_ = process.Process.Kill()
+		}
 		logger().Warn("已强制结束游戏进程（可能丢失未保存数据）", logging.Fields{
 			Event:     "launch.stop.forced",
 			ErrorCode: ErrorCodeLaunchState,
@@ -1102,12 +1179,12 @@ func (s *supervisor) performStop(record *launchRecord, process *GameProcess, for
 	}
 
 	// 超时：升级为强制终止。
-	if process.Process != nil {
-		_ = process.Process.Kill()
-	}
 	record.mu.Lock()
 	record.stopResult = StopResultTimeout
 	record.mu.Unlock()
+	if process.Process != nil {
+		_ = process.Process.Kill()
+	}
 
 	logger().Warn(warningStopTimeout, logging.Fields{
 		Event:     "launch.stop.timeout",

@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/errors'
 import React, { useEffect, useState } from 'react';
 import { X, Download, AlertCircle, ListChecks } from 'lucide-react';
 import type { InstanceConfig } from '../services/instance';
@@ -82,7 +83,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
       });
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
       setSaving(false);
     }
   };
@@ -180,3 +181,4 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
     </div>
   );
 };
+

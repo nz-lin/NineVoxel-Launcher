@@ -49,24 +49,65 @@ func TestDescribeRenameFailureDistinguishesLockFromPermission(t *testing.T) {
 
 // TestRenameWithRetrySucceedsImmediately 验证正常改名不受重试逻辑拖慢。
 func TestRenameWithRetrySucceedsImmediately(t *testing.T) {
-	parent := t.TempDir()
-	source := filepath.Join(parent, "source")
-	if err := os.Mkdir(source, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(parent, "target")
-
-	started := time.Now()
-	if err := renameWithRetry(source, target); err != nil {
+	// 不用墙钟阈值断言：注入 rename/wait 记录调用次数，直接验证成功路径
+	// 「只执行一次 rename 且退避等待次数为 0」，不受完整测试负载/调度抖动影响。
+	renameCalls := 0
+	waitCalls := 0
+	var waits []time.Duration
+	err := renameWithRetryUsing(
+		func(source, target string) error {
+			renameCalls++
+			return nil
+		},
+		func(delay time.Duration) {
+			waitCalls++
+			waits = append(waits, delay)
+		},
+		"source", "target",
+	)
+	if err != nil {
 		t.Fatalf("改名失败：%v", err)
 	}
-	// 5 次重试的退避总量是 1.2 秒；正常路径必须远小于此，
-	// 否则用户每次删除实例都要多等一秒多。
-	if elapsed := time.Since(started); elapsed > 300*time.Millisecond {
-		t.Fatalf("首次成功耗时 %v，说明无谓地等待了", elapsed)
+	if renameCalls != 1 || waitCalls != 0 {
+		t.Fatalf("成功路径不得执行退避：rename=%d wait=%d waits=%v", renameCalls, waitCalls, waits)
+	}
+
+	// 保留真实重命名成功路径的验证，但不做墙钟时间断言。
+	parent := t.TempDir()
+	source := filepath.Join(parent, "source")
+	if mkErr := os.Mkdir(source, 0o755); mkErr != nil {
+		t.Fatal(mkErr)
+	}
+	target := filepath.Join(parent, "target")
+	if err := renameWithRetry(source, target); err != nil {
+		t.Fatalf("真实改名失败：%v", err)
 	}
 	if _, err := os.Stat(target); err != nil {
 		t.Fatalf("目标不存在：%v", err)
+	}
+}
+
+// TestRenameWithRetryRetriesTransientFailureWithBackoff 验证注入拆出不改变
+// 正常重试语义：首次失败后按 80ms 退避一次，第二次成功后停止。
+func TestRenameWithRetryRetriesTransientFailureWithBackoff(t *testing.T) {
+	renameCalls := 0
+	var waits []time.Duration
+	err := renameWithRetryUsing(
+		func(source, target string) error {
+			renameCalls++
+			if renameCalls == 1 {
+				return errors.New("transient rename failure")
+			}
+			return nil
+		},
+		func(delay time.Duration) { waits = append(waits, delay) },
+		"source", "target",
+	)
+	if err != nil {
+		t.Fatalf("首次瞬时失败后重试应成功: %v", err)
+	}
+	if renameCalls != 2 || len(waits) != 1 || waits[0] != 80*time.Millisecond {
+		t.Fatalf("重试语义应保持 80ms 退避一次: rename=%d waits=%v", renameCalls, waits)
 	}
 }
 

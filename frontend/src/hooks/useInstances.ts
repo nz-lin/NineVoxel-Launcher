@@ -1,29 +1,69 @@
+/**
+ * 实例列表数据钩子。
+ *
+ * 后端 `ListInstances()` 已是快速路径：只读基本信息与核验缓存，必要时在后台
+ * 核验核心。本钩子负责初始 loading、最长等待超时、可读错误与空列表状态，
+ * 并仅在安装中或后台核验进行时低频轮询。
+ */
+import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Instance } from '../types/launcher'
 import { instanceService } from '../services/instance'
 
-export function useInstances() {
+/** 单次列表读取的最长等待时间；超时后结束 loading 并给出可重试错误。 */
+export const INSTANCE_LIST_TIMEOUT_MS = 8000
+
+/** 安装/后台核验进行时的轮询间隔。 */
+export const INSTANCE_POLL_INTERVAL_MS = 800
+
+/** 读取实例列表时超时的用户可读错误文案。 */
+export const INSTANCE_LIST_TIMEOUT_MESSAGE = '读取实例列表超时，请稍后重试。'
+
+/** 可选的 hook 配置（测试可缩短超时）。 */
+export interface UseInstancesOptions {
+  timeoutMs?: number
+}
+
+/**
+ * 管理实例列表、选中项、加载与错误状态。
+ *
+ * 首次加载的 loading 一定会在 timeoutMs 内结束；失败时保留错误与重试入口，
+ * 空列表交由调用方展示「创建第一个实例」而不阻塞在「正在读取实例」。
+ */
+export function useInstances(options: UseInstancesOptions = {}) {
+  const timeoutMs = options.timeoutMs ?? INSTANCE_LIST_TIMEOUT_MS
   const [instances, setInstances] = useState<Instance[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const mounted = useRef(false)
   const sequence = useRef(0)
+  const hasInstances = useRef(false)
+  hasInstances.current = instances.length > 0
 
   const reload = useCallback(async () => {
     const request = ++sequence.current
+    // 列表为空（首次加载或上次失败后的重试）时显示 loading；已有数据时刷新不闪回 loading。
+    if (!hasInstances.current) setLoading(true)
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      const list = await instanceService.list()
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(INSTANCE_LIST_TIMEOUT_MESSAGE)), timeoutMs)
+      })
+      const list = await Promise.race([instanceService.list(), timeout])
       if (!mounted.current || request !== sequence.current) return
       setInstances(list.items)
       setSelectedId(list.selectedInstanceId)
       setError(null)
     } catch (cause) {
-      if (mounted.current && request === sequence.current) setError(cause instanceof Error ? cause.message : String(cause))
+      if (mounted.current && request === sequence.current) {
+        setError(errorMessage(cause))
+      }
     } finally {
+      if (timer !== undefined) clearTimeout(timer)
       if (mounted.current && request === sequence.current) setLoading(false)
     }
-  }, [])
+  }, [timeoutMs])
 
   useEffect(() => {
     mounted.current = true
@@ -31,12 +71,12 @@ export function useInstances() {
     return () => { mounted.current = false; sequence.current++ }
   }, [reload])
 
-  const installing = instances.some(item => item.installationState === 'installing')
+  const busy = instances.some(item => item.installationState === 'installing' || item.verificationInProgress === true)
   useEffect(() => {
-    if (!installing) return
-    const timer = window.setInterval(() => { void reload() }, 1500)
+    if (!busy) return
+    const timer = window.setInterval(() => { void reload() }, INSTANCE_POLL_INTERVAL_MS)
     return () => window.clearInterval(timer)
-  }, [installing, reload])
+  }, [busy, reload])
 
   return { instances, selectedId, loading, error, reload }
 }

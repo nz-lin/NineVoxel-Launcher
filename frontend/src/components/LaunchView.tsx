@@ -9,7 +9,6 @@ import {
   ChevronDown,
   Layers,
   Sparkles,
-  ExternalLink,
   Square,
   OctagonX
 } from 'lucide-react';
@@ -65,6 +64,8 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
   const isRunning = launchPhase === 'running';
   const isStopping = launchPhase === 'stopping';
   const isInstalled = currentInstance.installationState === 'installed';
+  const isVerifying = currentInstance.verificationInProgress === true;
+  const needsRepair = currentInstance.installationState === 'damaged' || currentInstance.installationState === 'incomplete';
 
   const getStatusText = () => {
     switch (launchPhase) {
@@ -77,31 +78,31 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
       case 'exited':
         return '再次启动';
       default:
+        if (isVerifying) return '正在校验核心…';
+        if (needsRepair) return '核心需要修复';
         return isInstalled ? '启动游戏' : '请先安装实例';
     }
   };
 
-  const newsItems = [
+  /** 使用指引：没有后端公告来源时只展示确定性的帮助文案，不伪造官方公告。 */
+  const guideItems = [
     {
-      id: 'news-1',
-      title: 'Minecraft 1.21.4 正式版现已发布',
-      date: '2024-12-03',
-      category: '官方更新',
-      summary: '重锤战斗平衡性调整、试炼密室更新以及大量漏洞修复。'
+      id: 'guide-1',
+      title: '选择实例并完成安装',
+      category: '快速开始',
+      summary: '在左侧选择实例后即可启动；若实例尚未安装游戏资源，请先等待安装完成或进入实例详情查看状态。'
     },
     {
-      id: 'news-2',
-      title: 'Fabric Loader 0.16.10 带来显著启动加速',
-      date: '2025-01-14',
-      category: '模组生态',
-      summary: '类加载管线重构，大型模组包平均冷启动时间缩短约 35%。'
+      id: 'guide-2',
+      title: '在实例详情管理内容',
+      category: '内容管理',
+      summary: '模组、光影包与资源包数量来自实例目录的真实扫描；可在模组工坊安装内容，并在内容回收站恢复误删文件。'
     },
     {
-      id: 'news-3',
-      title: 'Ninevoxel 核心云端镜像同步提速',
-      date: '2025-02-18',
-      category: '启动器快讯',
-      summary: '全节点接入 BMCLAPI 智能路由，资源文件下载支持断点续传。'
+      id: 'guide-3',
+      title: '运行期间保护实例内容',
+      category: '数据安全',
+      summary: '游戏运行时启动器会拒绝安装、删除、改名与核心修复等写入操作；请先退出游戏再修改内容。'
     }
   ];
 
@@ -209,7 +210,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
 
             {/* Micro spec tags */}
             <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-neutral-300">
-              <span className="text-neutral-100 font-medium">Java: {currentInstance.javaVersion.split(' ')[0]} {currentInstance.javaVersion.split(' ')[1]}</span>
+                <span className="text-neutral-100 font-medium" title="该版本声明的 Java 大版本要求">Java 要求: {currentInstance.javaVersion.split(' ')[0]} {currentInstance.javaVersion.split(' ')[1]}</span>
               <span>/</span>
               <span className="text-neutral-100 font-medium">
                 内存: {formatMemoryDisplay(memoryDisplay)}
@@ -218,7 +219,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                 )}
               </span>
               <span>/</span>
-              <span className="text-neutral-100 font-medium">已装载 {currentInstance.modsCount} 个模组</span>
+                  <span className="text-neutral-100 font-medium">共 {currentInstance.modsCount} 个模组</span>
               <span>/</span>
               <button
                 onClick={() => onOpenFolder(currentInstance.id)}
@@ -244,10 +245,10 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                   onClick={onStopGame}
                   disabled={isStopping}
                   className="px-4 py-3 rounded-xl bg-slate-900/90 dark:bg-neutral-800 hover:bg-slate-800 dark:hover:bg-neutral-700 text-white font-semibold text-sm transition-all border border-slate-700 dark:border-neutral-700 flex items-center gap-2 shadow-lg cursor-pointer disabled:cursor-wait disabled:opacity-70"
-                  title="请求游戏正常停止"
+                  title="请求停止：Minecraft 客户端通常不响应启动器的停止请求；10 秒内未退出将强制结束，未保存数据可能丢失"
                 >
                   <Square className="w-4 h-4 fill-white" />
-                  <span>{isStopping ? '正在停止…' : '停止游戏'}</span>
+                  <span>{isStopping ? '正在停止…' : '请求停止'}</span>
                 </button>
                 <button
                   onClick={onForceStopGame}
@@ -262,12 +263,14 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             ) : (
               <button
                 onClick={onLaunchGame}
-                disabled={isLaunching || !isInstalled}
+                disabled={isLaunching || !isInstalled || isVerifying}
                 className={`group relative px-8 py-3.5 rounded-xl font-bold text-sm tracking-wide transition-all shadow-xl flex items-center gap-3 cursor-pointer ${
                   isLaunching
                     ? 'bg-amber-600 text-white cursor-wait'
-                    : !isInstalled
-                      ? 'bg-slate-500/70 text-white cursor-not-allowed'
+                    : isVerifying
+                      ? 'bg-amber-600/80 text-white cursor-wait'
+                      : !isInstalled
+                        ? 'bg-slate-500/70 text-white cursor-not-allowed'
                     : 'bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-neutral-950 shadow-emerald-500/25 hover:shadow-emerald-500/40'
                 }`}
               >
@@ -283,6 +286,19 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             {launchError && (
               <p className="max-w-sm text-right text-[11px] text-rose-300 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
                 {launchError}
+              </p>
+            )}
+
+            {isVerifying && isInstalled && (
+              <p role="status" className="max-w-sm text-right text-[11px] text-amber-200 bg-amber-950/60 border border-amber-800/60 rounded-lg px-2.5 py-1.5">
+                正在后台校验核心完整性，不会阻塞实例列表；完成后即可启动。
+              </p>
+            )}
+
+            {needsRepair && (
+              <p role="alert" className="max-w-sm text-right text-[11px] text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
+                核心文件{currentInstance.installationState === 'incomplete' ? '不完整' : '已损坏'}
+                （{Math.max(currentInstance.verificationProblemCount ?? 0, 1)} 个异常）。请到实例详情执行「校验并修复」，或重新安装。
               </p>
             )}
 
@@ -357,31 +373,26 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
           <div className="lg:col-span-2 space-y-3">
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-200 flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>官方公告与社区快讯</span>
+              <span>使用指引</span>
             </h2>
 
             <div className="space-y-2.5">
-              {newsItems.map((news) => (
+              {guideItems.map((guide) => (
                 <div
-                  key={news.id}
+                  key={guide.id}
                   className="p-3.5 rounded-xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800/70 hover:border-slate-300 dark:hover:border-neutral-700 transition-colors flex items-start justify-between gap-4 shadow-xs"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-xs">
-                      <span className="text-slate-500 dark:text-neutral-500 font-mono">{news.date}</span>
-                      <span className="text-slate-300 dark:text-neutral-600">·</span>
-                      <span className="text-emerald-600 dark:text-emerald-400 font-medium">{news.category}</span>
+                      <span className="text-emerald-600 dark:text-emerald-400 font-medium">{guide.category}</span>
                     </div>
                     <h3 className="text-xs font-semibold text-slate-900 dark:text-neutral-200 hover:text-emerald-600 dark:hover:text-white transition-colors cursor-pointer">
-                      {news.title}
+                      {guide.title}
                     </h3>
                     <p className="text-[11px] text-slate-600 dark:text-neutral-400 leading-relaxed">
-                      {news.summary}
+                      {guide.summary}
                     </p>
                   </div>
-                  <button className="text-slate-400 dark:text-neutral-500 hover:text-slate-700 dark:hover:text-neutral-300 p-1 shrink-0 cursor-pointer" title="阅读详情">
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </button>
                 </div>
               ))}
             </div>
@@ -395,9 +406,9 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">GraalVM 21 运行时良好</div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">内存与 Java 设置</div>
                   <div className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">
-                    已启用 ZGC 低延迟垃圾回收器，大内存模组包下 GC 停顿通常低于 1ms。
+                    全局默认最大内存与 Java 路径会真实保存并在启动时读取；实例可在详情页单独覆盖。
                   </div>
                 </div>
               </div>
@@ -407,9 +418,9 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
               <div className="flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-semibold text-slate-900 dark:text-neutral-200">光影驱动支持</div>
+                  <div className="font-semibold text-slate-900 dark:text-neutral-200">光影包兼容性</div>
                   <div className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">
-                    检测到独立显卡驱动支持 OpenGL 4.6，可流畅加载 Complementary 与 Bliss 光影包。
+                    光影能否生效取决于游戏版本、加载器与显卡驱动；启动器不会伪造硬件检测结果，请安装后进入游戏验证。
                   </div>
                 </div>
               </div>
@@ -418,7 +429,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                 onClick={() => onNavigateTab('settings')}
                 className="w-full mt-2 py-2 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700/80 text-slate-800 dark:text-neutral-200 text-xs font-semibold transition-colors text-center cursor-pointer"
               >
-                配置全局 JVM 优化参数
+                打开全局设置
               </button>
             </div>
           </div>

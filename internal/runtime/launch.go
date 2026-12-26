@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -120,6 +121,54 @@ func ResolveRuntimeExecutableForMajor(major int) (string, error) {
 		return "", errors.New("未找到满足该版本要求的 Java，请在 Java 管理器中安装")
 	}
 	return ResolveRuntimeExecutable(picked)
+}
+
+// ResolveRuntimeExecutableExactMajor 严格按版本声明的大版本选择启动器管理的
+// Java 运行时：只接受 major 完全相等的运行时，不会静默用更高版本替代。
+//
+// 启动/安装链路使用本函数，缺失要求的大版本时返回可操作错误，由前端提示
+// 用户下载对应版本（autoDownloadJava=true 时进入该大版本的真实下载流程）。
+func ResolveRuntimeExecutableExactMajor(major int) (string, error) {
+	if major <= 0 {
+		return "", errors.New("版本未声明 Java 大版本要求")
+	}
+	rows, appErr := installedRuntimeRows(context.Background())
+	if appErr != nil {
+		return "", errors.New("无法读取已安装的 Java 运行时")
+	}
+	selectedID, _ := selectedRuntimeID(context.Background())
+	candidates := make([]runtimeCandidate, 0, len(rows))
+	for _, row := range rows {
+		candidates = append(candidates, runtimeCandidate{id: row.ID, major: row.MajorVersion, full: row.FullVersion})
+	}
+	picked := pickExactRuntimeForMajor(candidates, strings.TrimSpace(selectedID), major)
+	if picked == "" {
+		return "", fmt.Errorf("未找到 Java %d 运行时，请先下载或指定 Java %d", major, major)
+	}
+	return ResolveRuntimeExecutable(picked)
+}
+
+// pickExactRuntimeForMajor 只接受大版本完全相等的候选；没有时返回空串。
+// 同大版本多个候选时优先当前已选，其次版本号更高的。
+func pickExactRuntimeForMajor(candidates []runtimeCandidate, selectedID string, major int) string {
+	if major <= 0 {
+		return ""
+	}
+	picked := ""
+	pickedFull := ""
+	for _, candidate := range candidates {
+		if candidate.major != major {
+			continue
+		}
+		if selectedID != "" && candidate.id == selectedID {
+			return candidate.id
+		}
+		if picked == "" || compareJavaFullVersion(candidate.full, pickedFull) > 0 {
+			picked = candidate.id
+			pickedFull = candidate.full
+		}
+	}
+	return picked
 }
 
 // pickRuntimeForMajor 从候选中挑选最合适的大版本；无合适项时返回空串。

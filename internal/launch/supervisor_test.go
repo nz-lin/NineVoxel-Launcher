@@ -317,9 +317,11 @@ func TestLaunchLifecycleConstantsFrozen(t *testing.T) {
 	}
 
 	outcomes := map[string]string{
-		OutcomeExitedNormally: "exited_normally",
-		OutcomeStoppedByUser:  "stopped_by_user",
-		OutcomeCrashed:        "crashed",
+		OutcomeExitedNormally:    "exited_normally",
+		OutcomeStoppedByUser:     "stopped_by_user",
+		OutcomeCrashed:           "crashed",
+		OutcomeStopTimeoutKilled: "stop_timeout_killed",
+		OutcomeForceKilled:       "force_killed",
 	}
 	for actual, expected := range outcomes {
 		if actual != expected {
@@ -806,8 +808,8 @@ func TestStopLaunchProcessForceKilled(t *testing.T) {
 	if status.StopResult != StopResultKilled {
 		t.Fatalf("停止结果应为 %q，实际 %q", StopResultKilled, status.StopResult)
 	}
-	if status.Outcome != OutcomeStoppedByUser {
-		t.Fatalf("用户强制停止的结局应为 %q，实际 %q", OutcomeStoppedByUser, status.Outcome)
+	if status.Outcome != OutcomeForceKilled {
+		t.Fatalf("用户强制停止的结局应为 %q，实际 %q", OutcomeForceKilled, status.Outcome)
 	}
 }
 
@@ -844,8 +846,8 @@ func TestStopLaunchProcessTimeoutEscalation(t *testing.T) {
 	if status.StopResult != StopResultTimeout {
 		t.Fatalf("停止结果应为 %q，实际 %q", StopResultTimeout, status.StopResult)
 	}
-	if status.Outcome != OutcomeStoppedByUser {
-		t.Fatalf("用户停止（含超时升级）的结局应为 %q，实际 %q", OutcomeStoppedByUser, status.Outcome)
+	if status.Outcome != OutcomeStopTimeoutKilled {
+		t.Fatalf("普通停止超时升级的结局应为 %q，实际 %q", OutcomeStopTimeoutKilled, status.Outcome)
 	}
 }
 

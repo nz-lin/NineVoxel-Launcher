@@ -29,6 +29,9 @@ type InstanceLaunchConfig struct {
 	// 不出后端：它是宿主路径，只用于读取版本声明覆盖。
 	PatchDirectory string
 
+	// CoreDirectory 是实例自己的核心目录（绝对路径），启动时只读取这里。
+	CoreDirectory string
+
 	// MemoryMode 决定内存取值来源；MemoryMB 仅在 custom 模式下生效。
 	MemoryMode MemoryMode
 	MemoryMB   int
@@ -67,8 +70,12 @@ var (
 	// 抽成变量是为了让「自动匹配」本身可测：真实实现要读核心根的版本 JSON，
 	// 单元测试不该为此准备一整份版本元数据。
 	requiredJavaMajorFor = requiredJavaMajorVersion
-	launchSettingString  = settings.StringSetting
-	launchSettingInt     = settings.IntSetting
+	// requiredJavaMajorForCore 是实例路径的真实实现：读取实例自己 CoreDirectory
+	// 里的版本声明（含继承链）。非实例兼容路径仍使用上面的 requiredJavaMajorFor。
+	requiredJavaMajorForCore = requiredJavaMajorVersionAt
+	launchSettingString      = settings.StringSetting
+	launchSettingInt         = settings.IntSetting
+	launchSettingBool        = settings.BoolSetting
 )
 
 // SetInstanceLaunchResolver injects the local-first instance resolver.
@@ -157,7 +164,7 @@ func ResolveInstanceJavaReadiness(instanceID string) (JavaReadiness, *Error) {
 	readiness := JavaReadiness{
 		InstanceID:        id,
 		VersionID:         versionID,
-		RequiredJavaMajor: requiredJavaMajorFor(versionID),
+		RequiredJavaMajor: requiredJavaMajorForConfig(config, versionID),
 	}
 	if !config.Installed {
 		readiness.Source = JavaSourceMissing
@@ -210,10 +217,15 @@ func resolveJavaPath(config InstanceLaunchConfig, versionID string) (string, str
 	}
 
 	if resolveJavaForMajor != nil {
-		if major := requiredJavaMajorFor(versionID); major > 0 {
-			if path, majorErr := resolveJavaForMajor(major); majorErr == nil {
+		if major := requiredJavaMajorForConfig(config, versionID); major > 0 {
+			path, majorErr := resolveJavaForMajor(major)
+			if majorErr == nil {
 				return path, JavaSourceAutoMajor, nil
 			}
+			// 严格策略：自动选择必须命中版本声明的大版本，不能用「已选运行时」
+			//（可能是更高版本）静默替代，否则界面/要求与实际进程不一致。
+			return "", JavaSourceMissing, newInputError(ErrorCodeLaunchRequest,
+				fmt.Sprintf("该实例需要 Java %d，但未找到对应版本。请下载 Java %d 或在设置中明确指定可执行文件。", major, major))
 		}
 	}
 
@@ -235,6 +247,7 @@ func resolveJavaPath(config InstanceLaunchConfig, versionID string) (string, str
 func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Error) {
 	resolved := req
 	instanceID := strings.TrimSpace(resolved.InstanceID)
+	instanceCustomJVM := false
 	if instanceID != "" {
 		config, err := resolveInstanceLaunchConfig(instanceID)
 		if err != nil {
@@ -249,6 +262,7 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 		resolved.VersionID = config.MCVersion
 		resolved.JavaPath = ""
 		resolved.patchDirectory = config.PatchDirectory
+		resolved.CoreDirectory = config.CoreDirectory
 
 		// 内存：模式决定是否采用实例值。跟随全局时置 0，交给下面的全局回退。
 		if config.MemoryMode == MemoryCustom {
@@ -261,6 +275,7 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 		// 必须完全不拼接——旧实现无条件 append，导致「跟随全局」也会带上
 		// 实例参数，与模式语义矛盾。
 		if config.JVMMode == JVMCustom {
+			instanceCustomJVM = true
 			instanceArgs := splitLegacyArguments(config.JVMArgs)
 			resolved.AdditionalJvmArgs = append(resolved.AdditionalJvmArgs, instanceArgs...)
 		}
@@ -292,10 +307,82 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 		return StartLaunchRequest{}, newInputError(ErrorCodeLaunchRequest,
 			fmt.Sprintf("最大内存必须介于 %d MB 和 %d MB 之间。", minLaunchMemoryMB, maxLaunchMemoryMB))
 	}
+	// 全局最小内存下限：实例或全局取值低于该值时提升到下限，避免过小堆无法启动。
+	if minimumMB := launchSettingInt(settings.KeyLaunchMinMemoryMb, 0); minimumMB > minLaunchMemoryMB && memoryMB < minimumMB {
+		if minimumMB > maxLaunchMemoryMB {
+			minimumMB = maxLaunchMemoryMB
+		}
+		memoryMB = minimumMB
+	}
 	resolved.MemoryMB = memoryMB
+	// 全局 JVM 预设：实例选择自定义参数时不叠加，避免覆盖用户意图。
+	if !instanceCustomJVM {
+		resolved.AdditionalJvmArgs = append(resolved.AdditionalJvmArgs,
+			jvmPresetArguments(launchSettingString(settings.KeyLaunchJVMPreset, "standard"))...)
+	}
 	resolved.AdditionalJvmArgs = withMaxHeap(resolved.AdditionalJvmArgs, memoryMB)
+	// 全局窗口参数：实例未自定义时默认使用设置页持久化的全屏/分辨率。
+	fullscreen := launchSettingBool(settings.KeyLaunchFullscreen, false)
+	width := launchSettingInt(settings.KeyLaunchResolutionWidth, 854)
+	height := launchSettingInt(settings.KeyLaunchResolutionHeight, 480)
+	if width < settings.MinLaunchResolutionWidth || width > settings.MaxLaunchResolutionWidth {
+		width = 854
+	}
+	if height < settings.MinLaunchResolutionHeight || height > settings.MaxLaunchResolutionHeight {
+		height = 480
+	}
+	resolved.AdditionalGameArgs = withWindowArguments(resolved.AdditionalGameArgs, fullscreen, width, height)
 
 	return resolved, nil
+}
+
+// jvmPresetArguments 把持久化的全局 JVM 预设映射为参数列表。
+func jvmPresetArguments(preset string) []string {
+	switch strings.ToLower(strings.TrimSpace(preset)) {
+	case "aikar":
+		return []string{
+			"-XX:+UseG1GC", "-XX:+ParallelRefProcEnabled", "-XX:MaxGCPauseMillis=200",
+			"-XX:+UnlockExperimentalVMOptions", "-XX:+DisableExplicitGC", "-XX:+AlwaysPreTouch",
+			"-XX:G1NewSizePercent=30", "-XX:G1MaxNewSizePercent=40", "-XX:G1HeapRegionSize=8M",
+			"-XX:G1ReservePercent=20", "-XX:G1HeapWastePercent=5", "-XX:G1MixedGCCountTarget=4",
+			"-XX:InitiatingHeapOccupancyPercent=15", "-XX:G1MixedGCLiveThresholdPercent=90",
+			"-XX:G1RSetUpdatingPauseTimePercent=5", "-XX:SurvivorRatio=32",
+			"-XX:+PerfDisableSharedMem", "-XX:MaxTenuringThreshold=1",
+		}
+	case "zgc":
+		return []string{"-XX:+UseZGC"}
+	case "shenandoah":
+		return []string{"-XX:+UseShenandoahGC"}
+	case "standard", "":
+		return nil
+	default:
+		return nil
+	}
+}
+
+// withWindowArguments 去除调用方重复的窗口参数后追加全局设置值。
+func withWindowArguments(args []string, fullscreen bool, width, height int) []string {
+	filtered := make([]string, 0, len(args)+4)
+	skipNext := false
+	for _, arg := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		switch arg {
+		case "--fullscreen":
+			continue
+		case "--width", "--height":
+			skipNext = true
+			continue
+		}
+		filtered = append(filtered, arg)
+	}
+	if fullscreen {
+		filtered = append(filtered, "--fullscreen")
+	}
+	filtered = append(filtered, "--width", fmt.Sprintf("%d", width), "--height", fmt.Sprintf("%d", height))
+	return filtered
 }
 
 // RequiredJavaMajorForVersion 返回某个版本声明的 Java 大版本要求；0 表示未知。
@@ -322,7 +409,26 @@ func requiredJavaMajorVersion(versionID string) int {
 	if rootErr != nil {
 		return 0
 	}
-	traits, traitsErr := AssessVersionTraits(resourceRoot, id)
+	return requiredJavaMajorVersionAt(resourceRoot, id)
+}
+
+// requiredJavaMajorForConfig 选择 Java 要求解析根：实例启动/就绪检查有
+// CoreDirectory 时只读实例自己的 core；没有 CoreDirectory 的旧调用/测试夹具
+// 才退回原有的共享 resource root 兼容路径。
+func requiredJavaMajorForConfig(config InstanceLaunchConfig, versionID string) int {
+	if coreRoot := strings.TrimSpace(config.CoreDirectory); coreRoot != "" {
+		return requiredJavaMajorForCore(coreRoot, versionID)
+	}
+	return requiredJavaMajorFor(versionID)
+}
+
+// requiredJavaMajorVersionAt 从指定核心根读取版本声明的 Java 大版本要求。
+func requiredJavaMajorVersionAt(coreRoot, versionID string) int {
+	id := strings.TrimSpace(versionID)
+	if id == "" || strings.TrimSpace(coreRoot) == "" {
+		return 0
+	}
+	traits, traitsErr := AssessVersionTraits(coreRoot, id)
 	if traitsErr != nil {
 		return 0
 	}

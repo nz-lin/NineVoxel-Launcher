@@ -32,8 +32,10 @@
 - [x] 新增官方加载器版本目录与真实下载/安装流程；Forge/NeoForge 执行官方安装器，不再模拟成功。
 - [x] 实例详情页启用加载器页签，接入官方版本选择、安装进度、失败重试、切换与卸载。
 - [x] 修复 Forge/NeoForge 版本 JSON 无客户端 JAR 时的启动回退：按 `inheritsFrom` 使用原版父版本 JAR。
-- [ ] 实现模组、光影和资源包管理，替换实例详情中的模拟数据。
-- [ ] 接入 Modrinth / CurseForge：搜索、依赖解析、下载、校验、启用/停用、删除和兼容性提示。
+- [x] 实现模组、光影和资源包管理，替换实例详情中的模拟数据：真实扫描实例目录，模组 `.jar/.jar.disabled` 启停与批量启停，资源包写入 `options.txt` 启停/优先级，光影包写入 Iris `config/iris.properties` 当前启用项；删除二次确认后移入实例内 `.nv-content-trash/` 回收目录。
+- [x] 接入 Modrinth：按当前实例 MC 版本与加载器筛选搜索模组/光影包/资源包；递归解析 required 依赖（含按版本锁定的依赖），下载到隐藏临时文件并校验大小与 SHA-512 后才替换旧版本，保留无关同名本地文件，界面显示真实兼容性与已安装状态。
+- [ ] 接入 CurseForge（需要 API Key）：搜索、依赖解析、下载、校验与兼容性提示；当前界面不再伪造 CurseForge 数据。
+- [ ] 模组工坊增强：已安装项目的自动更新检查与一键更新、手动导入本地内容文件对话框；后端 `InstallProject` 已支持替换旧版本，但界面目前把已安装项目显示为完成态，本地文件可直接放入实例目录。
 - [ ] 实现账号皮肤/披风上传与切换。
 - [ ] 实现 authlib-injector 下载及启动参数注入。
 - [ ] 实现 Ninevoxel 站自有账号协议，替换当前占位登录。
@@ -65,6 +67,10 @@
 - [ ] 若要求 `app.db` 可完全丢弃，还需把空分组和当前选中实例持久化到本地设置文件；目前实例本身可恢复，空分组与选中项属于数据库辅助状态。
 
 ## 最近验证
+
+- [x] `go test ./internal/content -count=1` 通过（本地扫描/启停/排序/回收、Modrinth 假服务依赖解析/失败清理/覆盖升级/资源包与光影安装）。
+- [x] 联网冒烟 `NINEVOXEL_CONTENT_NETWORK_TEST=1`（经 `HTTP_PROXY/HTTPS_PROXY=http://127.0.0.1:7898`）通过：真实安装 Iris Shaders 1.8.14-beta.1（1.21.1 Fabric）并自动解析必需依赖 Sodium 0.8.13、校验两文件 SHA-512。
+- [x] 桌面实测：模组工坊显示 Modrinth 真实光影/模组结果；从工坊安装 Complementary Shaders - Reimagined r5.10.1（567666 字节，写入内容索引），在实例详情光影页启用后写出 `config/iris.properties`（`enableShaders=true`、`shaderPack=ComplementaryReimagined_r5.10.1.zip`）。
 
 - [x] `go vet ./...` 通过。
 - [x] `go test ./internal/instance -count=1` 通过。

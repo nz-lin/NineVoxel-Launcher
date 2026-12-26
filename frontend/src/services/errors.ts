@@ -16,8 +16,14 @@ export const UNKNOWN_ERROR_CODE = 'APP_UNKNOWN_001'
 /** 无法从原始错误中提取有效说明时，对用户展示的安全兜底文案。 */
 const FALLBACK_MESSAGE = '操作失败，请稍后重试。'
 
-/** 单条 `message` 的最大字符数，避免把第三方原始响应整段带到界面。 */
-const MAX_MESSAGE_LENGTH = 200
+/**
+ * 单条 `message` 的最大字符数。
+ *
+ * processor 失败文案需要同时包含坐标、退出码、timeout 状态与 stderr 核心行，
+ * 200 字符会截掉真正的原因；放宽到 600 仍远小于原始日志体量，避免整段响应
+ * 进入界面。
+ */
+const MAX_MESSAGE_LENGTH = 600
 
 /** `details` 最多保留的条目数，超出部分直接丢弃。 */
 const MAX_DETAIL_ENTRIES = 20
@@ -157,13 +163,49 @@ function sanitizeDetails(value: unknown): Record<string, unknown> | undefined {
  * @param record 结构化错误对象
  * @returns 提取到的候选字段；一个字段都没有时返回 null
  */
-function extractFieldsFromRecord(record: Record<string, unknown>): AppErrorFields | null {
+function extractFieldsFromRecord(record: Record<string, unknown>, depth = 0): AppErrorFields | null {
   const fields: AppErrorFields = {}
   if (typeof record.code === 'string' && ERROR_CODE_PATTERN.test(record.code.trim())) {
     fields.code = record.code.trim()
   }
-  if (typeof record.message === 'string' && record.message.trim()) {
-    fields.message = record.message
+  const messageCandidate = readMessageCandidate(record.message)
+    ?? readMessageCandidate(record.error)
+    ?? readMessageCandidate(record.detail)
+    ?? readMessageCandidate(record.reason)
+  if (messageCandidate) {
+    fields.message = messageCandidate
+  }
+  if (!fields.message && isRecord(record.details)) {
+    for (const key of ['message', 'reason', 'error', 'detail']) {
+      const candidate = readMessageCandidate(record.details[key])
+      if (candidate) {
+        fields.message = candidate
+        break
+      }
+    }
+  }
+  if (!fields.message && typeof record.details === 'string' && record.details.trim()) {
+    const parsedDetails = extractFieldsFromText(record.details, depth + 1)
+    if (parsedDetails?.message) {
+      fields.message = parsedDetails.message
+    }
+  }
+  // 递归读取 Error.cause / 结构化对象里的 cause（Wails Binding 拒绝值常见形态）。
+  if (depth < MAX_CAUSE_DEPTH) {
+    const nestedSources: unknown[] = []
+    if (record.cause !== undefined && record.cause !== null) nestedSources.push(record.cause)
+    if (isRecord(record.error) && record.error.cause !== undefined && record.error.cause !== null) {
+      nestedSources.push(record.error.cause)
+    }
+    for (const source of nestedSources) {
+      const nested = extractFields(source, depth + 1)
+      if (!nested) continue
+      if (fields.code === undefined && nested.code !== undefined) fields.code = nested.code
+      if (fields.message === undefined && nested.message !== undefined) fields.message = nested.message
+      if (fields.retryable === undefined && nested.retryable !== undefined) fields.retryable = nested.retryable
+      if (fields.correlationId === undefined && nested.correlationId !== undefined) fields.correlationId = nested.correlationId
+      if (fields.details === undefined && nested.details !== undefined) fields.details = nested.details
+    }
   }
   if (typeof record.retryable === 'boolean') {
     fields.retryable = record.retryable
@@ -178,6 +220,20 @@ function extractFieldsFromRecord(record: Record<string, unknown>): AppErrorField
   return Object.keys(fields).length > 0 ? fields : null
 }
 
+/** 从 string / 嵌套对象中读出可展示的说明文本。 */
+function readMessageCandidate(value: unknown, depth = 0): string | undefined {
+  if (typeof value === 'string' && value.trim()) {
+    return value
+  }
+  if (!isRecord(value) || depth >= MAX_CAUSE_DEPTH) {
+    return undefined
+  }
+  return readMessageCandidate(value.message, depth + 1)
+    ?? readMessageCandidate(value.error, depth + 1)
+    ?? readMessageCandidate(value.detail, depth + 1)
+    ?? readMessageCandidate(value.reason, depth + 1)
+}
+
 /**
  * 从文本中提取候选错误字段，支持三种形态：
  * JSON 对象、`错误码: 说明`、纯文本说明。
@@ -185,15 +241,31 @@ function extractFieldsFromRecord(record: Record<string, unknown>): AppErrorField
  * @param text 原始错误文本
  * @returns 提取到的候选字段；空文本返回 null
  */
-function extractFieldsFromText(text: string): AppErrorFields | null {
+function extractFieldsFromText(text: string, depth = 0): AppErrorFields | null {
   const trimmed = text.trim()
   if (!trimmed) {
     return null
   }
   const parsed = parseJsonRecord(trimmed)
   if (parsed) {
-    const fromRecord = extractFieldsFromRecord(parsed)
+    const fromRecord = extractFieldsFromRecord(parsed, depth)
     if (fromRecord) {
+      // `message` 本身是一个 JSON 字符串时继续解析，兼容多层序列化的错误。
+      if (depth < MAX_CAUSE_DEPTH && fromRecord.message) {
+        const nestedMessage = fromRecord.message.trim()
+        if (nestedMessage.startsWith('{') && nestedMessage.endsWith('}')) {
+          const nested = extractFieldsFromText(nestedMessage, depth + 1)
+          if (nested?.message) {
+            return {
+              ...fromRecord,
+              code: fromRecord.code ?? nested.code,
+              message: nested.message,
+              retryable: fromRecord.retryable ?? nested.retryable,
+              details: fromRecord.details ?? nested.details,
+            }
+          }
+        }
+      }
       return fromRecord
     }
   }
@@ -227,7 +299,7 @@ function extractFields(input: unknown, depth: number): AppErrorFields | null {
     return extractFieldsFromText(input)
   }
   if (isRecord(input)) {
-    return extractFieldsFromRecord(input)
+    return extractFieldsFromRecord(input, depth)
   }
   return null
 }
@@ -255,4 +327,15 @@ export function toAppError(input: unknown, fallbackCode: string = UNKNOWN_ERROR_
     return { code, message, retryable, correlationId, details }
   }
   return { code, message, retryable, correlationId }
+}
+
+/**
+ * 统一提取面向用户的错误文案。
+ *
+ * UI 组件必须通过本函数展示异常，而不是 `cause instanceof Error ? cause.message : String(cause)`：
+ * Wails Binding 拒绝值是普通对象（AppError 结构），直接 String() 会得到
+ * `[object Object]`。本函数同时兼容 Error、字符串、结构化对象与嵌套 error/details。
+ */
+export function errorMessage(input: unknown, fallbackCode: string = UNKNOWN_ERROR_CODE): string {
+  return toAppError(input, fallbackCode).message
 }

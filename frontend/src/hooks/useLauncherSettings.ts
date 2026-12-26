@@ -13,6 +13,7 @@
  * 本地状态**，并在 `unsupportedFields` 里如实列出，不做「看起来保存成功」
  * 的假象。
  */
+import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { INITIAL_SETTINGS } from '../data/mockData';
 import type { LauncherSettings } from '../types/launcher';
@@ -31,18 +32,11 @@ import {
  * 可以如实提示「此项仅本次运行有效」，而不是让用户以为已经存进设置库。
  * （会真正持久化的只有 `theme`、`downloadSource`、`javaPath` 与 `maxMemoryMb` 四项。）
  */
-const LOCAL_ONLY_FIELDS = [
-  'minMemoryMb',
-  'autoDownloadJava',
+export const LOCAL_ONLY_FIELDS = [
   'instancesDirectory',
   'javaRuntimeDirectory',
   'accentTheme',
-  'fullscreen',
-  'resolutionWidth',
-  'resolutionHeight',
-  'jvmPreset',
   'enableDiscordRPC',
-  'closeOnLaunch',
 ] as const;
 
 /** 设置钩子的返回结构。 */
@@ -84,6 +78,13 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     maxMemoryMb: Number.isFinite(snapshot.launchMaxMemoryMb)
       ? snapshot.launchMaxMemoryMb
       : INITIAL_SETTINGS.maxMemoryMb,
+    minMemoryMb: snapshot.launchMinMemoryMb,
+    autoDownloadJava: snapshot.launchAutoDownloadJava,
+    jvmPreset: (snapshot.launchJvmPreset as LauncherSettings['jvmPreset']) || 'standard',
+    fullscreen: snapshot.launchFullscreen,
+    resolutionWidth: snapshot.launchResolutionWidth,
+    resolutionHeight: snapshot.launchResolutionHeight,
+    closeOnLaunch: snapshot.launchCloseOnLaunch,
   };
 }
 
@@ -137,6 +138,13 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     mirror: boolean;
     javaPath: string;
     maxMemoryMb: number;
+    minMemoryMb: number;
+    autoDownloadJava: boolean;
+    jvmPreset: string;
+    fullscreen: boolean;
+    resolutionWidth: number;
+    resolutionHeight: number;
+    closeOnLaunch: boolean;
   } | null>(null);
   // 串行化写入：设置项连续变化时按顺序落盘，避免后发先至覆盖。
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -156,6 +164,13 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
           mirror: snapshot.downloadMirrorEnabled,
           javaPath: snapshot.launchJavaPath,
           maxMemoryMb: snapshot.launchMaxMemoryMb,
+          minMemoryMb: snapshot.launchMinMemoryMb,
+          autoDownloadJava: snapshot.launchAutoDownloadJava,
+          jvmPreset: snapshot.launchJvmPreset,
+          fullscreen: snapshot.launchFullscreen,
+          resolutionWidth: snapshot.launchResolutionWidth,
+          resolutionHeight: snapshot.launchResolutionHeight,
+          closeOnLaunch: snapshot.launchCloseOnLaunch,
         };
       } catch {
         // 读取失败时保留初始值，界面不提示「已保存」；错误由调用方的
@@ -212,6 +227,42 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
       });
     }
 
+    if (previous === null || previous.minMemoryMb !== next.minMemoryMb) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchMinMemoryMb, next.minMemoryMb)
+      })
+    }
+    if (previous === null || previous.autoDownloadJava !== next.autoDownloadJava) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchAutoDownloadJava, next.autoDownloadJava)
+      })
+    }
+    if (previous === null || previous.jvmPreset !== next.jvmPreset) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchJvmPreset, next.jvmPreset)
+      })
+    }
+    if (previous === null || previous.fullscreen !== next.fullscreen) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchFullscreen, next.fullscreen)
+      })
+    }
+    if (previous === null || previous.resolutionWidth !== next.resolutionWidth) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchResolutionWidth, next.resolutionWidth)
+      })
+    }
+    if (previous === null || previous.resolutionHeight !== next.resolutionHeight) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchResolutionHeight, next.resolutionHeight)
+      })
+    }
+    if (previous === null || previous.closeOnLaunch !== next.closeOnLaunch) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchCloseOnLaunch, next.closeOnLaunch)
+      })
+    }
+
     if (tasks.length === 0) {
       return;
     }
@@ -228,6 +279,13 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
           mirror: wantsMirror,
           javaPath: next.javaPath,
           maxMemoryMb: next.maxMemoryMb,
+          minMemoryMb: next.minMemoryMb,
+          autoDownloadJava: next.autoDownloadJava,
+          jvmPreset: next.jvmPreset,
+          fullscreen: next.fullscreen,
+          resolutionWidth: next.resolutionWidth,
+          resolutionHeight: next.resolutionHeight,
+          closeOnLaunch: next.closeOnLaunch,
         };
         // 写入确实成功才打时间戳；界面据此提示「已自动保存」，
         // 失败时不会走到这里（异常被下面的 catch 接住）。
@@ -235,7 +293,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         onPersistedRef.current?.();
       })
       .catch((cause: unknown) => {
-        setSaveError(cause instanceof Error ? cause.message : String(cause));
+        setSaveError(errorMessage(cause));
       })
       .finally(() => {
         setSaving(false);
@@ -268,3 +326,4 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     lastSavedAt,
   };
 }
+

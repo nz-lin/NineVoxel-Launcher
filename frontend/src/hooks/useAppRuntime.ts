@@ -11,6 +11,7 @@
  * 界面按「未知」渲染，绝不用本地默认值兜底——否则会出现
  * 「界面显示官方源、实际下载已走镜像」这种自相矛盾的状态（D-59）。
  */
+import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useState } from 'react';
 import { fetchAppInfo } from '../services/app';
 import { subscribeSettingsChanged } from '../services/events';
@@ -63,7 +64,7 @@ export function useAppRuntime(): AppRuntimeState {
           setAppInfo(info);
         }
       } catch (cause) {
-        failures.push(cause instanceof Error ? cause.message : String(cause));
+        failures.push(errorMessage(cause));
       }
 
       try {
@@ -72,7 +73,7 @@ export function useAppRuntime(): AppRuntimeState {
           setSnapshot(next);
         }
       } catch (cause) {
-        failures.push(cause instanceof Error ? cause.message : String(cause));
+        failures.push(errorMessage(cause));
       }
 
       if (cancelled) {
@@ -113,3 +114,4 @@ export function useAppRuntime(): AppRuntimeState {
 
   return { appInfo, snapshot, loading, error, reload, refreshSnapshot };
 }
+

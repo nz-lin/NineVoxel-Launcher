@@ -22,15 +22,22 @@ Build frontend assets before root Go checks: `main.go` embeds `frontend/dist`, w
 
 ## Core Storage
 
-The shared game core lives under `artifact.DataRoot()`:
+Each instance owns an isolated game core under
+`instances/<instance-id>/core/{versions,loaders,libraries,assets,core-index}`:
 
 - `db/app.db` is the single SQLite database (settings, accounts, launch profiles,
   download tasks, runtimes, instance index). It is opened once per process through
   `database.Default`; do not open additional pools or re-run migrations in services.
-- `libraries/`, `assets/`, `versions/` (official Minecraft versions), `loaders/`
-  (launcher-generated loader versions) and `core-index/` are shared by every instance.
-- Instance folders contain only mutable state (mods, saves, config, logs, natives) plus
-  `instance.json` and optional `patches/<versionId>.json` overrides.
+- Instance startup, verification, repair and rebuild read/write **only** the instance's
+  own `core/`; they never read the data-root core directories at runtime. No symlinks or
+  hardlinks are used as the default isolation mechanism: install materializes required
+  files by copying from the download cache into the instance core.
+- The data-root `libraries/`、`assets/`、`versions/`、`loaders/` and `core-index/` act as
+  a download/build cache only. Installation and repair download into this cache, verify
+  and copy into `instances/<id>/core`. Legacy shared-core data is migrated lazily on
+  first launch/verify/repair.
+- Instance folders also contain mutable state (mods, saves, config, logs, natives,
+  screenshots) plus `instance.json` and optional `patches/<versionId>.json` overrides.
 - `<versionDir>/.nv-core-manifest.json` records every required file with size and SHA-256,
   where `<versionDir>` is `versions/<id>` or `loaders/<id>`.
   It is the single source of truth for "is this version complete".
@@ -45,16 +52,25 @@ The shared game core lives under `artifact.DataRoot()`:
   whenever the files already existed, and rebuild then deletes them as leftovers.
 - `internal/core` owns all core writes. Do not delete or overwrite core files from
   `instance`, `launch` or `loader`.
+- Content files (`mods`, `shaderpacks`, `resourcepacks`) are managed by `internal/content`.
+  Its index (`instances/<id>/content-index.json`) is reconciled against disk on scan, and
+  installs/deletes are journaled in `.minecraft/.nv-content-transaction.json`; startup
+  recovery in `internal/app` rolls back or finishes incomplete transactions.
+- While an instance's launch lifecycle is active (`preparing` … `running`/`stopping`),
+  every backend write entry (instance update/delete/install, core repair/rebuild, loader
+  switch, content install/remove/rename/stop) must reject with
+  "实例正在运行，退出游戏后才能修改内容。". Frontend disabling is never the only guard.
 
 Recovery paths:
 
 - **Repair** (`instance.RepairInstance`) re-downloads only missing or corrupt files.
   Loader-processor outputs and version metadata have no independent download source,
   so damage there asks the user to reinstall.
-- **Rebuild** (`instance.RebuildCoreForUser`) re-creates a clean core from the
-  manifests of installed instances and switches atomically per directory. It first
-  verifies and repairs each version. The switch is journaled; `core.RecoverRebuild`
-  runs at startup and rolls back incomplete transactions.
+- **Rebuild** (`instance.RebuildInstanceCore`, and `RebuildCoreForUser` for the selected
+  instance) re-creates only that instance's `core/` from its manifest and switches
+  per-directory. It first verifies and repairs that instance; other instances and the
+  cache are untouched. The switch is journaled; `core.RecoverRebuild` runs at startup
+  for the cache and every instance core and rolls back incomplete transactions.
 
 Loader installation (`internal/loader`):
 

@@ -2,7 +2,10 @@ package launch
 
 import (
 	"errors"
+	"strings"
 	"testing"
+
+	"example.com/ninevoxel/launcher/internal/settings"
 )
 
 func TestWithMaxHeapUsesInstanceMemory(t *testing.T) {
@@ -89,10 +92,12 @@ func TestResolveStartLaunchRequestFallsBackToGlobalJava(t *testing.T) {
 	defer restore()
 
 	launchSettingString = func(key, fallback string) string {
-		if key != "launch.javaPath" {
-			t.Fatalf("设置 key = %q", key)
+		switch key {
+		case "launch.javaPath":
+			return `C:\global\bin\java.exe`
+		default:
+			return fallback
 		}
-		return `C:\global\bin\java.exe`
 	}
 	launchSettingInt = func(key string, fallback int) int { return 8192 }
 
@@ -147,15 +152,73 @@ func replaceLaunchResolvers(t *testing.T) func() {
 	oldRuntime := resolveJavaRuntimeByID
 	oldMajor := resolveJavaForMajor
 	oldRequired := requiredJavaMajorFor
+	oldRequiredCore := requiredJavaMajorForCore
 	oldString := launchSettingString
 	oldInt := launchSettingInt
+	oldBool := launchSettingBool
 	return func() {
 		resolveInstanceLaunchConfig = oldInstance
 		resolveSelectedJavaRuntime = oldSelected
 		resolveJavaRuntimeByID = oldRuntime
 		resolveJavaForMajor = oldMajor
 		requiredJavaMajorFor = oldRequired
+		requiredJavaMajorForCore = oldRequiredCore
 		launchSettingString = oldString
 		launchSettingInt = oldInt
+		launchSettingBool = oldBool
+	}
+}
+
+// TestResolveStartLaunchRequestAppliesPersistedLaunchSettings 验证持久化的
+// 最小内存下限、JVM 预设、全屏与分辨率真正进入启动请求参数。
+func TestResolveStartLaunchRequestAppliesPersistedLaunchSettings(t *testing.T) {
+	restore := replaceLaunchResolvers(t)
+	defer restore()
+	launchSettingString = func(key, fallback string) string {
+		switch key {
+		case settings.KeyLaunchJVMPreset:
+			return "aikar"
+		case settings.KeyLaunchJavaPath:
+			return `C:\global\bin\java.exe`
+		default:
+			return fallback
+		}
+	}
+	launchSettingInt = func(key string, fallback int) int {
+		switch key {
+		case settings.KeyLaunchMinMemoryMb:
+			return 4096
+		case settings.KeyLaunchResolutionWidth:
+			return 1280
+		case settings.KeyLaunchResolutionHeight:
+			return 720
+		default:
+			return fallback
+		}
+	}
+	launchSettingBool = func(key string, fallback bool) bool {
+		if key == settings.KeyLaunchFullscreen {
+			return true
+		}
+		return fallback
+	}
+	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{
+		GameDirectory: `C:\game`,
+		VersionID:     "1.20.1",
+		MemoryMB:      1024,
+	})
+	if appErr != nil {
+		t.Fatalf("解析失败：%s", appErr.Message)
+	}
+	if request.MemoryMB != 4096 {
+		t.Fatalf("最小内存下限未生效: %d", request.MemoryMB)
+	}
+	joined := strings.Join(request.AdditionalJvmArgs, " ")
+	if !strings.Contains(joined, "-XX:+UseG1GC") || !strings.Contains(joined, "-XX:G1HeapRegionSize=8M") || !strings.Contains(joined, "-Xmx4096M") {
+		t.Fatalf("Aikar 预设/最大堆未进入 JVM 参数: %v", request.AdditionalJvmArgs)
+	}
+	gameArgs := strings.Join(request.AdditionalGameArgs, " ")
+	if gameArgs != "--fullscreen --width 1280 --height 720" {
+		t.Fatalf("窗口参数不符: %q", gameArgs)
 	}
 }

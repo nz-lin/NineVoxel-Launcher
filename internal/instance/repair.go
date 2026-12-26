@@ -49,7 +49,15 @@ type RepairReport struct {
 //
 // 参数 instanceID 为实例标识；progress 可选，用于上报阶段。
 func (s *InstanceService) repairInstance(ctx context.Context, instanceID string, progress func(string, float64)) (RepairReport, error) {
-	return s.repairWithRunner(ctx, instanceID, progress, s.runPlan)
+	// 修复是独立操作：只更新修复进度回调/任务表，绝不能改写安装状态里的
+	// installationProgress 与 installTaskId（否则完成后的 1 会回退成 0.7）。
+	return s.repairWithRunner(ctx, instanceID, progress, func(runCtx context.Context, runID string, plan download.TransferPlan, base, span float64) error {
+		return repairDownloadRunner(s, runCtx, runID, plan, base, span)
+	})
+}
+
+var repairDownloadRunner = func(s *InstanceService, ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
+	return s.runRepairPlan(ctx, id, plan, base, span)
 }
 
 // repairWithRunner 是可测试的修复实现。
@@ -68,10 +76,22 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 	report := RepairReport{VersionID: versionID}
 
 	// 加锁：修复与安装、删除互斥，否则可能边删边补。
-	unlock := s.coreInstallLock("repair:" + versionID)
+	unlock := s.coreInstallLock("repair:" + instanceID)
 	defer unlock()
 
-	manifest, found, readErr := core.ReadManifest(s.root, versionID)
+	// 修复只作用于当前实例自己的 core。首次校验前确保实例 core 已按缓存
+	// 清单物化（兼容旧共享核心数据）。
+	if ensureErr := s.ensureInstanceCoreMaterialized(instanceID, versionID); ensureErr != nil {
+		report.NeedsReinstall = true
+		report.Reason = "该版本缺少安装清单，请重新安装"
+		return report, nil
+	}
+	coreRoot, coreErr := s.instanceCoreRootFor(instanceID)
+	if coreErr != nil {
+		return report, coreErr
+	}
+
+	manifest, found, readErr := core.ReadManifest(coreRoot, versionID)
 	if readErr != nil || !found {
 		// 没有清单就无法知道该有什么：按「需要重装」处理，
 		// 而不是盲目重下一份全量。
@@ -80,7 +100,7 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 		return report, nil
 	}
 
-	verify, verifyErr := core.VerifyManifest(s.root, manifest, core.VerifyFull)
+	verify, verifyErr := core.VerifyManifest(coreRoot, manifest, core.VerifyFull)
 	if verifyErr != nil {
 		report.NeedsReinstall = true
 		report.Reason = "安装清单损坏，请重新安装"
@@ -138,6 +158,12 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 		if runErr := runPlan(ctx, instanceID, plan, 0.2, 0.5); runErr != nil {
 			return report, runErr
 		}
+		// 下载落在数据根缓存；把本次恢复的条目复制进实例自己的 core。
+		for _, item := range pending {
+			if copyErr := core.CopyFile(s.root, coreRoot, item.TargetRelPath); copyErr != nil {
+				return report, fmt.Errorf("无法写入实例核心：%w", copyErr)
+			}
+		}
 		report.Repaired += len(pending)
 	}
 
@@ -162,6 +188,13 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 			}
 			if runErr := runPlan(ctx, instanceID, assets, 0.7, 0.2); runErr != nil {
 				return report, runErr
+			}
+			for path := range problems {
+				if strings.HasPrefix(path, assetsPrefix) {
+					if copyErr := core.CopyFile(s.root, coreRoot, path); copyErr != nil {
+						return report, fmt.Errorf("无法写入实例核心资源：%w", copyErr)
+					}
+				}
 			}
 			report.Repaired += len(expansion.Items)
 		}
@@ -201,7 +234,7 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 	}
 
 	// 重新校验：修复后仍不完整则如实报告，不谎报成功。
-	finalVerify, finalErr := core.VerifyManifest(s.root, manifest, core.VerifyFull)
+	finalVerify, finalErr := core.VerifyManifest(coreRoot, manifest, core.VerifyFull)
 	if finalErr != nil {
 		return report, finalErr
 	}
@@ -223,6 +256,15 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 		// 清单写失败不影响已修复的文件，但下次仍会判定为不完整。
 		return report, writeErr
 	}
+	// 数据根清单只是下载缓存的记录；实例 core 的清单才是运行期真相源。
+	refreshed, refreshedFound, refreshedErr := core.ReadManifest(s.root, versionID)
+	if refreshedErr != nil || !refreshedFound {
+		return report, errors.New("修复后的安装清单无法读取")
+	}
+	if writeErr := core.WriteManifest(coreRoot, refreshed); writeErr != nil {
+		return report, writeErr
+	}
+	_ = core.CopyIndex(s.root, coreRoot)
 
 	if progress != nil {
 		progress("修复完成", 1)
@@ -286,7 +328,15 @@ const assetsPrefix = "assets/objects/"
 func artifactsFromManifest(manifest core.Manifest) installArtifacts {
 	artifacts := installArtifacts{}
 	for _, file := range manifest.Files {
-		artifacts.Downloaded = append(artifacts.Downloaded, file.Path)
+		switch file.Group {
+		case core.GroupVersionJSON:
+			// 版本 JSON 由 writeCoreManifest 按版本链重新收集，不重复塞进下载产物。
+		case core.GroupProcessor:
+			artifacts.ProcessorOutputs = append(artifacts.ProcessorOutputs, file.Path)
+		default:
+			// 保留 client / library 分类由 buildCoreManifest 按路径重新判定。
+			artifacts.Downloaded = append(artifacts.Downloaded, file.Path)
+		}
 	}
 	if manifest.Assets != nil {
 		artifacts.AssetIndex = manifest.Assets.Index.Path

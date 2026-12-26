@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InstanceGroup } from '../types/launcher'
 import { instanceService } from '../services/instance'
@@ -34,7 +35,7 @@ export function useInstanceGroups(): InstanceGroupsState {
       apply(list.items, list.defaultGroup)
     } catch (cause) {
       if (mounted.current && request === sequence.current) {
-        setError(cause instanceof Error ? cause.message : String(cause))
+        setError(errorMessage(cause))
       }
     } finally {
       if (mounted.current && request === sequence.current) setLoading(false)
@@ -62,3 +63,4 @@ export function useInstanceGroups(): InstanceGroupsState {
 
   return { groups, defaultGroup, loading, error, reload, createGroup, deleteGroup }
 }
+

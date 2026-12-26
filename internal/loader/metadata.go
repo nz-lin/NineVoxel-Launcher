@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
 
@@ -47,7 +48,7 @@ var metadataAllowedHosts = map[string]bool{
 }
 
 func newMetadataHTTPClient() *http.Client {
-	transport := &http.Transport{
+	transport := httpclient.UseHTTP11(&http.Transport{
 		Proxy: platform.ProxyFunc(),
 		DialContext: (&net.Dialer{
 			Timeout:   10 * time.Second,
@@ -56,7 +57,7 @@ func newMetadataHTTPClient() *http.Client {
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Second,
 		MaxIdleConnsPerHost:   2,
-	}
+	})
 	return &http.Client{
 		Timeout:       metadataRequestTimeout,
 		Transport:     transport,

@@ -4,13 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 
-	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/core"
-	"example.com/ninevoxel/launcher/internal/platform"
 )
 
 // 本文件实现「重建游戏核心」：按已安装清单重新生成一份干净的核心目录，
@@ -54,19 +49,187 @@ type coreRebuildTarget struct {
 	manifest core.Manifest
 }
 
-// RebuildCoreForUser 重建共享游戏核心。
+// RebuildCoreForUser 重建当前选中实例自己的游戏核心。
 //
-// 同步执行：重建包含完整校验与磁盘复制，耗时由核心体积决定。中间进度通过
-// `core.rebuild.progress.v1` 事件上报，界面据此绘制进度条。
+// 保留无参签名供设置页使用：实际执行的是「当前选中实例」的实例级核心
+// 重建（instances/<id>/core），不再替换数据根下的共享目录。需要显式指定
+// 实例时使用 RebuildInstanceCore。
 func (s *InstanceService) RebuildCoreForUser() (RebuildCoreResult, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()
 		return RebuildCoreResult{}, err
 	}
+	list, err := s.listLocked()
+	if err != nil {
+		s.mu.Unlock()
+		return RebuildCoreResult{}, err
+	}
+	instanceID := list.SelectedInstanceID
+	if instanceID == "" && len(list.Items) > 0 {
+		instanceID = list.Items[0].ID
+	}
 	s.mu.Unlock()
+	if instanceID == "" {
+		return RebuildCoreResult{}, errors.New("没有可重建的实例")
+	}
+	return s.RebuildInstanceCore(IDRequest{InstanceID: instanceID})
+}
 
-	return s.rebuildCore(context.Background(), emitRebuildProgress)
+// RebuildInstanceCore 重建单个实例自己的核心。
+//
+// 与旧共享核心重建的区别：只读取并替换 instances/<id>/core，不触碰其他
+// 实例，也不替换数据根下的共享下载缓存。运行中的实例直接拒绝。
+func (s *InstanceService) RebuildInstanceCore(req IDRequest) (RebuildCoreResult, error) {
+	s.mu.Lock()
+	if err := s.openLocked(); err != nil {
+		s.mu.Unlock()
+		return RebuildCoreResult{}, err
+	}
+	item, err := s.getLocked(req.InstanceID)
+	if err != nil {
+		s.mu.Unlock()
+		return RebuildCoreResult{}, err
+	}
+	if err := s.checkInstanceMutableLocked(item.ID); err != nil {
+		s.mu.Unlock()
+		return RebuildCoreResult{}, err
+	}
+	if item.InstallationState == "installing" {
+		s.mu.Unlock()
+		return RebuildCoreResult{}, errors.New("实例正在安装，请等待完成后再重建")
+	}
+	s.mu.Unlock()
+	return s.rebuildInstanceCore(context.Background(), item.ID, emitRebuildProgress)
+}
+
+// rebuildInstanceCore 是实例级重建实现。
+func (s *InstanceService) rebuildInstanceCore(ctx context.Context, instanceID string, progress func(string, float64)) (RebuildCoreResult, error) {
+	result := RebuildCoreResult{}
+	if err := ctx.Err(); err != nil {
+		return result, errors.New("重建已取消")
+	}
+	if progress == nil {
+		progress = func(string, float64) {}
+	}
+	unlock := s.coreInstallLock("rebuild:" + instanceID)
+	defer unlock()
+	// 重建期间核心目录会被替换；先失效旧核验结果，结束后再失效一次以丢弃
+	// 重建过程中晚到的后台核验。
+	s.invalidateVerification(instanceID)
+	defer s.invalidateVerification(instanceID)
+
+	s.mu.Lock()
+	item, err := s.getLocked(instanceID)
+	s.mu.Unlock()
+	if err != nil {
+		return result, err
+	}
+	if item.InstallationState == "installing" {
+		return result, errors.New("实例正在安装，请等待完成后再重建")
+	}
+	if err := CheckInstanceMutable(instanceID); err != nil {
+		return result, err
+	}
+	versionID := launchVersionIDOf(item)
+	if versionID == "" {
+		return result, errors.New("实例尚未绑定启动版本")
+	}
+	coreRoot, err := s.instanceCoreRootFor(instanceID)
+	if err != nil {
+		return result, err
+	}
+	progress("正在准备重建", 0.01)
+	if !coreManifestExists(coreRoot, versionID) {
+		if ensureErr := s.ensureInstanceCoreMaterialized(instanceID, versionID); ensureErr != nil {
+			return result, errors.New("实例核心缺少安装清单，请重新安装后再重建")
+		}
+	}
+	manifest, found, readErr := core.ReadManifest(coreRoot, versionID)
+	if readErr != nil {
+		return result, fmt.Errorf("实例核心的安装清单损坏：%w", readErr)
+	}
+	if !found {
+		return result, errors.New("实例核心缺少安装清单，请重新安装后再重建")
+	}
+	verify, verifyErr := core.VerifyManifest(coreRoot, manifest, core.VerifyFull)
+	if verifyErr != nil {
+		return result, fmt.Errorf("无法校验实例核心：%w", verifyErr)
+	}
+	if !verify.Complete() {
+		// 先修复当前实例，再重建；修复仍无法恢复时要求重装。
+		repairReport, repairErr := s.repairWithRunner(ctx, instanceID, nil, s.runPlan)
+		if repairErr != nil {
+			return result, fmt.Errorf("修复实例核心失败：%w", repairErr)
+		}
+		if repairReport.NeedsReinstall {
+			reason := repairReport.Reason
+			if reason == "" {
+				reason = "部分文件无法自动修复"
+			}
+			return result, fmt.Errorf("实例需要重新安装后才能重建：%s", reason)
+		}
+		manifest, found, readErr = core.ReadManifest(coreRoot, versionID)
+		if readErr != nil || !found {
+			return result, errors.New("实例修复后仍缺少安装清单")
+		}
+	}
+	if err := CheckInstanceMutable(instanceID); err != nil {
+		return result, err
+	}
+
+	files := manifest.RequiredFiles()
+	result.Versions = 1
+	result.Files = len(files)
+	for _, file := range files {
+		result.Bytes += file.Size
+	}
+	if spaceErr := ensureRebuildSpace(s.root, result.Bytes); spaceErr != nil {
+		return result, spaceErr
+	}
+	targets := []coreRebuildTarget{{
+		instanceID:   instanceID,
+		instanceName: item.Name,
+		versionID:    versionID,
+		manifest:     manifest,
+	}}
+	err = core.Rebuild(core.RebuildOptions{
+		Root: coreRoot,
+		Populate: func(stagingRoot string) error {
+			done := 0
+			for _, file := range files {
+				if err := ctx.Err(); err != nil {
+					return errors.New("重建已取消")
+				}
+				if copyErr := core.CopyFile(coreRoot, stagingRoot, file.Path); copyErr != nil {
+					return fmt.Errorf("复制核心文件 %s 失败：%w", file.Path, copyErr)
+				}
+				done++
+				if done%64 == 0 || done == len(files) {
+					progress(fmt.Sprintf("正在复制核心文件（%d/%d）", done, len(files)),
+						0.05+0.5*float64(done)/float64(max(1, len(files))))
+				}
+			}
+			if err := core.WriteManifest(stagingRoot, manifest); err != nil {
+				return fmt.Errorf("写入实例核心清单失败：%w", err)
+			}
+			return core.CopyIndex(coreRoot, stagingRoot)
+		},
+		Verify: func(root string) error {
+			return verifyRebuiltCore(root, targets)
+		},
+		Progress: progress,
+	})
+	if err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+// coreManifestExists 判断给定核心根是否存在该版本的安装清单。
+func coreManifestExists(coreRoot, versionID string) bool {
+	_, found, err := core.ReadManifest(coreRoot, versionID)
+	return err == nil && found
 }
 
 // rebuildCore 是重建的实现；progress 可为空。
@@ -245,7 +408,7 @@ func (s *InstanceService) populateRebuild(ctx context.Context, stagingRoot strin
 			}
 			delete(unique, file.Path)
 
-			if err := copyCoreFile(s.root, stagingRoot, file.Path); err != nil {
+			if err := core.CopyFile(s.root, stagingRoot, file.Path); err != nil {
 				return fmt.Errorf("复制核心文件 %s 失败：%w", file.Path, err)
 			}
 			done++
@@ -261,7 +424,7 @@ func (s *InstanceService) populateRebuild(ctx context.Context, stagingRoot strin
 	}
 
 	// 索引不是游戏运行必需，但保留它能让「安装身份 → 版本目录」的映射不丢失。
-	if err := copyCoreIndex(s.root, stagingRoot); err != nil {
+	if err := core.CopyIndex(s.root, stagingRoot); err != nil {
 		return err
 	}
 	return nil
@@ -291,80 +454,6 @@ func verifyRebuiltCore(root string, targets []coreRebuildTarget) error {
 	return nil
 }
 
-// copyCoreIndex 复制版本索引；索引不存在时视为空索引，不报错。
-func copyCoreIndex(sourceRoot, targetRoot string) error {
-	relative := core.IndexPath()
-	source, resolveErr := artifact.ResolveInsideRoot(sourceRoot, relative)
-	if resolveErr != nil {
-		return errors.New("版本索引路径无效")
-	}
-	if _, statErr := os.Stat(source); statErr != nil {
-		if os.IsNotExist(statErr) {
-			return nil
-		}
-		return errors.New("无法读取版本索引")
-	}
-	return copyCoreFile(sourceRoot, targetRoot, relative)
-}
-
-// copyCoreFile 复制一个核心文件，写入经临时文件与 Rename 完成。
-//
-// 目标目录与其他暂存文件相互独立：中途失败最多留下一个临时文件，
-// 不会出现半个可被误认为有效的数据文件。
-func copyCoreFile(sourceRoot, targetRoot, relative string) error {
-	source, sourceErr := artifact.ResolveInsideRoot(sourceRoot, relative)
-	if sourceErr != nil {
-		return errors.New("核心文件路径无效")
-	}
-	target, targetErr := artifact.ResolveInsideRoot(targetRoot, relative)
-	if targetErr != nil {
-		return errors.New("暂存文件路径无效")
-	}
-
-	info, statErr := os.Stat(source)
-	if statErr != nil {
-		return errors.New("核心文件不存在")
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("核心文件不是普通文件")
-	}
-	if mkErr := os.MkdirAll(filepath.Dir(target), 0o755); mkErr != nil {
-		return errors.New("无法创建暂存目录")
-	}
-
-	input, openErr := os.Open(source)
-	if openErr != nil {
-		return errors.New("无法读取核心文件")
-	}
-	defer input.Close()
-
-	temp, createErr := os.CreateTemp(filepath.Dir(target), ".rebuild-*")
-	if createErr != nil {
-		return errors.New("无法创建暂存文件")
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-
-	if _, copyErr := io.Copy(temp, input); copyErr != nil {
-		temp.Close()
-		return errors.New("无法写入暂存文件")
-	}
-	if syncErr := temp.Sync(); syncErr != nil {
-		temp.Close()
-		return errors.New("无法同步暂存文件")
-	}
-	if closeErr := temp.Close(); closeErr != nil {
-		return errors.New("无法关闭暂存文件")
-	}
-	if chmodErr := os.Chmod(tempPath, 0o644); chmodErr != nil {
-		return errors.New("无法设置暂存文件权限")
-	}
-	if renameErr := os.Rename(tempPath, target); renameErr != nil {
-		return errors.New("无法提交暂存文件")
-	}
-	return nil
-}
-
 // rebuildUniquePaths 返回全部清单文件的去重路径集合。
 func rebuildUniquePaths(targets []coreRebuildTarget) map[string]struct{} {
 	result := make(map[string]struct{}, 256)
@@ -376,24 +465,11 @@ func rebuildUniquePaths(targets []coreRebuildTarget) map[string]struct{} {
 	return result
 }
 
-// ensureRebuildSpace 在复制前确认磁盘能容纳一份完整副本。
-//
-// 探测失败时不阻断：可用空间探针不可用不应成为用户无法重建的原因。
+// ensureRebuildSpace 通过 internal/core 统一的磁盘空间预检确认能容纳一份完整副本。
 func ensureRebuildSpace(root string, need int64) error {
 	if need <= 0 {
 		return nil
 	}
-	available, err := platform.Current.Disk.AvailableBytes(root)
-	if err != nil {
-		return nil
-	}
-	required := need + rebuildFreeSpaceMargin
-	if available < required {
-		return fmt.Errorf(
-			"磁盘可用空间不足：重建约需 %d MB，当前可用 %d MB",
-			required>>20,
-			available>>20,
-		)
-	}
-	return nil
+	_, err := core.CheckSpace(root, need, rebuildFreeSpaceMargin, need)
+	return err
 }

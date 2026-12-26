@@ -85,7 +85,22 @@ func buildCoreManifest(root string, input manifestInput) (core.Manifest, error) 
 	if err := appendFiles(input.VersionJSON, core.GroupVersionJSON); err != nil {
 		return core.Manifest{}, err
 	}
-	if err := appendFiles(input.Downloaded, core.GroupLibrary); err != nil {
+	// 下载产物中只有原版客户端 JAR 单独归入 client 组，其余库/资源仍归 library。
+	// 这样清单的 group、相对路径、大小与 SHA-256 都与实际落盘文件一一对应。
+	libraryPaths := make([]string, 0, len(input.Downloaded))
+	clientPaths := make([]string, 0, 1)
+	for _, rel := range input.Downloaded {
+		lower := strings.ToLower(rel)
+		if strings.HasPrefix(rel, "versions/") && strings.HasSuffix(lower, ".jar") {
+			clientPaths = append(clientPaths, rel)
+		} else {
+			libraryPaths = append(libraryPaths, rel)
+		}
+	}
+	if err := appendFiles(clientPaths, core.GroupClient); err != nil {
+		return core.Manifest{}, err
+	}
+	if err := appendFiles(libraryPaths, core.GroupLibrary); err != nil {
 		return core.Manifest{}, err
 	}
 	if err := appendFiles(input.ProcessorOutputs, core.GroupProcessor); err != nil {

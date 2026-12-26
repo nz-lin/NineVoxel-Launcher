@@ -26,6 +26,13 @@ func TestSchemaHasNineWhitelistedKeys(t *testing.T) {
 		KeyDownloadMirrorEnabled,
 		KeyLaunchJavaPath,
 		KeyLaunchMaxMemoryMb,
+		KeyLaunchMinMemoryMb,
+		KeyLaunchAutoDownloadJava,
+		KeyLaunchJVMPreset,
+		KeyLaunchFullscreen,
+		KeyLaunchResolutionWidth,
+		KeyLaunchResolutionHeight,
+		KeyLaunchCloseOnLaunch,
 	}
 
 	schemas := AllSchemas()

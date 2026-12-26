@@ -29,6 +29,7 @@ interface InstancesViewProps {
   onOpenTrash: () => void;
   onDeleteInstance: (id: string) => void;
   onRetryInstall: (instance: Instance) => void;
+  onCancelInstall: (instance: Instance) => void;
   onDuplicateInstance: (instance: Instance) => void;
   onOpenFolder: (path: string) => void;
   groups: InstanceGroup[];
@@ -54,6 +55,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   onDeleteInstance,
   onDuplicateInstance,
   onRetryInstall,
+  onCancelInstall,
   onOpenFolder,
   groups,
   defaultGroup,
@@ -262,6 +264,34 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
   function renderInstanceCard(inst: Instance) {
     const isCurrent = inst.id === currentInstanceId;
+    const verificationBusy = inst.verificationInProgress === true;
+    const state = inst.installationState;
+    const problemCount = Math.max(inst.verificationProblemCount ?? 0, 1);
+    const statusText = state === 'installing'
+      ? `正在安装 ${Math.round((inst.installationProgress ?? 0) * 100)}%`
+      : state === 'failed'
+        ? `安装失败：${inst.installationError || '未知原因，请重试'}`
+        : state === 'damaged'
+          ? `核心文件损坏（${problemCount} 个文件异常），请校验修复或重新安装${verificationBusy ? '；正在校验核心…' : ''}`
+          : state === 'incomplete'
+            ? `核心文件不完整（${problemCount} 个文件异常或缺失），请校验修复或重新安装${verificationBusy ? '；正在校验核心…' : ''}`
+            : state === 'installed'
+              ? (verificationBusy ? '正在校验核心…' : '游戏资源已安装')
+              : '尚未安装游戏资源';
+    const statusTone = state === 'failed' || state === 'damaged' || state === 'incomplete'
+      ? 'text-rose-500'
+      : verificationBusy
+        ? 'text-amber-600 dark:text-amber-400'
+        : 'text-slate-500';
+    const primaryLabel = state === 'installing'
+      ? '安装中…'
+      : state === 'failed'
+        ? '重试安装'
+        : state === 'damaged' || state === 'incomplete'
+          ? '重新安装'
+          : state === 'installed'
+            ? (verificationBusy ? '正在校验核心…' : '启动')
+            : '安装';
 
     return (
       <div
@@ -352,7 +382,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             })()}
           </div>
           <div>
-            <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">本地 Java</span>
+            <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">Java 要求</span>
             <span className="font-semibold text-slate-800 dark:text-neutral-200 truncate block">
               {inst.javaVersion.split(' ')[0]} {inst.javaVersion.split(' ')[1]}
             </span>
@@ -360,10 +390,11 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         </div>
 
         <div className="mb-3 text-xs space-y-2" role="status">
-          <p className={inst.installationState === 'failed' ? 'text-rose-500' : 'text-slate-500'}>
-            {inst.installationState === 'installing' ? `正在安装 ${Math.round((inst.installationProgress ?? 0) * 100)}%` : inst.installationState === 'installed' ? '游戏资源已安装' : inst.installationState === 'failed' ? `安装失败：${inst.installationError}` : '尚未安装游戏资源'}
-          </p>
-          {inst.installationState === 'installing' && <progress aria-label="实例安装进度" className="w-full h-1.5 accent-emerald-500" max={1} value={inst.installationProgress ?? 0} />}
+          <p className={statusTone}>{statusText}</p>
+          {state === 'installing' && <progress aria-label="实例安装进度" className="w-full h-1.5 accent-emerald-500" max={1} value={inst.installationProgress ?? 0} />}
+          {verificationBusy && state === 'installed' && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">后台正在校验核心完整性，不影响其他实例操作。</p>
+          )}
         </div>
         {/* Bottom Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -407,13 +438,23 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
           {/* Primary Launch Action */}
           <button
-            onClick={() => inst.installationState === 'installed' ? onLaunchInstance(inst) : onRetryInstall(inst)}
-            disabled={inst.installationState === 'installing'}
-            className="px-3.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-neutral-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer"
+            onClick={() => state === 'installed' ? onLaunchInstance(inst) : onRetryInstall(inst)}
+            disabled={state === 'installing' || (state === 'installed' && verificationBusy)}
+            className="px-3.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-neutral-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            <span>{inst.installationState === 'installing' ? '安装中…' : inst.installationState === 'failed' ? '重试安装' : inst.installationState === 'installed' ? '启动' : '安装'}</span>
+            <span>{primaryLabel}</span>
           </button>
+          {state === 'installing' && (
+            <button
+              type="button"
+              onClick={() => onCancelInstall(inst)}
+              className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+              title="取消当前安装任务并清理临时文件；可在取消后重试"
+            >
+              取消安装
+            </button>
+          )}
         </div>
       </div>
     );

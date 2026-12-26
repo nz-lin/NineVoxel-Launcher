@@ -728,6 +728,12 @@ type StartLaunchRequest struct {
 	// 小写不可导出：它不是接口字段，也绝不能接受前端传入（否则等于允许
 	// 前端指定任意目录作为版本声明来源）。
 	patchDirectory string
+
+	// CoreDirectory 是该实例自己的核心目录（versions/loaders/libraries/assets）。
+	//
+	// 只在后端装配阶段填充：实例启动只读取自己的 core，不再读取数据根下的
+	// 共享核心目录。不可由前端传入。
+	CoreDirectory string `json:"-"`
 }
 
 // LaunchAcceptedResult 是启动受理结果。

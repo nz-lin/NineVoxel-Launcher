@@ -380,7 +380,7 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 	// 用 `exec.Command` 而不是 `exec.CommandContext`（Leader 已定）：
 	// 启动阶段是瞬时的，ctx 的生命周期管理反而会制造「上下文取消误杀
 	// 仍在运行的游戏进程」的风险。超时与终止完全交给 P2-06 的 supervisor。
-	command := exec.Command(javaPath, args...)
+	command := newOSCommand(javaPath, args...)
 
 	// 工作目录：显式设置，第二步已确认存在且为目录。
 	command.Dir = plan.WorkingDirectory
@@ -513,6 +513,10 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 
 	return process, nil
 }
+
+// newOSCommand 是创建真实进程的唯一接缝；生产始终为 exec.Command。
+// 测试通过它记录实际传给操作系统的可执行文件与参数（最终 exec 参数）。
+var newOSCommand = exec.Command
 
 // ensureNativesDirectory 确保 natives 目录真实存在，供 `-Djna.tmpdir` 等参数使用。
 //

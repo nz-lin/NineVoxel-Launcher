@@ -8,6 +8,7 @@
  * 后端 DTO 有意不下发绝对路径与安装体积，因此这两个字段在映射后为空，
  * 界面必须显示「—」而不是编造内容。
  */
+import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { runtimeService, subscribeRuntimeInstallProgress } from '../services/runtime';
 import type { JavaRuntime } from '../types/launcher';
@@ -134,7 +135,7 @@ export function useJavaRuntimes(): JavaRuntimesState {
       }
     } catch (cause) {
       if (cancelledRef.current) return;
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = errorMessage(cause);
       setError(message);
     } finally {
       if (!cancelledRef.current) setLoading(false);
@@ -155,7 +156,7 @@ export function useJavaRuntimes(): JavaRuntimesState {
       setSelectedRuntimeId(list.selectedRuntimeId);
     } catch (cause) {
       if (cancelledRef.current) return;
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = errorMessage(cause);
       setError(message);
     }
   }, []);
@@ -203,3 +204,4 @@ export function useJavaRuntimes(): JavaRuntimesState {
     installProgress,
   };
 }
+

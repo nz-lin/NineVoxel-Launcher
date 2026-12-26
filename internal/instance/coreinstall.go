@@ -78,7 +78,69 @@ func (s *InstanceService) installedVersionID(identity loader.Kind, mcVersion, lo
 	if !versionLibrariesPresent(s.root, expected) {
 		return "", false
 	}
+	// Fabric/Quilt 等继承版本的原版客户端 JAR 必须在 versions/<mc>/<mc>.jar。
+	// 旧错误清单把 Mojang JAR 记在 loaders/<loader>/ 下；即使文件哈希校验
+	// 通过也不能复用，必须重新安装生成正确路径。
+	if identity != loader.KindVanilla && versionChainDeclaresClientDownload(s.root, expected) && !manifestContainsInheritedClientJar(manifest, mcVersion) {
+		return "", false
+	}
 	return expected, true
+}
+
+// versionChainDeclaresClientDownload 判断版本或其继承链是否声明了客户端 JAR
+// 下载（真实 Mojang/Fabric 版本都会）。仅用于在测试夹具等没有下载声明的
+// 精简版本 JSON 上避免强制要求客户端 JAR 条目。
+func versionChainDeclaresClientDownload(root, versionID string) bool {
+	current := versionID
+	visited := make(map[string]bool, 4)
+	for depth := 0; depth < 8 && current != "" && !visited[current]; depth++ {
+		visited[current] = true
+		relative, found, dirErr := artifact.ResolveVersionDir(root, current)
+		if dirErr != nil || !found {
+			return false
+		}
+		jsonRel := relative + "/" + current + ".json"
+		absolute, resolveErr := artifact.ResolveInsideRoot(root, jsonRel)
+		if resolveErr != nil {
+			return false
+		}
+		body, readErr := os.ReadFile(absolute)
+		if readErr != nil {
+			return false
+		}
+		var document struct {
+			Downloads *struct {
+				Client json.RawMessage `json:"client"`
+			} `json:"downloads"`
+		}
+		if json.Unmarshal(body, &document) != nil {
+			return false
+		}
+		if document.Downloads != nil && len(document.Downloads.Client) > 0 && string(document.Downloads.Client) != "null" {
+			return true
+		}
+		next, inheritErr := readInheritsFrom(root, jsonRel)
+		if inheritErr != nil {
+			return false
+		}
+		current = next
+	}
+	return false
+}
+
+// manifestContainsInheritedClientJar 检查清单是否明确记录了原版客户端 JAR 的
+// 正确目标路径 versions/<mc>/<mc>.jar（例如 Fabric/Quilt 的继承版本）。
+func manifestContainsInheritedClientJar(manifest core.Manifest, mcVersion string) bool {
+	expected, pathErr := artifact.VersionRelPath(mcVersion, mcVersion+".jar")
+	if pathErr != nil {
+		return false
+	}
+	for _, file := range manifest.Files {
+		if file.Path == expected {
+			return true
+		}
+	}
+	return false
 }
 
 // versionLibrariesPresent 检查版本 JSON 声明的库是否都在磁盘上。

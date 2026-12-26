@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { errorMessage } from './services/errors'
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar, NavTab } from './components/Sidebar';
@@ -23,9 +24,9 @@ import {
   Instance,
   Account,
   DownloadTask,
-  LauncherSettings,
-  ModItem
+  LauncherSettings
 } from './types/launcher';
+import type { ContentKind } from './types/content';
 import type { AccountView } from './types/account';
 import { ACCOUNT_KIND_LABELS } from './types/account';
 import { CheckCircle2, Coffee } from 'lucide-react';
@@ -41,6 +42,7 @@ import { useAccounts } from './hooks/useAccounts';
 import { runtimeService } from './services/runtime';
 import { pickJavaExecutable, validateJavaPath } from './services/launch';
 import { SETTINGS_KEY, updateSingleSetting } from './services/settings';
+import { minimizeLauncherWindowIfRequested } from './services/window';
 
 /** 未登录时的展示占位：只用于顶栏/侧栏文案，不参与任何启动逻辑。 */
 const GUEST_ACCOUNT: Account = {
@@ -123,8 +125,11 @@ export default function App() {
   // Modals & Drawers
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [detailInstance, setDetailInstance] = useState<Instance | null>(null);
+  /** 模组工坊当前展示的内容类别；从实例详情页签跳转时同步。 */
+  const [hubKind, setHubKind] = useState<ContentKind>('mod');
   const [pendingDeleteInstance, setPendingDeleteInstance] = useState<Instance | null>(null);
   const [pendingForceStop, setPendingForceStop] = useState(false);
+  const [pendingGracefulStop, setPendingGracefulStop] = useState(false);
   // 只有本次界面真正发起并观察到的启动才提示退出，避免应用重启后把
   // 上一次会话的终态快照误当成刚结束的游戏。
   const activeLaunchObservedRef = useRef(false);
@@ -138,6 +143,8 @@ export default function App() {
   } | null>(null);
   /** 用户补齐 Java 后要自动重试的那次启动；为空表示没有待重试项。 */
   const pendingJavaLaunchRef = useRef<Instance | null>(null);
+  /** 自动下载 Java 的实际执行函数（定义在下方，用 ref 避免闭包引用顺序问题）。 */
+  const downloadRuntimeRef = useRef<(major: number, vendor: string) => void>(() => {})
   const [trashOpen, setTrashOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
 
@@ -166,7 +173,7 @@ export default function App() {
     } catch (cause) {
       return {
         ok: false,
-        message: `无法打开文件选择器：${cause instanceof Error ? cause.message : String(cause)}`,
+        message: `无法打开文件选择器：${errorMessage(cause)}`,
       };
     }
 
@@ -194,7 +201,7 @@ export default function App() {
     } catch (cause) {
       return {
         ok: false,
-        message: `写入设置失败：${cause instanceof Error ? cause.message : String(cause)}`,
+        message: `写入设置失败：${errorMessage(cause)}`,
       };
     }
 
@@ -226,15 +233,7 @@ export default function App() {
   );
 
   const reportError = (cause: unknown) => {
-    if (cause instanceof Error) {
-      showToast(cause.message);
-      return;
-    }
-    if (cause && typeof cause === 'object' && 'message' in cause) {
-      showToast(String((cause as { message: unknown }).message));
-      return;
-    }
-    showToast(String(cause));
+    showToast(errorMessage(cause));
   };
 
   /**
@@ -248,7 +247,11 @@ export default function App() {
    */
   const startInstanceGame = async (instance: Instance, allowJavaPrompt = true) => {
     if (instance.installationState !== 'installed') {
-      showToast('请先在实例列表完成游戏资源安装。');
+      showToast(
+        instance.installationState === 'damaged' || instance.installationState === 'incomplete'
+          ? '实例核心文件已损坏或不完整，请先校验修复或重新安装。'
+          : '请先在实例列表完成游戏资源安装。',
+      );
       setCurrentTab('instances');
       return;
     }
@@ -262,6 +265,10 @@ export default function App() {
             requiredMajor: readiness.requiredJavaMajor,
             reason: readiness.message,
           });
+          if (launcherSettings.settings.autoDownloadJava && readiness.requiredJavaMajor > 0) {
+            showToast(`未找到 Java ${readiness.requiredJavaMajor}，已按设置自动开始下载`)
+            downloadRuntimeRef.current(readiness.requiredJavaMajor, 'adoptium')
+          }
           return;
         }
       } catch {
@@ -272,6 +279,8 @@ export default function App() {
     try {
       activeLaunchObservedRef.current = true;
       await launchProcess.start(instance.id, currentAccount.id);
+      // launch.closeOnLaunch：游戏进程真正启动成功后最小化启动器主窗口。
+      void minimizeLauncherWindowIfRequested(launcherSettings.settings.closeOnLaunch);
       showToast(`正在启动 ${instance.name}。`);
     } catch (cause) {
       reportError(cause);
@@ -316,15 +325,20 @@ export default function App() {
   };
 
   const handleStopGame = () => {
+    setPendingGracefulStop(true);
+  };
+
+  const confirmGracefulStop = () => {
+    setPendingGracefulStop(false);
     void launchProcess.stop(false)
-      .then(() => showToast('已请求停止游戏，正在等待进程退出。'))
+      .then(() => showToast('已请求停止游戏，最多等待 10 秒；若游戏不响应将强制结束。'))
       .catch(reportError);
   };
 
   const confirmForceStop = () => {
     setPendingForceStop(false);
     void launchProcess.stop(true)
-      .then(() => showToast('已强制结束游戏进程。'))
+      .then(() => showToast('已请求强制结束游戏进程。'))
       .catch(reportError);
   };
 
@@ -340,8 +354,14 @@ export default function App() {
     if (status.outcome === 'crashed') {
       const code = status.hasExitCode ? `（退出码 ${status.exitCode}）` : '';
       showToast(`游戏异常退出${code}，可在控制台查看日志。`);
+    } else if (status.outcome === 'stop_timeout_killed' || status.stopResult === 'timeout') {
+      showToast('普通停止超时，已强制结束游戏进程；未保存的数据可能丢失。');
+    } else if (status.outcome === 'force_killed' || status.stopResult === 'killed') {
+      showToast('已强制结束游戏进程，未保存的数据可能丢失。');
     } else if (status.outcome === 'exited_normally') {
       showToast('游戏已退出。');
+    } else if (status.outcome === 'stopped_by_user') {
+      showToast('游戏已响应停止请求并退出。');
     } else {
       showToast('游戏进程已停止。');
     }
@@ -424,7 +444,10 @@ export default function App() {
         current.installationState === latest.installationState &&
         current.installationProgress === latest.installationProgress &&
         current.installationError === latest.installationError &&
-        current.installTaskId === latest.installTaskId
+        current.installTaskId === latest.installTaskId &&
+        current.verificationStatus === latest.verificationStatus &&
+        current.verificationInProgress === latest.verificationInProgress &&
+        current.verificationProblemCount === latest.verificationProblemCount
       ) {
         return current;
       }
@@ -447,6 +470,15 @@ export default function App() {
     void instanceService.install(inst.id).then(instancesState.reload).catch(reportError);
   };
 
+  const handleCancelInstall = (inst: Instance) => {
+    void instanceService.cancelInstall(inst.id)
+      .then(() => {
+        showToast('已请求取消安装，正在清理并释放资源。');
+        return instancesState.reload();
+      })
+      .catch(reportError);
+  };
+
   const handleOpenFolder = (folderPathOrId: string) => {
     if (folderPathOrId === 'Ninevoxel/javaruntime') {
       void runtimeService.openRuntimeFolder().catch(reportError);
@@ -462,8 +494,11 @@ export default function App() {
     void groupsState.reload();
   };
 
-  const handleInstallMod = (_mod: ModItem) => {
-    showToast('模组安装服务尚未接入。');
+  /** 从实例详情的内容页签跳到模组工坊，并预选对应类别。 */
+  const handleOpenContentHub = (kind: ContentKind) => {
+    setHubKind(kind);
+    setDetailInstance(null);
+    setCurrentTab('mods');
   };
 
   // Manage Java Runtimes：安装走真实下载（Adoptium 元数据 + SHA-256 校验），
@@ -480,11 +515,12 @@ export default function App() {
         // 安装完成后后端会把运行时写进 java_runtimes，这里先刷新一次列表。
         void javaRuntimesState.reload(true);
       } catch (cause) {
-        const message = cause instanceof Error ? cause.message : String(cause);
+        const message = errorMessage(cause);
         showToast(`下载失败：${message}`);
       }
     })();
   };
+  downloadRuntimeRef.current = handleDownloadRuntime
 
   // 卸载启动器自己安装的运行时：后端先删目录再删记录，返回最新列表。
   // 本机探测到的 Java 会被后端明确拒绝（不属于启动器管理）。
@@ -495,7 +531,7 @@ export default function App() {
         showToast('已删除该 Java 运行时');
         void javaRuntimesState.reload(false);
       } catch (cause) {
-        const message = cause instanceof Error ? cause.message : String(cause);
+        const message = errorMessage(cause);
         showToast(`删除失败：${message}`);
       }
     })();
@@ -610,6 +646,7 @@ export default function App() {
               onDeleteInstance={handleDeleteInstance}
               onDuplicateInstance={handleDuplicateInstance}
               onRetryInstall={handleRetryInstall}
+              onCancelInstall={handleCancelInstall}
               onOpenFolder={handleOpenFolder}
               groups={groupsState.groups}
               defaultGroup={groupsState.defaultGroup}
@@ -621,7 +658,7 @@ export default function App() {
           {currentTab === 'mods' && currentInstance && (
             <ModsHubView
               currentInstance={currentInstance}
-              onInstallMod={handleInstallMod}
+              initialKind={hubKind}
             />
           )}
 
@@ -673,10 +710,12 @@ export default function App() {
           saving={launcherSettings.saving}
           saveError={launcherSettings.saveError}
           lastSavedAt={launcherSettings.lastSavedAt}
+          unsupportedFields={launcherSettings.unsupportedFields}
               javaRuntimes={javaRuntimes}
               onOpenJavaManager={() => setJavaManagerOpen(true)}
               onOpenFolder={handleOpenFolder}
               totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
+              selectedInstanceId={currentInstanceId}
             />
           )}
         </main>
@@ -706,6 +745,7 @@ export default function App() {
           javaRuntimes={javaRuntimes}
           groups={groupsState.groups}
           defaultGroup={groupsState.defaultGroup}
+          onOpenContentHub={handleOpenContentHub}
         />
       )}
 
@@ -776,6 +816,17 @@ export default function App() {
           danger
           onConfirm={confirmForceStop}
           onCancel={() => setPendingForceStop(false)}
+        />
+      )}
+
+      {pendingGracefulStop && (
+        <ConfirmDialog
+          title="请求停止游戏"
+          message="Minecraft 客户端通常不会响应启动器发出的停止请求（关闭 stdin 不会触发游戏内保存退出）。继续后启动器最多等待 10 秒；若进程未自行退出，将强制结束并可能丢失未保存的世界数据。要安全退出，请在游戏内使用“保存并退出到标题画面”。"
+          confirmLabel="继续请求（超时将强杀）"
+          danger
+          onConfirm={confirmGracefulStop}
+          onCancel={() => setPendingGracefulStop(false)}
         />
       )}
 

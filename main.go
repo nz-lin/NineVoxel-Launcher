@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 
 	"example.com/ninevoxel/launcher/internal/app"
+	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/content"
 	"example.com/ninevoxel/launcher/internal/database"
 	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/launch"
@@ -109,11 +111,27 @@ func newApplication(initialTheme string) *application.App {
 func main() {
 	initStartupLogging()
 
-	// 目录策略迁移：Windows 从 %AppData% 迁到 %LocalAppData%，Linux 从 ~/.config
-	// 迁到 XDG_DATA_HOME。必须在读取主题/设置之前完成，否则会新建空数据库。
-	if err := platform.MigrateLegacyAppData(); err != nil {
-		log.Fatalf("迁移应用数据目录失败：%v", err)
+	// 稳定启动顺序：迁移闸门锁 → 旧目录迁移 → 迁移后最终数据根的 DataRoot 锁。
+	// 目录策略迁移（Windows %AppData% → %LocalAppData%，Linux ~/.config →
+	// XDG_DATA_HOME）必须在读取主题/设置之前完成；闸门锁不位于会被移动的
+	// 数据目录内，而最终 DataRoot 锁在迁移完成并重新解析路径后才获取，因此既
+	// 不会锁住迁移前的旧目录，也不允许第二个进程在迁移或运行期间并发写入。
+	dataRootLock, lockErr := platform.AcquireStartupDataRootLock(
+		platform.MigrateLegacyAppData,
+		func() (string, error) {
+			root, rootErr := artifact.DataRoot()
+			if rootErr != nil {
+				return "", rootErr
+			}
+			return root, nil
+		},
+	)
+	if lockErr != nil {
+		message := lockErr.Error()
+		platform.ShowFatalError("NineVoxel Launcher", message)
+		log.Fatalf("%s", message)
 	}
+	defer dataRootLock.Release()
 
 	// 数据库连接治理：在装配任何服务之前打开进程级共享池并完成迁移。
 	// 各服务不再各自打开 app.db；失败时只记录日志，由各服务按既有策略降级，
@@ -135,6 +153,8 @@ func main() {
 	application.RegisterEvent[events.AppEvent[events.LaunchLogAppendedPayload]](events.EventLaunchLogAppended)
 	// 账号 SPI 首期：注册账号变更事件载荷类型（账号子系统由 internal/account 发射）。
 	application.RegisterEvent[events.AppEvent[events.AccountChangedPayload]](events.EventAccountChanged)
+	// 内容安装任务状态变化：前端据此即时更新任务面板，轮询仅作补偿。
+	application.RegisterEvent[events.AppEvent[content.ContentTaskChangedPayload]](content.EventContentTaskChanged)
 
 	// 启动早期读一次主题偏好：设置服务尚未启动，但窗口背景色必须当场确定。
 	initialTheme := settings.LoadThemePreference(context.Background())
@@ -143,7 +163,13 @@ func main() {
 
 	// 创建主窗口并注册关闭行为钩子（托盘策略位预留，未实现托盘）。
 	// 窗口立即显示；底色按用户设置的主题选择，避免浅色主题下先闪深色底。
-	app.NewMainWindow(wailsApp, initialTheme)
+	mainWindow := app.NewMainWindow(wailsApp, initialTheme)
+	// 「游戏启动后最小化启动器」：仅在启动真正进入 running 后执行，且实时读取设置。
+	launch.SetPostLaunchHook(func() {
+		if settings.BoolSetting(settings.KeyLaunchCloseOnLaunch, false) && mainWindow != nil {
+			mainWindow.Minimise()
+		}
+	})
 
 	if err := wailsApp.Run(); err != nil {
 		// 启动失败必须留下可查记录并以非零状态退出；

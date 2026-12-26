@@ -401,7 +401,7 @@ func listVersionDirectories(root string) (validIDs []string, skipped []string, e
 // versionSource 描述「版本声明从哪里读」。
 //
 // 顺序固定为：实例补丁 → 核心版本目录。补丁只影响**声明解析**
-//（mainClass / libraries / arguments / inheritsFrom 等），不改变文件定位根：
+// （mainClass / libraries / arguments / inheritsFrom 等），不改变文件定位根：
 // jar、libraries、assets 仍从共享核心读取。
 type versionSource struct {
 	// root 是共享核心根。

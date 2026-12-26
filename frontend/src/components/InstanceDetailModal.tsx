@@ -1,15 +1,13 @@
+import { errorMessage } from '../services/errors'
 import React, { useEffect, useState } from 'react';
 import {
   X,
   Package,
-  Sparkles,
   Save,
   Trash2,
   FolderOpen,
   Sliders,
   CheckCircle2,
-  HardDrive,
-  UploadCloud,
   Layers,
   ArrowUp,
   ArrowDown,
@@ -19,25 +17,23 @@ import {
   Download,
   Sun,
   Palette,
-  Coffee,
-  Check,
   FileJson
 } from 'lucide-react';
 import {
   Instance,
-  ModItem,
   LoaderType,
-  ShaderPackItem,
-  ResourcePackItem,
   JavaRuntime,
   InstanceGroup
 } from '../types/launcher';
+import type { ContentItem, ContentKind, InstanceContent } from '../types/content';
 import { AppSelect } from './AppSelect';
 import { ConfirmDialog } from './ConfirmDialog';
-import { MOCK_MODS, MOCK_SHADERS, MOCK_RESOURCEPACKS } from '../data/mockData';
 import { instanceService } from '../services/instance';
+import { contentService } from '../services/content';
+import { ContentToolsPanel } from './ContentToolsPanel';
 import { pickJavaExecutable } from '../services/launch';
 import { useLoaderVersions } from '../hooks/useLoaderVersions';
+import { useInstanceContent } from '../hooks/useInstanceContent';
 import {
   MOD_LOADER_OPTIONS,
   isModLoaderType,
@@ -55,6 +51,57 @@ interface InstanceDetailModalProps {
   javaRuntimes: JavaRuntime[];
   groups: InstanceGroup[];
   defaultGroup: string;
+  /** 跳转到模组工坊并预选内容类别。 */
+  onOpenContentHub: (kind: ContentKind) => void;
+}
+
+/** 把后端返回的字节数格式化为适合列表展示的紧凑单位。 */
+const formatContentBytes = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${bytes} B`;
+};
+
+/**
+ * 内容来源与对账状态徽标：区分启动器安装、本地导入、已修改、文件损坏与未识别，
+ * 并在存在平台项目信息时展示 projectId / versionId。
+ */
+const ContentSourceBadges: React.FC<{ item: ContentItem }> = ({ item }) => {
+  const origin = item.origin ?? (item.source === 'modrinth' ? 'launcher' : 'imported')
+  const originLabel = origin === 'launcher' ? '启动器安装' : origin === 'imported' ? '本地导入' : '未识别'
+  const originClass = origin === 'launcher'
+    ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
+    : origin === 'imported'
+      ? 'text-sky-700 dark:text-sky-300 bg-sky-500/10 border-sky-500/30'
+      : 'text-slate-600 dark:text-neutral-300 bg-slate-500/10 border-slate-400/30'
+  return (
+    <>
+      <span title={`内容来源：${originLabel}`} className={`text-[10px] font-semibold border px-1.5 py-0.5 rounded ${originClass}`}>
+        {originLabel}
+      </span>
+      {item.status === 'modified' && (
+        <span title="文件内容与安装时索引不一致（大小变化）" className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
+          已修改
+        </span>
+      )}
+      {item.status === 'damaged' && (
+        <span title="文件哈希与索引不一致或无法读取，建议重新安装" className="text-[10px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-500/10 border border-rose-500/30 px-1.5 py-0.5 rounded">
+          文件损坏
+        </span>
+      )}
+      {(item.status === 'unrecognized' || (origin === 'imported' && !item.projectId)) && (
+        <span title="尚未通过 Modrinth 哈希接口识别项目；可点击“识别本地内容”" className="text-[10px] font-semibold text-slate-600 dark:text-neutral-300 bg-slate-500/10 border border-slate-400/30 px-1.5 py-0.5 rounded">
+          未识别
+        </span>
+      )}
+      {item.projectId && (
+        <span title={`projectId: ${item.projectId}${item.versionId ? `\nversionId: ${item.versionId}` : ''}`} className="text-[10px] font-mono text-slate-500 dark:text-neutral-400 bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded break-all">
+          {item.projectId}{item.versionId ? `@${item.versionId}` : ''}
+        </span>
+      )}
+    </>
+  )
 }
 
 /**
@@ -89,7 +136,8 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   onOpenFolder,
   javaRuntimes,
   groups,
-  defaultGroup
+  defaultGroup,
+  onOpenContentHub
 }) => {
   const [activeTab, setActiveTab] = useState<'loaders' | 'mods' | 'shaders' | 'resourcepacks' | 'saves' | 'patch' | 'settings'>('settings');
 
@@ -102,9 +150,26 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   // Instance State
   const [currentLoader, setCurrentLoader] = useState<LoaderType>(instance.loader);
   const [loaderVersion, setLoaderVersion] = useState(instance.loaderVersion);
-  const [modsList, setModsList] = useState<ModItem[]>([]);
-  const [shaderList, setShaderList] = useState<ShaderPackItem[]>([]);
-  const [resourcePackList, setResourcePackList] = useState<ResourcePackItem[]>([]);
+  /** 实例本地内容（模组/光影/资源包）由后端扫描，不使用演示数据。 */
+  const {
+    data: contentData,
+    loading: contentLoading,
+    error: contentError,
+    reload: reloadContent,
+    replace: replaceContent,
+  } = useInstanceContent(instance.id);
+  const [contentActionPending, setContentActionPending] = useState<string | null>(null);
+  const [contentActionError, setContentActionError] = useState<string | null>(null);
+  /** 等待二次确认的删除目标；确认后由后端移入实例内回收目录。 */
+  const [pendingRemoveContent, setPendingRemoveContent] = useState<{
+    kind: ContentKind;
+    fileName: string;
+    name: string;
+  } | null>(null);
+  /** 由后端快照派生的三类列表；加载中或失败时保持空数组避免界面崩溃。 */
+  const modsList = contentData?.mods ?? [];
+  const shaderList = contentData?.shaders ?? [];
+  const resourcePackList = contentData?.resourcePacks ?? [];
   /** 内存来源：默认跟随全局，与后端「模式为空即跟随全局」保持一致。 */
   const [memoryMode, setMemoryMode] = useState<'global' | 'custom'>(instance.memoryMode ?? 'global');
   const [memoryMb, setMemoryMb] = useState(instance.memoryMb || 4096);
@@ -132,7 +197,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
   // Mod Search & Filter
   const [modSearch, setModSearch] = useState('');
-  const [modFilter, setModFilter] = useState<'all' | 'enabled' | 'disabled' | 'update'>('all');
+  const [modFilter, setModFilter] = useState<'all' | 'enabled' | 'disabled'>('all');
 
   // Loaders upgrade / switch state
   const [loaderActionBusy, setLoaderActionBusy] = useState(false);
@@ -203,7 +268,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
       setLoaderInstallOpen(false);
       showNotify(successMessage);
     } catch (cause) {
-      setLoaderActionError(cause instanceof Error ? cause.message : String(cause));
+      setLoaderActionError(errorMessage(cause));
     } finally {
       setLoaderActionBusy(false);
     }
@@ -236,7 +301,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         onInstanceChanged(updated);
         showNotify('已卸载加载器，实例已切换为原版纯净模式');
       } catch (cause) {
-        setLoaderActionError(cause instanceof Error ? cause.message : String(cause));
+        setLoaderActionError(errorMessage(cause));
       } finally {
         setLoaderActionBusy(false);
       }
@@ -271,7 +336,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         }
         setRepairMessage(`已修复 ${report.repaired} 个文件，共校验 ${report.checked} 个。`);
       } catch (cause) {
-        setRepairMessage(cause instanceof Error ? cause.message : String(cause));
+        setRepairMessage(errorMessage(cause));
       } finally {
         setRepairBusy(false);
       }
@@ -290,7 +355,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         setPatchContent(document.content || '');
         setPatchLoaded(true);
       } catch (cause) {
-        setPatchMessage(cause instanceof Error ? cause.message : String(cause));
+        setPatchMessage(errorMessage(cause));
       } finally {
         setPatchBusy(false);
       }
@@ -316,7 +381,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
       } catch (cause) {
         // 校验失败原因由后端给出（中文），必须原样展示：
         // 「哪里不合法」是用户改对补丁的唯一线索。
-        setPatchMessage(cause instanceof Error ? cause.message : String(cause));
+        setPatchMessage(errorMessage(cause));
       } finally {
         setPatchBusy(false);
       }
@@ -334,7 +399,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         setPatchContent('');
         showNotify('已删除版本覆盖，恢复核心声明。');
       } catch (cause) {
-        setPatchMessage(cause instanceof Error ? cause.message : String(cause));
+        setPatchMessage(errorMessage(cause));
       } finally {
         setPatchBusy(false);
       }
@@ -351,7 +416,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         onInstanceChanged(updated);
         showNotify('已重新开始安装加载器。');
       } catch (cause) {
-        setLoaderActionError(cause instanceof Error ? cause.message : String(cause));
+        setLoaderActionError(errorMessage(cause));
       } finally {
         setLoaderActionBusy(false);
       }
@@ -365,135 +430,110 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
     }
   }, [activeTab]);
 
-  // --- Mod Operations ---
-  const toggleMod = (modId: string) => {
-    setModsList(prev =>
-      prev.map(m => (m.id === modId ? { ...m, enabled: !m.enabled } : m))
-    );
+  // --- Instance Content Operations（真实读写实例目录与配置） ---
+  const contentFailureMessage = (cause: unknown) => errorMessage(cause);
+
+  /** 用后端返回的最新快照更新页面，并清除上一次内容操作错误。 */
+  const applyContentSnapshot = (updated: InstanceContent) => {
+    replaceContent(updated);
+    setContentActionError(null);
   };
 
-  const removeMod = (modId: string) => {
-    const mod = modsList.find(m => m.id === modId);
-    setModsList(prev => prev.filter(m => m.id !== modId));
-    showNotify(`已从实例移除模组: ${mod?.name || ''}`);
+  /** 切换模组 .disabled 后缀、资源包 options.txt 条目或 Iris 当前光影。 */
+  const handleToggleContent = async (kind: ContentKind, item: ContentItem) => {
+    if (contentActionPending) return;
+    setContentActionPending(`${kind}:${item.fileName}`);
+    setContentActionError(null);
+    try {
+      const updated = await contentService.setContentEnabled({
+        instanceId: instance.id,
+        kind,
+        fileName: item.fileName,
+        enabled: !item.enabled,
+      });
+      applyContentSnapshot(updated);
+      showNotify(`${item.name} 已${item.enabled ? '停用' : '启用'}`);
+    } catch (cause) {
+      setContentActionError(`无法切换 ${item.name} 的状态：${contentFailureMessage(cause)}`);
+    } finally {
+      setContentActionPending(null);
+    }
   };
 
-  const updateMod = (modId: string) => {
-    setModsList(prev =>
-      prev.map(m =>
-        m.id === modId
-          ? { ...m, installedVersion: m.latestVersion, updateAvailable: false }
-          : m
-      )
-    );
-    showNotify('模组已更新至最新稳定版');
+  /** 批量启停模组；逐项调用后端，任何一步失败后重新读取磁盘真实状态。 */
+  const handleSetAllMods = async (enabled: boolean) => {
+    if (contentActionPending) return;
+    const targets = modsList.filter((item) => item.enabled !== enabled);
+    if (targets.length === 0) {
+      showNotify(enabled ? '所有模组均已启用' : '所有模组均已停用');
+      return;
+    }
+    setContentActionPending('mods-bulk');
+    setContentActionError(null);
+    try {
+      let latest: InstanceContent | null = null;
+      for (const item of targets) {
+        latest = await contentService.setContentEnabled({
+          instanceId: instance.id,
+          kind: 'mod',
+          fileName: item.fileName,
+          enabled,
+        });
+      }
+      if (latest) applyContentSnapshot(latest);
+      showNotify(enabled ? `已启用 ${targets.length} 个模组` : `已停用 ${targets.length} 个模组`);
+    } catch (cause) {
+      setContentActionError(`批量${enabled ? '启用' : '停用'}模组失败：${contentFailureMessage(cause)}`);
+      await reloadContent();
+    } finally {
+      setContentActionPending(null);
+    }
   };
 
-  const handleEnableAllMods = (enable: boolean) => {
-    setModsList(prev => prev.map(m => ({ ...m, enabled: enable })));
-    showNotify(enable ? '已启用全部模组' : '已停用全部模组');
+  /** 提高/降低已启用资源包在 options.txt 中的优先级。 */
+  const handleMoveResourcePack = async (item: ContentItem, direction: 'up' | 'down') => {
+    if (contentActionPending) return;
+    setContentActionPending(`move:${item.fileName}`);
+    setContentActionError(null);
+    try {
+      applyContentSnapshot(await contentService.moveResourcePack({
+        instanceId: instance.id,
+        fileName: item.fileName,
+        direction,
+      }));
+    } catch (cause) {
+      setContentActionError(`无法调整 ${item.name} 的优先级：${contentFailureMessage(cause)}`);
+    } finally {
+      setContentActionPending(null);
+    }
   };
 
-  const handleAddNewMod = () => {
-    const newMod: ModItem = {
-      id: `mod-${Date.now()}`,
-      name: 'Just Enough Items (JEI)',
-      fileName: 'jei-1.21.4-fabric-19.8.0.75.jar',
-      slug: 'jei',
-      author: 'mezz',
-      summary: '物品与配方查阅工具',
-      downloads: '240M',
-      follows: '890K',
-      category: 'tech',
-      loaders: ['fabric', 'forge'],
-      gameVersions: ['1.21.4'],
-      iconUrl: '📖',
-      installed: true,
-      enabled: true,
-      installedVersion: '19.8.0.75',
-      latestVersion: '19.8.0.75',
-      fileSizeBytes: 1850000,
-      source: 'modrinth'
-    };
-    setModsList(prev => [newMod, ...prev]);
-    showNotify('已添加新模组: Just Enough Items');
+  const requestRemoveContent = (kind: ContentKind, item: ContentItem) => {
+    if (contentActionPending) return;
+    setPendingRemoveContent({ kind, fileName: item.fileName, name: item.name });
   };
 
-  // --- Shaderpack Operations ---
-  const toggleShader = (shaderId: string) => {
-    setShaderList(prev =>
-      prev.map(s => ({
-        ...s,
-        enabled: s.id === shaderId ? !s.enabled : false // only 1 active shader
-      }))
-    );
-  };
-
-  const removeShader = (shaderId: string) => {
-    setShaderList(prev => prev.filter(s => s.id !== shaderId));
-    showNotify('已删除光影包');
-  };
-
-  const changeShaderProfile = (shaderId: string, profile: 'Low' | 'Medium' | 'High' | 'Ultra') => {
-    setShaderList(prev =>
-      prev.map(s => (s.id === shaderId ? { ...s, profile } : s))
-    );
-  };
-
-  const handleAddShader = () => {
-    const newShader: ShaderPackItem = {
-      id: `shader-${Date.now()}`,
-      name: 'SEUS Renewed v1.0.1',
-      fileName: 'SEUS_Renewed_v1.0.1.zip',
-      author: 'Sonic Ether',
-      description: '老牌经典超逼真阳光与水面反射光影。',
-      enabled: true,
-      profile: 'High',
-      fileSizeBytes: 16800000
-    };
-    setShaderList(prev => [newShader, ...prev.map(s => ({ ...s, enabled: false }))]);
-    showNotify('已导入并启用 SEUS Renewed 光影包');
-  };
-
-  // --- Resourcepack Operations ---
-  const toggleResourcePack = (packId: string) => {
-    setResourcePackList(prev =>
-      prev.map(p => (p.id === packId ? { ...p, enabled: !p.enabled } : p))
-    );
-  };
-
-  const moveResourcePackPriority = (index: number, direction: 'up' | 'down') => {
-    const newList = [...resourcePackList];
-    const targetIndex = direction === 'up' ? index - 1 : index + 1;
-    if (targetIndex < 0 || targetIndex >= newList.length) return;
-
-    const temp = newList[index];
-    newList[index] = newList[targetIndex];
-    newList[targetIndex] = temp;
-
-    // re-assign priority
-    setResourcePackList(newList.map((item, idx) => ({ ...item, priority: idx + 1 })));
-  };
-
-  const removeResourcePack = (packId: string) => {
-    setResourcePackList(prev => prev.filter(p => p.id !== packId));
-    showNotify('已删除材质包');
-  };
-
-  const handleAddResourcePack = () => {
-    const newPack: ResourcePackItem = {
-      id: `rp-${Date.now()}`,
-      name: 'Default 3D (3D 方块立体模型)',
-      fileName: 'Default3D_High_1.21.zip',
-      description: '为原版方块添加真实的 3D 凹凸立体几何模型。',
-      resolution: '32x',
-      enabled: true,
-      priority: 1,
-      icon: '🧊',
-      fileSizeBytes: 38200000
-    };
-    setResourcePackList(prev => [newPack, ...prev]);
-    showNotify('已导入 Default 3D 材质包');
+  const confirmRemoveContent = () => {
+    const target = pendingRemoveContent;
+    setPendingRemoveContent(null);
+    if (!target || contentActionPending) return;
+    setContentActionPending(`remove:${target.fileName}`);
+    setContentActionError(null);
+    void (async () => {
+      try {
+        const updated = await contentService.removeContent({
+          instanceId: instance.id,
+          kind: target.kind,
+          fileName: target.fileName,
+        });
+        applyContentSnapshot(updated);
+        showNotify(`已将 ${target.name} 移入实例内容回收目录`);
+      } catch (cause) {
+        setContentActionError(`无法移除 ${target.name}：${contentFailureMessage(cause)}`);
+      } finally {
+        setContentActionPending(null);
+      }
+    })();
   };
 
   /**
@@ -518,7 +558,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         }
         setSelectedJavaPath(result.javaPath);
       } catch (cause) {
-        setJavaPickError(cause instanceof Error ? cause.message : String(cause));
+        setJavaPickError(errorMessage(cause));
       } finally {
         setJavaPickBusy(false);
       }
@@ -547,19 +587,25 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
       });
       onClose();
     } catch (cause) {
-      setSaveError(cause instanceof Error ? cause.message : String(cause));
+      setSaveError(errorMessage(cause));
       setSaving(false);
     }
   };
 
   const filteredMods = modsList.filter(m => {
-    const matchesSearch = m.name.toLowerCase().includes(modSearch.toLowerCase()) ||
-      m.fileName.toLowerCase().includes(modSearch.toLowerCase());
+    const needle = modSearch.trim().toLowerCase();
+    const matchesSearch = !needle ||
+      m.name.toLowerCase().includes(needle) ||
+      m.fileName.toLowerCase().includes(needle) ||
+      (m.author ?? '').toLowerCase().includes(needle);
     if (modFilter === 'enabled') return matchesSearch && m.enabled;
     if (modFilter === 'disabled') return matchesSearch && !m.enabled;
-    if (modFilter === 'update') return matchesSearch && m.updateAvailable;
     return matchesSearch;
   });
+  /** 资源包列表中已启用项排在前面；排序按钮只在已启用区间内移动。 */
+  const enabledPackCount = resourcePackList.filter((pack) => pack.enabled).length;
+  const contentTabs = new Set(['mods', 'shaders', 'resourcepacks']);
+  const contentBusy = contentActionPending !== null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
@@ -617,10 +663,17 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
             return (
               <button
                 key={tab.id}
-                disabled={tab.id !== 'settings' && tab.id !== 'loaders' && tab.id !== 'patch'}
-                title={tab.id === 'settings' ? '修改持久化实例配置' : tab.id === 'loaders' ? '安装、更新或卸载模组加载器' : tab.id === 'patch' ? '用实例级 JSON 覆盖版本声明' : '尚未接入'}
+                type="button"
+                title={
+                  tab.id === 'settings' ? '修改持久化实例配置'
+                    : tab.id === 'loaders' ? '安装、更新或卸载模组加载器'
+                      : tab.id === 'mods' ? '查看、启停或移除实例 mods/ 中的真实模组文件'
+                        : tab.id === 'shaders' ? '管理实例 shaderpacks/ 中的光影包与 Iris 当前启用项'
+                          : tab.id === 'resourcepacks' ? '管理实例 resourcepacks/ 中的资源包与优先级'
+                            : '用实例级 JSON 覆盖版本声明'
+                }
                 onClick={() => setActiveTab(tab.id)}
-                className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed ${
+                className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
                   isActive
                     ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400 font-bold'
                     : 'border-transparent text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200'
@@ -635,6 +688,35 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
         {/* Tab Body */}
         <div className="p-6 flex-1 overflow-y-auto">
+          {contentTabs.has(activeTab) && contentError && (
+            <div role="alert" className="mb-4 flex items-center justify-between gap-3 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">
+              <span className="flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0" /><span>读取实例内容失败：{contentError}</span></span>
+              <button type="button" onClick={() => { void reloadContent(); }} className="underline font-bold shrink-0 cursor-pointer">重试</button>
+            </div>
+          )}
+          {contentTabs.has(activeTab) && contentActionError && (
+            <div role="alert" className="mb-4 flex items-center justify-between gap-3 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">
+              <span className="flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0" /><span>{contentActionError}</span></span>
+              <button type="button" onClick={() => setContentActionError(null)} className="underline font-bold shrink-0 cursor-pointer">关闭</button>
+            </div>
+          )}
+          {contentTabs.has(activeTab) && contentLoading && !contentData && (
+            <div className="mb-4 flex items-center gap-2 text-xs text-slate-500 dark:text-neutral-400">
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              <span>正在读取实例目录…</span>
+            </div>
+          )}
+
+          {contentTabs.has(activeTab) && (
+            <div className="mb-4">
+              <ContentToolsPanel
+                instanceId={instance.id}
+                onContentUpdated={applyContentSnapshot}
+                onRefresh={() => { void reloadContent(); }}
+              />
+            </div>
+          )}
+
           {/* TAB 1: LOADERS MANAGEMENT (Install, Uninstall, Update) */}
           {activeTab === 'loaders' && (
             <div className="space-y-5">
@@ -733,6 +815,18 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   </div>
                 )}
 
+                {instance.verificationInProgress && (
+                  <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300" role="status">
+                    正在后台校验核心完整性… 可继续浏览实例列表，校验完成前不会误报为已安装。
+                  </div>
+                )}
+
+                {(instance.verificationStatus === 'damaged' || instance.verificationStatus === 'incomplete') && !instance.verificationInProgress && (
+                  <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300" role="alert">
+                    核心核验发现 {Math.max(instance.verificationProblemCount ?? 0, 1)} 个异常文件（{instance.verificationStatus === 'incomplete' ? '不完整' : '已损坏'}）。请执行「校验并修复」，无法恢复时重新安装。
+                  </div>
+                )}
+
                 {!isInstalling && currentLoader !== 'vanilla' && currentCatalog?.recommended && currentCatalog.recommended !== loaderVersion && (
                   <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-xs">
                     <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300">
@@ -767,311 +861,402 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
             </div>
           )}
 
-          {/* TAB 2: MODS MANAGEMENT (Enable, Disable, Delete, Update, Add) */}
+          {/* TAB 2: MODS MANAGEMENT（真实扫描实例 mods/ 目录） */}
           {activeTab === 'mods' && (
             <div className="space-y-4">
-              {/* Filter and Action bar */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <input
                     type="text"
                     value={modSearch}
                     onChange={(e) => setModSearch(e.target.value)}
-                    placeholder="过滤模组名称或文件名..."
-                    className="px-3 py-1.5 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500 w-52"
+                    placeholder="过滤模组名称、文件名或作者..."
+                    aria-label="过滤模组"
+                    className="px-3 py-1.5 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500 w-56"
                   />
                   <div className="flex items-center gap-1 bg-slate-100 dark:bg-neutral-950 p-0.5 rounded-lg border border-slate-200 dark:border-neutral-800">
                     <button
+                      type="button"
                       onClick={() => setModFilter('all')}
                       className={`px-2 py-1 rounded text-[11px] cursor-pointer transition-colors ${modFilter === 'all' ? 'bg-white dark:bg-neutral-800 text-slate-900 dark:text-white font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
                     >
                       全部 ({modsList.length})
                     </button>
                     <button
+                      type="button"
                       onClick={() => setModFilter('enabled')}
                       className={`px-2 py-1 rounded text-[11px] cursor-pointer transition-colors ${modFilter === 'enabled' ? 'bg-white dark:bg-neutral-800 text-slate-900 dark:text-white font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
                     >
                       已启用 ({modsList.filter(m => m.enabled).length})
                     </button>
                     <button
-                      onClick={() => setModFilter('update')}
-                      className={`px-2 py-1 rounded text-[11px] cursor-pointer transition-colors ${modFilter === 'update' ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
+                      type="button"
+                      onClick={() => setModFilter('disabled')}
+                      className={`px-2 py-1 rounded text-[11px] cursor-pointer transition-colors ${modFilter === 'disabled' ? 'bg-white dark:bg-neutral-800 text-slate-900 dark:text-white font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
                     >
-                      可更新 ({modsList.filter(m => m.updateAvailable).length})
+                      已停用 ({modsList.filter(m => !m.enabled).length})
                     </button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <button
-                    onClick={() => handleEnableAllMods(true)}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 transition-colors cursor-pointer"
+                    type="button"
+                    onClick={() => { void handleSetAllMods(true); }}
+                    disabled={contentBusy || modsList.length === 0}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 dark:text-neutral-300 transition-colors cursor-pointer"
                   >
                     全部启用
                   </button>
                   <button
-                    onClick={() => handleEnableAllMods(false)}
-                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 transition-colors cursor-pointer"
+                    type="button"
+                    onClick={() => { void handleSetAllMods(false); }}
+                    disabled={contentBusy || modsList.length === 0}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-700 dark:text-neutral-300 transition-colors cursor-pointer"
                   >
                     全部停用
                   </button>
                   <button
-                    onClick={handleAddNewMod}
+                    type="button"
+                    onClick={() => onOpenContentHub('mod')}
                     className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold flex items-center gap-1 transition-all cursor-pointer shadow-sm"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>添加模组</span>
+                    <span>去模组工坊获取</span>
                   </button>
                 </div>
               </div>
 
-              {/* Mods List */}
-              <div className="space-y-2">
-                {filteredMods.map((mod) => (
-                  <div
-                    key={mod.id}
-                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
-                      mod.enabled
-                        ? 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800'
-                        : 'bg-slate-100/50 dark:bg-neutral-950/20 border-slate-200/60 dark:border-neutral-800/40 opacity-50'
-                    }`}
+              {contentActionPending === 'mods-bulk' && (
+                <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-neutral-400">
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  <span>正在批量更新模组状态…</span>
+                </div>
+              )}
+
+              {modsList.length === 0 && !contentLoading ? (
+                <div className="text-center py-12 px-4">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-xl mx-auto mb-3">🧩</div>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-neutral-300">当前实例的 mods/ 目录还没有模组</p>
+                  <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1 max-w-md mx-auto leading-relaxed">
+                    可前往模组工坊从 Modrinth 一键安装（自动解析必需依赖并校验 SHA-512），也可以手动把 .jar 放入实例目录后回来查看。
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onOpenContentHub('mod')}
+                    className="mt-4 px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs cursor-pointer"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-xl shrink-0">{mod.iconUrl}</span>
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900 dark:text-neutral-200 truncate">{mod.name}</span>
-                          <span className="text-[10px] font-mono text-slate-600 dark:text-neutral-400 bg-slate-200 dark:bg-neutral-800 px-1.5 py-0.5 rounded">
-                            v{mod.installedVersion || mod.latestVersion}
-                          </span>
-                          {mod.updateAvailable && (
-                            <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
-                              可更新至 v{mod.latestVersion}
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-neutral-500 font-mono truncate mt-0.5">
-                          {mod.fileName} · {(mod.fileSizeBytes / 1024 / 1024).toFixed(2)} MB
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {mod.updateAvailable && (
-                        <button
-                          onClick={() => updateMod(mod.id)}
-                          className="px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-neutral-950 font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors shadow-xs"
-                        >
-                          <Download className="w-3 h-3" />
-                          <span>更新</span>
-                        </button>
-                      )}
-
-                      <button
-                        onClick={() => toggleMod(mod.id)}
-                        className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    打开模组工坊
+                  </button>
+                </div>
+              ) : filteredMods.length === 0 && !contentLoading ? (
+                <div className="text-center py-12 text-xs text-slate-400 dark:text-neutral-600">
+                  未找到匹配的模组文件
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {filteredMods.map((mod) => {
+                    const pending = contentActionPending === `mod:${mod.fileName}`;
+                    return (
+                      <div
+                        key={mod.id}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
                           mod.enabled
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
-                            : 'bg-slate-200 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 border border-slate-300 dark:border-neutral-700 hover:bg-slate-300 dark:hover:bg-neutral-700'
+                            ? 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800'
+                            : 'bg-slate-100/50 dark:bg-neutral-950/20 border-slate-200/60 dark:border-neutral-800/40 opacity-60'
                         }`}
                       >
-                        {mod.enabled ? '已启用' : '已停用'}
-                      </button>
+                        <div className="flex items-start gap-3 min-w-0">
+                          <span className="text-xl shrink-0 mt-0.5" aria-hidden="true">🧩</span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-bold text-slate-900 dark:text-neutral-200 break-all">{mod.name}</span>
+                              <span className="text-[10px] font-mono text-slate-600 dark:text-neutral-400 bg-slate-200 dark:bg-neutral-800 px-1.5 py-0.5 rounded">
+                                {mod.version ? `v${mod.version}` : '版本未知'}
+                              </span>
+                              {mod.source === 'modrinth' && (
+                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                                  Modrinth
+                                </span>
+                              )}
+                              <ContentSourceBadges item={mod} />
+                              {pending && (
+                                <span className="text-[10px] text-slate-500 dark:text-neutral-400 flex items-center gap-1">
+                                  <RefreshCw className="w-3 h-3 animate-spin" /> 处理中…
+                                </span>
+                              )}
+                            </div>
+                            {mod.description && (
+                              <p className="text-[11px] text-slate-600 dark:text-neutral-400 mt-1 line-clamp-2 leading-relaxed">{mod.description}</p>
+                            )}
+                            <div className="text-[11px] text-slate-500 dark:text-neutral-500 font-mono truncate mt-0.5">
+                              {mod.fileName} · {formatContentBytes(mod.sizeBytes)}{mod.author ? ` · 作者 ${mod.author}` : ''}
+                            </div>
+                          </div>
+                        </div>
 
-                      <button
-                        onClick={() => removeMod(mod.id)}
-                        className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-                        title="删除模组"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-
-                {filteredMods.length === 0 && (
-                  <div className="text-center py-12 text-slate-400 dark:text-neutral-600 text-xs">
-                    未找到匹配的模组文件
-                  </div>
-                )}
-              </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => { void handleToggleContent('mod', mod); }}
+                            disabled={contentBusy}
+                            className={`text-xs px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                              mod.enabled
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
+                                : 'bg-slate-200 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 border border-slate-300 dark:border-neutral-700 hover:bg-slate-300 dark:hover:bg-neutral-700'
+                            }`}
+                          >
+                            {mod.enabled ? '已启用' : '已停用'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => requestRemoveContent('mod', mod)}
+                            disabled={contentBusy}
+                            className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            title="移入实例内容回收目录"
+                            aria-label={`移除模组 ${mod.name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
-          {/* TAB 3: SHADERPACKS (Enable, Disable, Delete, Profile) */}
+          {/* TAB 3: SHADERPACKS（真实目录 + Iris 当前启用项） */}
           {activeTab === 'shaders' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div>
                   <span className="text-slate-700 dark:text-neutral-200 font-semibold">专属光影目录: </span>
-                  <code className="text-emerald-600 dark:text-emerald-400 font-mono">{instance.folderPath}/shaderpacks/</code>
+                  <code className="text-emerald-600 dark:text-emerald-400 font-mono break-all">{instance.folderPath}/shaderpacks/</code>
                 </div>
-
                 <button
-                  onClick={handleAddShader}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-sm"
+                  type="button"
+                  onClick={() => onOpenContentHub('shader')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-sm shrink-0 self-start sm:self-auto"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>添加光影包 (.zip)</span>
+                  <span>去工坊获取光影包</span>
                 </button>
               </div>
 
-              <div className="space-y-2.5">
-                {shaderList.map((shader) => (
-                  <div
-                    key={shader.id}
-                    className={`p-3.5 rounded-xl border flex items-center justify-between gap-4 transition-all ${
-                      shader.enabled
-                        ? 'bg-emerald-500/5 dark:bg-neutral-950/80 border-emerald-500/50 ring-1 ring-emerald-500/20'
-                        : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-slate-900 dark:text-neutral-200">{shader.name}</span>
-                        <span className="text-[10px] text-slate-500 dark:text-neutral-500 font-mono">作者: {shader.author}</span>
-                        {shader.enabled && (
-                          <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                            当前生效
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-600 dark:text-neutral-400 mt-1">{shader.description}</p>
-                      <div className="text-[10px] text-slate-400 dark:text-neutral-500 font-mono mt-0.5">
-                        {shader.fileName} · {(shader.fileSizeBytes / 1024 / 1024).toFixed(1)} MB
-                      </div>
-                    </div>
+              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-600 dark:text-neutral-400 leading-relaxed">
+                启用状态写入实例的 <code className="font-mono">config/iris.properties</code>（Iris 同一时间只生效一个光影包）；需要 Iris 或 OptiFine 加载器在游戏内渲染。压缩包缺少 <code className="font-mono">shaders/</code> 目录时会标记为结构无效，仍可删除。
+              </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      {/* Profile Selector */}
-                      <select
-                        value={shader.profile}
-                        onChange={(e) => changeShaderProfile(shader.id, e.target.value as any)}
-                        disabled={!shader.enabled}
-                        className="px-2 py-1 bg-white dark:bg-neutral-900 border border-slate-300 dark:border-neutral-700 rounded text-[11px] text-slate-800 dark:text-neutral-300 disabled:opacity-40"
-                      >
-                        <option value="Low">预设: 低画质 (Low)</option>
-                        <option value="Medium">预设: 中画质 (Medium)</option>
-                        <option value="High">预设: 高画质 (High)</option>
-                        <option value="Ultra">预设: 极致 (Ultra)</option>
-                      </select>
-
-                      <button
-                        onClick={() => toggleShader(shader.id)}
-                        className={`text-xs px-3 py-1 rounded font-medium transition-colors cursor-pointer ${
+              {shaderList.length === 0 && !contentLoading ? (
+                <div className="text-center py-12 px-4">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-xl mx-auto mb-3">🌅</div>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-neutral-300">还没有光影包</p>
+                  <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1">可从模组工坊从 Modrinth 安装，或把光影 .zip 放入 shaderpacks/ 后刷新。</p>
+                </div>
+              ) : shaderList.length > 0 && (
+                <div className="space-y-2.5">
+                  {shaderList.map((shader) => {
+                    const pending = contentActionPending === `shader:${shader.fileName}`;
+                    const invalid = shader.valid !== true;
+                    return (
+                      <div
+                        key={shader.id}
+                        className={`p-3.5 rounded-xl border flex items-center justify-between gap-4 transition-all ${
                           shader.enabled
-                            ? 'bg-emerald-500 text-neutral-950 font-bold'
-                            : 'bg-slate-200 dark:bg-neutral-800 hover:bg-slate-300 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300'
+                            ? 'bg-emerald-500/5 dark:bg-neutral-950/80 border-emerald-500/50 ring-1 ring-emerald-500/20'
+                            : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800'
                         }`}
                       >
-                        {shader.enabled ? '已启用' : '启用'}
-                      </button>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-slate-900 dark:text-neutral-200 break-all">{shader.name}</span>
+                            {shader.enabled && (
+                              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                                当前生效
+                              </span>
+                            )}
+                            {invalid && (
+                              <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
+                                结构无效
+                              </span>
+                            )}
+                            {shader.source === 'modrinth' && (
+                              <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/10 border border-sky-500/30 px-1.5 py-0.5 rounded">
+                                Modrinth{shader.version ? ` · v${shader.version}` : ''}
+                              </span>
+                            )}
+                            <ContentSourceBadges item={shader} />
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-neutral-400 mt-1">{shader.description || '本地光影包'}</p>
+                          <div className="text-[10px] text-slate-400 dark:text-neutral-500 font-mono mt-0.5">
+                            {shader.fileName} · {formatContentBytes(shader.sizeBytes)}{pending ? ' · 处理中…' : ''}
+                          </div>
+                        </div>
 
-                      <button
-                        onClick={() => removeShader(shader.id)}
-                        className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-                        title="删除光影文件"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => { void handleToggleContent('shader', shader); }}
+                            disabled={contentBusy || (invalid && !shader.enabled)}
+                            title={invalid && !shader.enabled ? '光影包结构无效，无法启用' : undefined}
+                            className={`text-xs px-3 py-1 rounded font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+                              shader.enabled
+                                ? 'bg-emerald-500 text-neutral-950 font-bold'
+                                : 'bg-slate-200 dark:bg-neutral-800 hover:bg-slate-300 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300'
+                            }`}
+                          >
+                            {shader.enabled ? '已启用' : '启用'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => requestRemoveContent('shader', shader)}
+                            disabled={contentBusy}
+                            className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            title="移入实例内容回收目录"
+                            aria-label={`移除光影包 ${shader.name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
-          {/* TAB 4: RESOURCEPACKS (Priority reordering, Enable, Disable, Delete) */}
+          {/* TAB 4: RESOURCEPACKS（真实读写 options.txt 的启用与优先级） */}
           {activeTab === 'resourcepacks' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div>
-                  <span className="text-slate-700 dark:text-neutral-200 font-semibold">专属材质包目录: </span>
-                  <code className="text-emerald-600 dark:text-emerald-400 font-mono">{instance.folderPath}/resourcepacks/</code>
+                  <span className="text-slate-700 dark:text-neutral-200 font-semibold">专属资源包目录: </span>
+                  <code className="text-emerald-600 dark:text-emerald-400 font-mono break-all">{instance.folderPath}/resourcepacks/</code>
                 </div>
-
                 <button
-                  onClick={handleAddResourcePack}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-sm"
+                  type="button"
+                  onClick={() => onOpenContentHub('resourcepack')}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-sm shrink-0 self-start sm:self-auto"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>添加材质包 (.zip)</span>
+                  <span>去工坊获取资源包</span>
                 </button>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-600 dark:text-neutral-400">
-                提示: 处于列表顶部的材质包优先级最高，将优先覆盖下层方块与贴图资源。
+              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-600 dark:text-neutral-400 leading-relaxed">
+                启用状态与顺序写入实例的 <code className="font-mono">options.txt</code> 中 <code className="font-mono">resourcePacks</code> 列表。列表顶部优先级最高，会优先覆盖下层资源；只有已启用的资源包可以调整顺序。
               </div>
 
-              <div className="space-y-2">
-                {resourcePackList.map((pack, idx) => (
-                  <div
-                    key={pack.id}
-                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
-                      pack.enabled
-                        ? 'bg-white dark:bg-neutral-950/80 border-slate-200 dark:border-neutral-700 shadow-xs'
-                        : 'bg-slate-100/50 dark:bg-neutral-950/30 border-slate-200/60 dark:border-neutral-800/40 opacity-60'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="flex flex-col items-center gap-1 shrink-0">
-                        <button
-                          onClick={() => moveResourcePackPriority(idx, 'up')}
-                          disabled={idx === 0}
-                          className="p-1 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 text-slate-400 dark:text-neutral-400 cursor-pointer"
-                          title="上移优先级"
-                        >
-                          <ArrowUp className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => moveResourcePackPriority(idx, 'down')}
-                          disabled={idx === resourcePackList.length - 1}
-                          className="p-1 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 text-slate-400 dark:text-neutral-400 cursor-pointer"
-                          title="下移优先级"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-
-                      <span className="text-2xl shrink-0">{pack.icon}</span>
-
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900 dark:text-neutral-200">{pack.name}</span>
-                          <span className="text-[10px] font-mono bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 px-1.5 py-0.5 rounded">
-                            {pack.resolution}
-                          </span>
-                          <span className="text-[10px] text-slate-500 dark:text-neutral-500 font-mono">
-                            优先级 #{pack.priority}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{pack.description}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        onClick={() => toggleResourcePack(pack.id)}
-                        className={`text-xs px-3 py-1 rounded font-medium transition-colors cursor-pointer ${
-                          pack.enabled
-                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
-                            : 'bg-slate-200 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400'
+              {resourcePackList.length === 0 && !contentLoading ? (
+                <div className="text-center py-12 px-4">
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-xl mx-auto mb-3">🎨</div>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-neutral-300">还没有资源包</p>
+                  <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1">可从模组工坊从 Modrinth 安装，或把资源包 .zip / 文件夹放入 resourcepacks/。</p>
+                </div>
+              ) : resourcePackList.length > 0 && (
+                <div className="space-y-2">
+                  {resourcePackList.map((pack, idx) => {
+                    const pending = contentActionPending === `resourcepack:${pack.fileName}`;
+                    const moving = contentActionPending === `move:${pack.fileName}`;
+                    const isEnabled = pack.enabled;
+                    return (
+                      <div
+                        key={pack.id}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
+                          isEnabled
+                            ? 'bg-white dark:bg-neutral-950/80 border-slate-200 dark:border-neutral-700 shadow-xs'
+                            : 'bg-slate-100/50 dark:bg-neutral-950/30 border-slate-200/60 dark:border-neutral-800/40 opacity-65'
                         }`}
                       >
-                        {pack.enabled ? '已启用' : '已停用'}
-                      </button>
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="flex flex-col items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => { void handleMoveResourcePack(pack, 'up'); }}
+                              disabled={contentBusy || !isEnabled || idx === 0}
+                              className="p-1 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 disabled:cursor-not-allowed text-slate-400 dark:text-neutral-400 cursor-pointer"
+                              title={!isEnabled ? '先启用后才能调整优先级' : idx === 0 ? '已经处于最高优先级' : '提高优先级'}
+                              aria-label={`提高 ${pack.name} 的优先级`}
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { void handleMoveResourcePack(pack, 'down'); }}
+                              disabled={contentBusy || !isEnabled || idx === enabledPackCount - 1}
+                              className="p-1 hover:text-slate-900 dark:hover:text-white disabled:opacity-20 disabled:cursor-not-allowed text-slate-400 dark:text-neutral-400 cursor-pointer"
+                              title={!isEnabled ? '先启用后才能调整优先级' : idx === enabledPackCount - 1 ? '已经处于最低优先级' : '降低优先级'}
+                              aria-label={`降低 ${pack.name} 的优先级`}
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
 
-                      <button
-                        onClick={() => removeResourcePack(pack.id)}
-                        className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-                        title="删除材质包"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                          <span className="text-2xl shrink-0" aria-hidden="true">🎨</span>
+
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-bold text-slate-900 dark:text-neutral-200 break-all">{pack.name}</span>
+                              {isEnabled ? (
+                                <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                                  优先级 #{pack.priority}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-mono bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-500 px-1.5 py-0.5 rounded">
+                                  已停用
+                                </span>
+                              )}
+                              {pack.source === 'modrinth' && (
+                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                                  Modrinth{pack.version ? ` · v${pack.version}` : ''}
+                                </span>
+                              )}
+                              <ContentSourceBadges item={pack} />
+                              {(pending || moving) && (
+                                <span className="text-[10px] text-slate-500 dark:text-neutral-400 flex items-center gap-1">
+                                  <RefreshCw className="w-3 h-3 animate-spin" /> 处理中…
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{pack.description || '本地资源包'}</p>
+                            <div className="text-[10px] text-slate-400 dark:text-neutral-500 font-mono mt-0.5 truncate">
+                              {pack.fileName} · {formatContentBytes(pack.sizeBytes)}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => { void handleToggleContent('resourcepack', pack); }}
+                            disabled={contentBusy}
+                            className={`text-xs px-3 py-1 rounded font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${
+                              isEnabled
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                                : 'bg-slate-200 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400'
+                            }`}
+                          >
+                            {isEnabled ? '已启用' : '已停用'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => requestRemoveContent('resourcepack', pack)}
+                            disabled={contentBusy}
+                            className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            title="移入实例内容回收目录"
+                            aria-label={`移除资源包 ${pack.name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -1143,7 +1328,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
           {activeTab === 'settings' && (
             <div className="space-y-5">
-              <p className="text-xs text-slate-500">当前支持原版资源安装和配置持久化，加载器、模组、光影与材质包管理尚未接入。</p>
+              <p className="text-xs text-slate-500 dark:text-neutral-400">这里保存实例名称、分组、Java、内存与 JVM 等独立配置；加载器、模组、光影包与资源包请使用上方对应页签管理。</p>
               <label className="block text-xs space-y-2"><span>实例名称</span><input required maxLength={80} value={name} onChange={e => setName(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800" /></label>
               <label className="block text-xs space-y-2"><span>说明</span><textarea maxLength={4096} value={description} onChange={e => setDescription(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800" /></label>
               <label className="flex gap-2 text-xs items-center"><input type="checkbox" checked={favorite} onChange={e => setFavorite(e.target.checked)} />收藏此实例</label>
@@ -1434,6 +1619,17 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {pendingRemoveContent && (
+        <ConfirmDialog
+          title="移除实例内容"
+          message={`确认将${pendingRemoveContent.kind === 'mod' ? '模组' : pendingRemoveContent.kind === 'shader' ? '光影包' : '资源包'}「${pendingRemoveContent.name}」移入实例内容回收目录吗？文件不会立即永久删除，但游戏将不再加载它。`}
+          confirmLabel="移入回收目录"
+          danger
+          onConfirm={confirmRemoveContent}
+          onCancel={() => setPendingRemoveContent(null)}
+        />
       )}
 
       {confirmUninstallOpen && (

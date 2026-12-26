@@ -570,7 +570,7 @@ export type LaunchStopReason = 'user_requested' | 'app_exiting' | 'startup_faile
 export type LaunchStopResult = 'graceful' | 'killed' | 'timeout' | ''
 
 /** 退出结局。 */
-export type LaunchOutcome = 'exited_normally' | 'stopped_by_user' | 'crashed' | ''
+export type LaunchOutcome = 'exited_normally' | 'stopped_by_user' | 'stop_timeout_killed' | 'force_killed' | 'crashed' | ''
 
 /**
  * 启动状态快照。

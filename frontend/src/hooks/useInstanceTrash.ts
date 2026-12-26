@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InstanceTrashItem } from '../types/launcher'
 import { instanceService } from '../services/instance'
@@ -31,7 +32,7 @@ export function useInstanceTrash(enabled: boolean): InstanceTrashState {
       setError(null)
     } catch (cause) {
       if (mounted.current && request === sequence.current) {
-        setError(cause instanceof Error ? cause.message : String(cause))
+        setError(errorMessage(cause))
       }
     } finally {
       if (mounted.current && request === sequence.current) setLoading(false)
@@ -54,7 +55,7 @@ export function useInstanceTrash(enabled: boolean): InstanceTrashState {
       await instanceService.restoreTrash(trashId)
       await reload()
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause)
+      const message = errorMessage(cause)
       if (mounted.current) setError(message)
       throw cause
     } finally {
@@ -71,7 +72,7 @@ export function useInstanceTrash(enabled: boolean): InstanceTrashState {
         setError(null)
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause)
+      const message = errorMessage(cause)
       if (mounted.current) setError(message)
       throw cause
     } finally {
@@ -88,7 +89,7 @@ export function useInstanceTrash(enabled: boolean): InstanceTrashState {
         setError(null)
       }
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause)
+      const message = errorMessage(cause)
       if (mounted.current) setError(message)
       throw cause
     } finally {
@@ -98,3 +99,4 @@ export function useInstanceTrash(enabled: boolean): InstanceTrashState {
 
   return { items, loading, error, busy, reload, restore, remove, empty }
 }
+

@@ -39,6 +39,10 @@ const (
 
 	// RecoveryActionFail 表示无法自动恢复，标记失败交由用户处理。
 	RecoveryActionFail RecoveryAction = "fail"
+
+	// RecoveryActionCancel 表示任务在重启后已失去调度上下文（没有 worker 会
+	// 继续它），安全地转入 cancelled 终态，而不是永久停留在 queued。
+	RecoveryActionCancel RecoveryAction = "cancel"
 )
 
 // DiskObservation 是恢复判定所依赖的磁盘事实。
@@ -252,6 +256,15 @@ func Recover(ctx context.Context, options RecoveryOptions) (RecoveryResult, *Err
 			observation = DiskObservation{}
 		}
 		decision := DecideRecovery(task, observation)
+		// 启动恢复时不存在旧进程的调度上下文：父计划不会自动重排，子任务也
+		// 不在 pending 列表里。任何会回到 queued 的判定都必须改为取消，
+		// 否则任务会永久停在 queued，顶部下载计数也永远不归零。
+		if decision.NextState == StateQueued {
+			decision.Action = RecoveryActionCancel
+			decision.NextState = StateCancelled
+			decision.DropStaging = true
+			decision.Reason = "启动恢复：排队任务已失去调度上下文，安全取消"
+		}
 		result.Decisions = append(result.Decisions, decision)
 
 		if decision.Action == RecoveryActionKeep && !decision.DropStaging {
@@ -273,6 +286,10 @@ func Recover(ctx context.Context, options RecoveryOptions) (RecoveryResult, *Err
 		if decision.NextState == StateCompleted {
 			updated.CompletedAtMs = updated.UpdatedAtMs
 			updated.VerifiedAtMs = updated.UpdatedAtMs
+		}
+		if decision.NextState == StateCancelled {
+			updated.CompletedAtMs = updated.UpdatedAtMs
+			updated.SpeedBytesPerSecond = 0
 		}
 		if decision.NextState == StateQueued {
 			// 回到队列意味着要从头开始，进度字段必须一并归零。

@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/errors'
 import React, { useEffect, useState } from 'react';
 import { Coffee, Download, FolderOpen, AlertTriangle, X, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { RuntimeInstallProgress } from '../types/runtime';
@@ -109,7 +110,7 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
         if (!result.ok) setLocalMessage({ ok: false, text: result.message });
       })
       .catch((cause: unknown) => {
-        setLocalMessage({ ok: false, text: cause instanceof Error ? cause.message : String(cause) });
+        setLocalMessage({ ok: false, text: errorMessage(cause) });
       })
       .finally(() => setChoosing(false));
   };
@@ -219,3 +220,4 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
     </div>
   );
 };
+

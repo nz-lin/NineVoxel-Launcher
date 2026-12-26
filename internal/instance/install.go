@@ -169,6 +169,15 @@ type installArtifacts struct {
 }
 
 func (s *InstanceService) runPlan(ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
+	return s.runPlanWithProgress(ctx, id, plan, base, span, true)
+}
+
+// runRepairPlan 执行修复用的下载计划：不写入安装进度/安装任务 ID。
+func (s *InstanceService) runRepairPlan(ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
+	return s.runPlanWithProgress(ctx, id, plan, base, span, false)
+}
+
+func (s *InstanceService) runPlanWithProgress(ctx context.Context, id string, plan download.TransferPlan, base, span float64, updateInstallProgress bool) error {
 	if err := ctx.Err(); err != nil {
 		return errors.New("安装已中断，请重试")
 	}
@@ -178,7 +187,14 @@ func (s *InstanceService) runPlan(ctx context.Context, id string, plan download.
 	if err != nil {
 		return err
 	}
-	if err := s.progress(id, accepted.TaskID, base, 0); err != nil {
+	report := func(ratio float64) error {
+		if !updateInstallProgress {
+			return nil
+		}
+		return s.progress(id, accepted.TaskID, base+span*ratio, 0)
+	}
+	if err := report(0); err != nil {
+		_ = download.CancelDownloadOperation(id)
 		return err
 	}
 	ticker := time.NewTicker(400 * time.Millisecond)
@@ -186,13 +202,15 @@ func (s *InstanceService) runPlan(ctx context.Context, id string, plan download.
 	for {
 		task, err := download.GetTransferTask(accepted.TaskID)
 		if err != nil {
+			_ = download.CancelDownloadOperation(id)
 			return err
 		}
 		ratio := float64(0)
 		if task.Progress != nil {
 			ratio = *task.Progress
 		}
-		if err := s.progress(id, accepted.TaskID, base+span*ratio, 0); err != nil {
+		if err := report(ratio); err != nil {
+			_ = download.CancelDownloadOperation(id)
 			return err
 		}
 		switch task.State {
@@ -208,6 +226,9 @@ func (s *InstanceService) runPlan(ctx context.Context, id string, plan download.
 		}
 		select {
 		case <-ctx.Done():
+			// 安装器/应用退出时主动取消该实例仍在队列中的下载任务，释放
+			// 网络请求与工作协程，避免后台继续占用连接导致进程无法退出。
+			_ = download.CancelDownloadOperation(id)
 			return errors.New("安装已中断，请重试")
 		case <-ticker.C:
 		}

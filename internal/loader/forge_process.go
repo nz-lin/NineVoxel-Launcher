@@ -6,13 +6,14 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
 
@@ -27,12 +28,17 @@ import (
 //   - 每步结束后按 outputs 的 SHA-1 校验，不符立即失败并保留输出。
 
 const (
-	// processorMaxLogBytes 是单个 processor 保留的日志上限。
+	// processorMaxLogBytes 是单个 processor 每路输出保留的尾部上限。
 	//
-	// 失败时要把它展示给用户，但不能无限增长：256 KiB 足够容纳一次
-	// 重映射的完整进度输出。
-	processorMaxLogBytes = 256 << 10
+	// 失败时要把它记录给用户排查，但不需要无限增长；stdout 与 stderr
+	// 各自保留最后 32 KiB。
+	processorMaxLogBytes = 32 << 10
+	// processorTimeout 是单个 processor Java 进程的独立执行上限。
+	// 超时后只终止该进程并返回该步骤名称与失败原因，由任务取消/重试。
+	processorTimeout = 5 * time.Minute
 )
+
+var loaderLog = logging.Default.WithComponent("loader")
 
 // ProcessorProgress 是一次 processor 执行的进度回调。
 //
@@ -61,50 +67,178 @@ func RunForgeProcessors(ctx context.Context, javaPath string, plan ForgeInstallP
 	}
 
 	total := len(plan.Processors)
+	// Java 大版本只探测一次；失败记录里必须能看到实际使用的是哪个大版本。
+	javaMajor := probeJavaMajor(ctx, javaPath)
+	workDir := plan.TempDir
 	for index, step := range plan.Processors {
 		if err := ctx.Err(); err != nil {
 			return installerError("加载器安装已中断，请重试。", true)
 		}
 		description := processorDescription(step, index)
+		loaderLog.Info("开始执行加载器 processor", logging.Fields{
+			Event: "loader.processor.execution.start",
+			Attributes: map[string]string{
+				"index": strconv.Itoa(index + 1), "total": strconv.Itoa(total),
+				"processor": step.JarCoordinate, "step": description,
+			},
+		})
 		if progress != nil {
 			progress(index, total, description)
 		}
 
 		// 增量：产出已全部正确时跳过，重复安装不必再跑一遍 JVM。
 		if processorOutputsReady(step) {
+			loaderLog.Info("加载器 processor 产出已就绪，跳过执行", logging.Fields{
+				Event:      "loader.processor.execution.skipped",
+				Attributes: map[string]string{"index": strconv.Itoa(index + 1), "processor": step.JarCoordinate},
+			})
 			continue
 		}
 
 		jarPath, exists := jarPaths[step.JarCoordinate]
 		if !exists || !filepath.IsAbs(jarPath) {
-			return installerError("加载器安装所需的处理器依赖缺失，请重试安装。", true)
+			diagnostic := processorPreparationFailure(plan, step, index, total, javaPath, javaMajor, workDir, 0,
+				"缺少处理器 JAR", []string{"处理器 " + step.JarCoordinate + " 未下载到缓存"})
+			return processorFailureError(plan, diagnostic, true)
 		}
 		classpath := make([]string, 0, len(step.ClasspathCoordinates)+1)
 		classpath = append(classpath, jarPath)
 		for _, coordinate := range step.ClasspathCoordinates {
 			depPath, depExists := jarPaths[coordinate]
 			if !depExists || !filepath.IsAbs(depPath) {
-				return installerError("加载器安装所需的处理器依赖缺失，请重试安装。", true)
+				diagnostic := processorPreparationFailure(plan, step, index, total, javaPath, javaMajor, workDir, len(classpath),
+					"缺少 classpath 依赖", []string{"依赖 " + coordinate + " 未下载到缓存"})
+				return processorFailureError(plan, diagnostic, true)
 			}
 			classpath = append(classpath, depPath)
 		}
 
 		mainClass, manifestErr := jarMainClass(jarPath)
 		if manifestErr != nil {
-			return installerError("加载器安装所需的处理器文件已损坏，请重试安装。", true)
+			diagnostic := processorPreparationFailure(plan, step, index, total, javaPath, javaMajor, workDir, len(classpath),
+				"处理器 JAR 缺少可读的 Main-Class："+manifestErr.Error(), nil)
+			return processorFailureError(plan, diagnostic, true)
 		}
 
-		if err := runProcessor(ctx, javaPath, mainClass, classpath, step.Args); err != nil {
-			return err
+		stepCtx, cancelStep := context.WithTimeout(ctx, processorTimeout)
+		outcome := runProcessor(stepCtx, javaPath, workDir, mainClass, classpath, step.Args)
+		deadlineExceeded := errors.Is(stepCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+		outcome.Timeout = deadlineExceeded
+		outcome.Canceled = errors.Is(ctx.Err(), context.Canceled)
+		cancelStep()
+		if outcome.Err != nil {
+			diagnostic := buildProcessorFailure(plan, step, index, total, javaPath, javaMajor, workDir, classpath, outcome)
+			diagnostic = resolveAndWriteProcessorFailure(plan, diagnostic)
+			recordProcessorFailureLog(diagnostic)
+			return processorFailureError(plan, diagnostic, true)
 		}
 		if err := verifyProcessorOutputs(step); err != nil {
-			return err
+			// 产出校验失败同样要走完整诊断：退出码是 0 也要如实记录并指出缺了哪个文件。
+			diagnostic := buildProcessorFailure(plan, step, index, total, javaPath, javaMajor, workDir, classpath, outcome)
+			diagnostic.Reason = verifyFailureReason(plan, step)
+			diagnostic = resolveAndWriteProcessorFailure(plan, diagnostic)
+			recordProcessorFailureLog(diagnostic)
+			_ = err
+			return processorFailureError(plan, diagnostic, true)
 		}
+		loaderLog.Info("加载器 processor 执行与产出校验完成", logging.Fields{
+			Event: "loader.processor.execution.completed",
+			Attributes: map[string]string{
+				"index": strconv.Itoa(index + 1), "processor": step.JarCoordinate,
+				"outputs": strconv.Itoa(len(step.Outputs)),
+			},
+		})
 	}
 
 	// 隔离副本用完即删：它只服务于本次安装。
 	_ = os.Remove(minecraftJar)
 	return nil
+}
+
+// processorPreparationFailure 构造在启动 Java 之前就失败的诊断
+// （缺少 processor JAR、classpath 依赖或无法读取 Main-Class）。
+func processorPreparationFailure(plan ForgeInstallPlan, step ProcessorStep, index, total int, javaPath string, javaMajor int, workDir string, classpathEntries int, reason string, details []string) ProcessorFailure {
+	diagnostic := ProcessorFailure{
+		Index:            index + 1,
+		Total:            total,
+		Coordinate:       step.JarCoordinate,
+		JavaExecutable:   javaPath,
+		JavaMajor:        javaMajor,
+		WorkingDirectory: workDir,
+		ProcessorArgs:    redactProcessorArgs(step.Args),
+		ClasspathEntries: classpathEntries,
+		ExitCode:         -1,
+		Started:          false,
+		Reason:           reason,
+		OutputExists:     map[string]bool{},
+	}
+	for _, output := range step.Outputs {
+		diagnostic.ExpectedOutputs = append(diagnostic.ExpectedOutputs, output.AbsolutePath)
+		diagnostic.OutputExists[output.AbsolutePath] = false
+		diagnostic.MissingOutputs = append(diagnostic.MissingOutputs, processorDisplayPath(plan.Root, output.AbsolutePath))
+	}
+	if len(details) > 0 {
+		diagnostic.Reason = reason + "（" + strings.Join(details, "；") + "）"
+	}
+	return diagnostic
+}
+
+// verifyFailureReason 说明产出校验失败的具体文件。
+func verifyFailureReason(plan ForgeInstallPlan, step ProcessorStep) string {
+	for _, output := range step.Outputs {
+		info, err := os.Stat(output.AbsolutePath)
+		if err != nil || !info.Mode().IsRegular() {
+			return "缺少预期输出文件 " + processorDisplayPath(plan.Root, output.AbsolutePath)
+		}
+		result, hashErr := download.HashFile(output.AbsolutePath)
+		if hashErr != nil || !strings.EqualFold(result.SHA1, output.SHA1) {
+			return "预期输出文件哈希不符 " + processorDisplayPath(plan.Root, output.AbsolutePath)
+		}
+	}
+	return "processor 产出校验失败"
+}
+
+// processorFailureError 生成带完整诊断的 loader 错误。
+func processorFailureError(plan ForgeInstallPlan, diagnostic ProcessorFailure, retryable bool) *Error {
+	if diagnostic.DiagnosticFile == "" {
+		diagnostic = resolveAndWriteProcessorFailure(plan, diagnostic)
+	}
+	message := processorDiagnosticMessage(diagnostic)
+	if diagnostic.DiagnosticFile != "" {
+		message += "；完整诊断: " + diagnostic.DiagnosticFile
+	}
+	return &Error{
+		Code:      ErrorCodeInstaller,
+		Message:   message,
+		Retryable: retryable,
+		Processor: &diagnostic,
+	}
+}
+
+// recordProcessorFailureLog 把关键事实写进结构化日志；完整尾部在独立诊断文件。
+func recordProcessorFailureLog(diagnostic ProcessorFailure) {
+	loaderLog.Warn("加载器 processor 执行失败", logging.Fields{
+		Event:     "loader.processor.execution.failed",
+		ErrorCode: "LOADER_PROCESSOR_001",
+		Attributes: map[string]string{
+			"index":            strconv.Itoa(diagnostic.Index),
+			"total":            strconv.Itoa(diagnostic.Total),
+			"processor":        diagnostic.Coordinate,
+			"javaExecutable":   diagnostic.JavaExecutable,
+			"javaMajor":        strconv.Itoa(diagnostic.JavaMajor),
+			"workingDirectory": diagnostic.WorkingDirectory,
+			"classpathEntries": strconv.Itoa(diagnostic.ClasspathEntries),
+			"exitCode":         strconv.Itoa(diagnostic.ExitCode),
+			"timeout":          strconv.FormatBool(diagnostic.Timeout),
+			"elapsedMs":        strconv.FormatInt(diagnostic.ElapsedMs, 10),
+			"reason":           diagnostic.Reason,
+			"missingOutputs":   strings.Join(diagnostic.MissingOutputs, ","),
+			"diagnosticFile":   diagnostic.DiagnosticFile,
+			"args":             strings.Join(diagnostic.Args, " "),
+			"stderrTail":       diagnostic.StderrTail,
+			"stdoutTail":       diagnostic.StdoutTail,
+		},
+	})
 }
 
 // isolateMinecraftJar 把原版 jar 复制到临时目录并返回副本路径。
@@ -187,50 +321,6 @@ func processorCommand(javaPath, mainClass string, classpath, args []string) []st
 	result = append(result, "-cp", strings.Join(classpath, string(os.PathListSeparator)), mainClass)
 	result = append(result, args...)
 	return result
-}
-
-// runProcessor 执行一个 processor 进程。
-//
-// 输出统一收集到受限缓冲区：失败时用于归纳原因，成功时丢弃。
-func runProcessor(ctx context.Context, javaPath, mainClass string, classpath, args []string) error {
-	base := processorCommand(javaPath, mainClass, classpath, args)
-
-	err, output := runProcessorOnce(ctx, javaPath, base)
-	if err == nil {
-		return nil
-	}
-	if ctx.Err() != nil {
-		return installerError("加载器安装已中断，请重试。", true)
-	}
-
-	// 模块系统限制是最常见的失败原因之一：新版 Forge 的 processor 会在
-	// Java 9+ 上访问未导出的包。按需追加一次 --add-exports 再试，
-	// 而不是无条件加上——无条件加会让旧版本 Java 直接拒绝启动。
-	if mentionsModuleAccess(output) {
-		retry := make([]string, 0, len(base)+2)
-		retry = append(retry, "--add-exports", "cpw.mods.bootstraplauncher/cpw.mods.bootstraplauncher=ALL-UNNAMED")
-		retry = append(retry, base...)
-		if retryErr, retryOutput := runProcessorOnce(ctx, javaPath, retry); retryErr == nil {
-			return nil
-		} else if ctx.Err() != nil {
-			return installerError("加载器安装已中断，请重试。", true)
-		} else {
-			output = retryOutput
-		}
-	}
-	return installerError(processorFailureMessage(output), true)
-}
-
-// runProcessorOnce 执行一次 Java 进程，返回错误与合并输出。
-func runProcessorOnce(ctx context.Context, javaPath string, args []string) (error, string) {
-	command := exec.CommandContext(ctx, javaPath, args...)
-	output := &limitedBuffer{limit: processorMaxLogBytes}
-	command.Stdout = output
-	command.Stderr = output
-	command.Stdin = nil
-	// 隐藏控制台窗口：processor 是后台任务，闪黑框会让用户以为出错。
-	platform.Current.Process.HideWindow(command)
-	return command.Run(), output.String()
 }
 
 // mentionsModuleAccess 判断输出是否提示模块访问受限。

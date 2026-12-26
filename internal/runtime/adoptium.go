@@ -36,6 +36,7 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
@@ -219,7 +220,7 @@ var adoptiumMirrorEnabled = readMirrorEnabledSetting
 //
 // 不使用 http.DefaultClient：默认客户端没有超时、且可能被其它包改写。
 func newAdoptiumHTTPClient() *http.Client {
-	transport := &http.Transport{
+	transport := httpclient.UseHTTP11(&http.Transport{
 		Proxy: platform.ProxyFunc(),
 		DialContext: (&net.Dialer{
 			Timeout:   adoptiumDialTimeout,
@@ -228,7 +229,7 @@ func newAdoptiumHTTPClient() *http.Client {
 		TLSHandshakeTimeout:   adoptiumDialTimeout,
 		ResponseHeaderTimeout: adoptiumOverallTimeout,
 		MaxIdleConnsPerHost:   2,
-	}
+	})
 	return &http.Client{
 		Transport:     transport,
 		CheckRedirect: checkAdoptiumRedirect,

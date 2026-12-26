@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/errors'
 import React, { useState } from 'react';
 import { AlertCircle, FolderPlus, Layers, Trash2, X } from 'lucide-react';
 import type { InstanceGroup } from '../types/launcher';
@@ -42,7 +43,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
       await onCreateGroup(name);
       setNewName('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setCreating(false);
     }
@@ -60,7 +61,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
       await onDeleteGroup(deleteTarget.name, deleteTarget.instanceCount > 0 ? moveTo : '');
       setDeleteTarget(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       setDeleting(false);
     }
@@ -199,3 +200,4 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
     </div>
   );
 };
+

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
@@ -62,6 +63,11 @@ const (
 	sourceLabelOfficial = "official"
 	sourceLabelMirror   = "mirror"
 )
+
+// transferIdleTimeout 是等待响应头或响应体下一次进展的最长时间。
+// 0 字节永久卡住会在该时间后取消，而不是等到整体 30 分钟超时。
+// 变量而非常量：测试可缩短以验证零字节停滞超时。
+var transferIdleTimeout = 20 * time.Second
 
 // errSizeExceeded 表示写入字节超过预期大小，用于在拷贝循环内部快速中止。
 var errSizeExceeded = errors.New("download: size limit exceeded")
@@ -183,12 +189,14 @@ func NewHTTPTransport(opts HTTPTransportOptions) *HTTPTransport {
 	if client == nil {
 		client = &http.Client{
 			// 代理：环境变量优先，其次操作系统设置（见 platform.ProxyFunc）。
-			Transport: &http.Transport{
-				Proxy:       platform.ProxyFunc(),
-				DialContext: (&net.Dialer{Timeout: transferConnectTimeout}).DialContext,
-				// 不猜协议、不启用压缩：Accept-Encoding 显式设为 identity。
-				ForceAttemptHTTP2: true,
-			},
+			Transport: httpclient.UseHTTP11(&http.Transport{
+				Proxy:                 platform.ProxyFunc(),
+				DialContext:           (&net.Dialer{Timeout: transferConnectTimeout}).DialContext,
+				TLSHandshakeTimeout:   transferConnectTimeout,
+				ResponseHeaderTimeout: transferIdleTimeout,
+				IdleConnTimeout:       60 * time.Second,
+				MaxIdleConnsPerHost:   4,
+			}),
 		}
 	}
 	if opts.RoundTripper != nil {
@@ -367,13 +375,15 @@ func (t *HTTPTransport) attempt(
 		}, retryableNeverFallback
 
 	default:
-		return t.writeBody(attemptCtx, task, decision, response, candidate, label, startedAt)
+		return t.writeBody(attemptCtx, ctx, cancel, task, decision, response, candidate, label, startedAt)
 	}
 }
 
 // writeBody 按决策动作把响应体写入 staging。
 func (t *HTTPTransport) writeBody(
 	ctx context.Context,
+	parentCtx context.Context,
+	cancelAttempt context.CancelFunc,
 	task Task,
 	decision ResponseDecision,
 	response *http.Response,
@@ -392,7 +402,13 @@ func (t *HTTPTransport) writeBody(
 		return failResult(newSystemError(ErrorCodeNetwork, messageStagingNotConfigured, false)), retryableStop
 	}
 
-	written, copyErr := t.copyBody(ctx, writer, response.Body, task.ExpectedSize, offset)
+	// 空闲看门狗：只要持续收到数据就重置；连续 transferIdleTimeout 无任何进展
+	// 则取消本次 attempt，避免响应体永久阻塞直到整体大小超时（最长 30 分钟）。
+	idleTimer := time.AfterFunc(transferIdleTimeout, cancelAttempt)
+	defer idleTimer.Stop()
+	written, copyErr := t.copyBody(ctx, writer, response.Body, task.ExpectedSize, offset, func() {
+		idleTimer.Reset(transferIdleTimeout)
+	})
 	flushErr := writer.Flush()
 	closeErr := writer.Close()
 
@@ -401,9 +417,12 @@ func (t *HTTPTransport) writeBody(
 		case errors.Is(copyErr, errSizeExceeded):
 			t.warnTransfer(startedAt, candidate, label, response.StatusCode, written, "超出预期大小")
 			return failResult(newInputError(ErrorCodeSize, messageSizeExceeded)), retryableNeverFallback
-		case ctx.Err() != nil:
+		case ctx.Err() != nil && parentCtx.Err() != nil:
 			t.warnTransfer(startedAt, candidate, label, response.StatusCode, written, "已取消")
 			return failResult(newExternalError(ErrorCodeNetwork, messageCancelled, false)), retryableNeverFallback
+		case ctx.Err() != nil:
+			t.warnTransfer(startedAt, candidate, label, response.StatusCode, written, "下载超时")
+			return failResult(newExternalError(ErrorCodeNetwork, "下载超时：长时间未收到数据，请重试。", true)), retryableFallback
 		default:
 			t.warnTransfer(startedAt, candidate, label, response.StatusCode, written, "读取中断")
 			// 已写入的字节保留（不回滚）：下一次重试依据 .part 记录续传。
@@ -435,6 +454,7 @@ func (t *HTTPTransport) copyBody(
 	body io.Reader,
 	expectedSize int64,
 	offset int64,
+	onProgress func(),
 ) (int64, error) {
 	remaining := expectedSize - offset
 	if remaining <= 0 {
@@ -451,6 +471,9 @@ func (t *HTTPTransport) copyBody(
 		}
 		readSize, readErr := body.Read(buffer)
 		if readSize > 0 {
+			if onProgress != nil {
+				onProgress()
+			}
 			chunk := buffer[:readSize]
 			// 超额检查放在写之前：先算出这一块会不会越界，越界就不再动 writer。
 			if written+int64(len(chunk)) > remaining {

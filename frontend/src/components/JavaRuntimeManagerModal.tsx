@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/errors'
 import React, { useEffect, useState } from 'react';
 import {
   X,
@@ -130,7 +131,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
       })
       .catch((cause) => {
         if (cancelled) return;
-        setLtsError(cause instanceof Error ? cause.message : String(cause));
+        setLtsError(errorMessage(cause));
       })
       .finally(() => {
         if (!cancelled) setLtsLoading(false);
@@ -173,7 +174,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
         msg: `已重新探测：${runtime.vendor} ${runtime.versionString}（${runtime.architecture}）`,
       });
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = errorMessage(cause);
       setTestResult({ id: runtime.id, success: false, msg: `重新探测失败：${message}` });
     } finally {
       setTestingId(null);
@@ -188,7 +189,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
       const result = await onChooseJavaPath();
       setJavaPathMessage({ ok: result.ok, text: result.message });
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = errorMessage(cause);
       setJavaPathMessage({ ok: false, text: `选择 Java 失败：${message}` });
     } finally {
       setChoosingPath(false);
@@ -202,7 +203,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
       await onClearJavaPath();
       setJavaPathMessage({ ok: true, text: '已清除指定路径，只使用启动器安装的运行时。' });
     } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
+      const message = errorMessage(cause);
       setJavaPathMessage({ ok: false, text: `清除失败：${message}` });
     }
   };
@@ -634,3 +635,4 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
     </div>
   );
 };
+

@@ -26,6 +26,7 @@ func TestResolveLaunchConfigReadsManifestAndGameDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(versionDirectory, "1.21.4.json"), []byte("{}"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	writeCacheManifest(t, root, "1.21.4", "versions/1.21.4", "versions/1.21.4/1.21.4.json")
 	config := Config{
 		Name:                "测试实例",
 		MCVersion:           "1.21.4",

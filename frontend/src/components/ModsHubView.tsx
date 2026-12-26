@@ -1,238 +1,634 @@
-import React, { useState } from 'react';
+import { errorMessage } from '../services/errors'
+import React, { useEffect, useState } from 'react';
 import {
-  Search,
-  Download,
+  AlertTriangle,
   Check,
-  Star,
+  Download,
   ExternalLink,
-  Filter,
-  Sparkles,
-  Zap,
-  Globe
+  Package,
+  Palette,
+  RefreshCw,
+  Search,
+  Sun,
 } from 'lucide-react';
-import { ModItem, Instance } from '../types/launcher';
-import { MOCK_MODS } from '../data/mockData';
+import type { Instance } from '../types/launcher';
+import type { ContentKind, ContentTask, ProjectHit } from '../types/content';
+import {
+  retryContentTask,
+  searchProjects,
+  startInstallTask,
+} from '../services/content';
+import { useContentTasks } from '../hooks/useContentTasks';
+import { ContentTaskPanel } from './ContentTaskPanel';
 
 interface ModsHubViewProps {
   currentInstance: Instance;
-  onInstallMod: (mod: ModItem) => void;
+  /** 从实例详情的内容页签进入时预选的类别。 */
+  initialKind?: ContentKind;
 }
 
-export const ModsHubView: React.FC<ModsHubViewProps> = ({
-  currentInstance,
-  onInstallMod
-}) => {
-  const [search, setSearch] = useState('');
-  const [activeCategory, setActiveCategory] = useState<string>('all');
-  const [selectedSource, setSelectedSource] = useState<'all' | 'modrinth' | 'curseforge'>('all');
-  const [modsList, setModsList] = useState<ModItem[]>(MOCK_MODS);
-  const [installingIds, setInstallingIds] = useState<string[]>([]);
+/** 每页从 Modrinth 拉取的项目数量。 */
+const PAGE_SIZE = 18;
 
-  const categories = [
+/** 项目类别页签。 */
+const KIND_TABS: Array<{ id: ContentKind; label: string; hint: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: 'mod', label: '模组', hint: 'Mod', icon: Package },
+  { id: 'shader', label: '光影包', hint: 'Shader', icon: Sun },
+  { id: 'resourcepack', label: '资源材质包', hint: 'Resource Pack', icon: Palette },
+];
+
+/** 各类别下由 Modrinth 分类标签驱动的筛选项。 */
+const CATEGORY_OPTIONS: Record<ContentKind, Array<{ id: string; label: string }>> = {
+  mod: [
     { id: 'all', label: '全部模组' },
-    { id: 'performance', label: '性能优化' },
-    { id: 'tech', label: '科技机械' },
-    { id: 'magic', label: '魔法探险' },
-    { id: 'shaders', label: '光影包' },
-    { id: 'adventure', label: '冒险世界' },
-  ];
+    { id: 'optimization', label: '性能优化' },
+    { id: 'technology', label: '科技机械' },
+    { id: 'magic', label: '魔法' },
+    { id: 'adventure', label: '冒险探索' },
+    { id: 'utility', label: '实用工具' },
+    { id: 'library', label: '前置库' },
+    { id: 'worldgen', label: '世界生成' },
+  ],
+  shader: [
+    { id: 'all', label: '全部光影' },
+    { id: 'atmosphere', label: '氛围' },
+    { id: 'bloom', label: '辉光' },
+    { id: 'colored-lighting', label: '彩色照明' },
+    { id: 'fantasy', label: '奇幻' },
+    { id: 'realistic', label: '写实' },
+  ],
+  resourcepack: [
+    { id: 'all', label: '全部材质' },
+    { id: '16x', label: '16x' },
+    { id: '32x', label: '32x' },
+    { id: '64x', label: '64x' },
+    { id: '128x', label: '128x' },
+    { id: 'realistic', label: '写实' },
+    { id: 'themed', label: '主题' },
+    { id: 'vanilla-like', label: '原版风' },
+  ],
+};
 
-  const filteredMods = modsList.filter((m) => {
-    const matchesSearch =
-      m.name.toLowerCase().includes(search.toLowerCase()) ||
-      m.author.toLowerCase().includes(search.toLowerCase()) ||
-      m.summary.toLowerCase().includes(search.toLowerCase());
-    const matchesCategory = activeCategory === 'all' || m.category === activeCategory;
-    const matchesSource = selectedSource === 'all' || m.source === selectedSource;
-    return matchesSearch && matchesCategory && matchesSource;
-  });
+const SORT_OPTIONS = [
+  { id: '', label: '智能排序' },
+  { id: 'downloads', label: '下载量' },
+  { id: 'follows', label: '关注量' },
+  { id: 'newest', label: '最新发布' },
+  { id: 'updated', label: '最近更新' },
+];
 
-  const handleInstallClick = (mod: ModItem) => {
-    if (mod.installed) return;
-    setInstallingIds(prev => [...prev, mod.id]);
+const KIND_NOUN: Record<ContentKind, string> = {
+  mod: '模组',
+  shader: '光影包',
+  resourcepack: '资源材质包',
+};
 
-    setTimeout(() => {
-      setModsList(prev =>
-        prev.map(item => (item.id === mod.id ? { ...item, installed: true, enabled: true } : item))
-      );
-      setInstallingIds(prev => prev.filter(id => id !== mod.id));
-      onInstallMod(mod);
-    }, 1200);
-  };
+const KIND_PLACEHOLDER: Record<ContentKind, string> = {
+  mod: '搜索模组名称、关键词或作者（如 Sodium、Fabric API、机械动力）...',
+  shader: '搜索光影包（如 Complementary、BSL、Photon）...',
+  resourcepack: '搜索资源材质包（如 Fresh Animations、Stay True）...',
+};
 
+/** 把下载量/关注量转成紧凑中文数字，避免卡片出现十几位长数字。 */
+function formatCompact(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  if (value >= 100_000_000) return `${(value / 100_000_000).toFixed(1)}亿`;
+  if (value >= 10_000) return `${(value / 10_000).toFixed(value >= 1_000_000 ? 0 : 1)}万`;
+  return value.toLocaleString('zh-CN');
+}
+
+/** 项目图标：加载失败或缺失时退回类别图标，不让裂图破坏卡片。 */
+const ProjectIcon: React.FC<{ hit: ProjectHit; kind: ContentKind }> = ({ hit, kind }) => {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [hit.iconUrl]);
+  const fallback = kind === 'mod' ? '🧩' : kind === 'shader' ? '🌅' : '🎨';
   return (
-    <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-neutral-950 p-6 flex flex-col space-y-6 transition-colors duration-150">
-      {/* Header and Source Switcher */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-neutral-800/80">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-2">
-            <span>模组工坊 (Mod Hub)</span>
-            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">
-              目标: {currentInstance.name}
-            </span>
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
-            集成 Modrinth 与 CurseForge 官方源，支持一键依赖解析与极速镜像下载
-          </p>
-        </div>
-
-        {/* Source Switcher */}
-        <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl shadow-xs">
-          <button
-            onClick={() => setSelectedSource('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-              selectedSource === 'all'
-                ? 'bg-slate-100 dark:bg-neutral-800 text-slate-900 dark:text-white font-bold'
-                : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200'
-            }`}
-          >
-            全网索引
-          </button>
-          <button
-            onClick={() => setSelectedSource('modrinth')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-              selectedSource === 'modrinth'
-                ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 font-bold'
-                : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200'
-            }`}
-          >
-            Modrinth
-          </button>
-          <button
-            onClick={() => setSelectedSource('curseforge')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-              selectedSource === 'curseforge'
-                ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold'
-                : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200'
-            }`}
-          >
-            CurseForge
-          </button>
-        </div>
-      </div>
-
-      {/* Search and Category Filter Toolbar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        {/* Search Input */}
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="搜索模组名称、关键词或作者 (如: Sodium, 机械动力)..."
-            className="w-full pl-9 pr-4 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 rounded-lg text-xs text-slate-900 dark:text-neutral-200 placeholder-slate-400 dark:placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-xs"
-          />
-        </div>
-
-        {/* Categories */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              onClick={() => setActiveCategory(c.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
-                activeCategory === c.id
-                  ? 'bg-slate-200 dark:bg-neutral-800 text-slate-900 dark:text-neutral-100 font-bold border border-slate-300 dark:border-neutral-700'
-                  : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200 hover:bg-slate-200/60 dark:hover:bg-neutral-900/60'
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Mods Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredMods.map((mod) => {
-          const isInstalling = installingIds.includes(mod.id);
-          const isCompatible = mod.loaders.includes(currentInstance.loader);
-
-          return (
-            <div
-              key={mod.id}
-              className="p-4 rounded-xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 transition-all flex flex-col justify-between group shadow-xs hover:shadow-sm"
-            >
-              <div>
-                {/* Header info */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 flex items-center justify-center text-xl shrink-0 shadow-inner">
-                      {mod.iconUrl}
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
-                        {mod.name}
-                      </h3>
-                      <div className="text-[11px] text-slate-500 dark:text-neutral-500 flex items-center gap-2 mt-0.5">
-                        <span>作者: {mod.author}</span>
-                        <span>·</span>
-                        <span className="capitalize text-slate-500 dark:text-neutral-400 font-mono text-[10px]">
-                          {mod.source}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Summary */}
-                <p className="text-xs text-slate-600 dark:text-neutral-400 mt-3 line-clamp-2 leading-relaxed">
-                  {mod.summary}
-                </p>
-
-                {/* Compatibility Badges */}
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10px]">
-                  <span className="bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 px-1.5 py-0.5 rounded font-mono">
-                    下载量: {mod.downloads}
-                  </span>
-                  <span className="bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 px-1.5 py-0.5 rounded font-mono">
-                    关注: {mod.follows}
-                  </span>
-                  <span className={`px-1.5 py-0.5 rounded font-mono font-medium ${
-                    isCompatible
-                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
-                  }`}>
-                    {isCompatible ? '适配当前实例' : '加载器需注意'}
-                  </span>
-                </div>
-              </div>
-
-              {/* Install Action Bar */}
-              <div className="mt-4 pt-3 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between">
-                <span className="text-[11px] font-mono text-slate-400 dark:text-neutral-500">
-                  {(mod.fileSizeBytes / 1024 / 1024).toFixed(2)} MB
-                </span>
-
-                {mod.installed ? (
-                  <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                    <Check className="w-3.5 h-3.5" /> 已装入当前实例
-                  </span>
-                ) : (
-                  <button
-                    onClick={() => handleInstallClick(mod)}
-                    disabled={isInstalling}
-                    className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-200 dark:disabled:bg-neutral-800 text-neutral-950 disabled:text-slate-400 dark:disabled:text-neutral-500 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer"
-                  >
-                    {isInstalling ? (
-                      <>
-                        <div className="w-3 h-3 border-2 border-neutral-950 border-t-transparent rounded-full animate-spin" />
-                        <span>下载中...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Download className="w-3.5 h-3.5" />
-                        <span>一键安装</span>
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+    <div className="w-11 h-11 rounded-xl bg-slate-100 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 flex items-center justify-center overflow-hidden shrink-0 shadow-inner">
+      {hit.iconUrl && !failed ? (
+        <img
+          src={hit.iconUrl}
+          alt=""
+          loading="lazy"
+          className="w-full h-full object-cover"
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span className="text-xl" aria-hidden="true">{fallback}</span>
+      )}
     </div>
   );
 };
+
+/**
+ * 模组工坊：直接查询 Modrinth 官方目录并按当前实例的版本与加载器筛选。
+ *
+ * 安装会调用后端真实下载：先解析 required 依赖，全部文件完成 SHA-512 与大小
+ * 校验后才写入实例；界面不使用任何本地模拟项目。
+ */
+export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initialKind }) => {
+  const [kind, setKind] = useState<ContentKind>(initialKind ?? 'mod');
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('all');
+  const [sort, setSort] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [hits, setHits] = useState<ProjectHit[]>([]);
+  const [totalHits, setTotalHits] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [installingIds, setInstallingIds] = useState<string[]>([]);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  /** 当前实例的内容安装任务：事件驱动更新，活动期间低频补偿轮询。 */
+  const { tasks, followTask, cancelTask } = useContentTasks(currentInstance.id);
+
+  useEffect(() => {
+    if (!initialKind) return;
+    setKind(initialKind);
+    setCategory('all');
+  }, [initialKind]);
+
+  useEffect(() => {
+    let active = true;
+    setSearching(true);
+    setError(null);
+    setNotice((current) => (current?.type === 'error' ? null : current));
+    setHits([]);
+    setTotalHits(0);
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const result = await searchProjects({
+            instanceId: currentInstance.id,
+            kind,
+            query: search.trim(),
+            category,
+            sort,
+            limit: PAGE_SIZE,
+            offset: 0,
+          });
+          if (!active) return;
+          setHits(result.hits);
+          setTotalHits(result.totalHits);
+        } catch (cause) {
+          if (!active) return;
+          setError(errorMessage(cause));
+          setHits([]);
+          setTotalHits(0);
+        } finally {
+          if (active) setSearching(false);
+        }
+      })();
+    }, search.trim() ? 380 : 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [currentInstance.id, kind, search, category, sort, refreshKey]);
+
+  useEffect(() => {
+    if (!notice || notice.type !== 'success') return;
+    const timer = window.setTimeout(() => setNotice((current) => (current === notice ? null : current)), 5200);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const selectKind = (next: ContentKind) => {
+    if (next === kind) return;
+    setKind(next);
+    setCategory('all');
+    setNotice(null);
+  };
+
+  const loadMore = async () => {
+    if (loadingMore || searching || hits.length >= totalHits) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const result = await searchProjects({
+        instanceId: currentInstance.id,
+        kind,
+        query: search.trim(),
+        category,
+        sort,
+        limit: PAGE_SIZE,
+        offset: hits.length,
+      });
+      // 追加时按 projectId 去重，避免上游分页边界出现重复项目。
+      setHits((previous) => {
+        const seen = new Set(previous.map((item) => item.projectId));
+        return [...previous, ...result.hits.filter((item) => !seen.has(item.projectId))];
+      });
+      setTotalHits(result.totalHits);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleInstall = async (hit: ProjectHit) => {
+    if (installingIds.includes(hit.projectId) || hit.installed || !hit.compatible) return;
+    setInstallingIds((previous) => [...previous, hit.projectId]);
+    setNotice(null);
+    try {
+      const started = await startInstallTask({
+        instanceId: currentInstance.id,
+        kind,
+        projectId: hit.projectId,
+      });
+      const finished = await followTask(started);
+      if (finished.status === 'cancelled') {
+        setNotice({ type: 'error', text: `已取消安装 ${hit.title}。` });
+        return;
+      }
+      if (finished.status !== 'success') {
+        throw new Error(finished.error || '安装失败');
+      }
+      const result = finished.result ?? { files: [], message: '安装完成' };
+      const installedProjectIds = new Set(result.files.map((file) => file.projectId));
+      installedProjectIds.add(hit.projectId);
+      setHits((previous) =>
+        previous.map((item) =>
+          installedProjectIds.has(item.projectId) ? { ...item, installed: true } : item,
+        ),
+      );
+      const dependencyCount = result.files.filter((file) => file.required).length;
+      const message = result.files.length === 0
+        ? result.message
+        : `已安装 ${hit.title}${dependencyCount > 0 ? `，并自动安装 ${dependencyCount} 个必需依赖` : ''}`;
+      setNotice({ type: 'success', text: `${message}。可在实例详情的「${kind === 'mod' ? '模组管理' : kind === 'shader' ? '光影包' : '资源材质包'}」页签查看。` });
+      setRefreshKey((value) => value + 1);
+    } catch (cause) {
+      setNotice({ type: 'error', text: `安装 ${hit.title} 失败：${errorMessage(cause)}` });
+    } finally {
+      setInstallingIds((previous) => previous.filter((id) => id !== hit.projectId));
+    }
+  };
+
+  /** 重试失败或已取消的任务。 */
+  const handleRetryTask = async (task: ContentTask) => {
+    setNotice(null);
+    setInstallingIds((previous) => (previous.includes(task.projectId) ? previous : [...previous, task.projectId]));
+    try {
+      const restarted = await retryContentTask(task.taskId);
+      const finished = await followTask(restarted);
+      if (finished.status === 'success') {
+        setNotice({ type: 'success', text: finished.result?.message ?? '安装完成。' });
+        setRefreshKey((value) => value + 1);
+      } else if (finished.status === 'cancelled') {
+        setNotice({ type: 'error', text: '任务已取消。' });
+      } else {
+        setNotice({ type: 'error', text: `重试失败：${finished.error || '安装失败'}` });
+      }
+    } catch (cause) {
+      setNotice({ type: 'error', text: `重试失败：${errorMessage(cause)}` });
+    } finally {
+      setInstallingIds((previous) => previous.filter((id) => id !== task.projectId));
+    }
+  };
+
+  /** 取消运行中或排队中的任务。 */
+  const handleCancelTask = async (task: ContentTask) => {
+    try {
+      const updated = await cancelTask(task.taskId);
+      if (!updated) {
+        setNotice({ type: 'error', text: '取消失败：无法读取任务状态，请稍后重试。' });
+        return;
+      }
+      // 取消请求已送达后端；最终状态由事件/followTask 确认，不在这里提前标记结束。
+    } catch (cause) {
+      setNotice({ type: 'error', text: `取消失败：${errorMessage(cause)}` });
+    }
+  };
+
+  const categories = CATEGORY_OPTIONS[kind];
+  const activeTab = KIND_TABS.find((item) => item.id === kind) ?? KIND_TABS[0];
+
+  return (
+    <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-neutral-950 p-6 flex flex-col space-y-5 transition-colors duration-150">
+      {/* Header and kind switcher */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-neutral-800/80">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-2 flex-wrap">
+            <span>模组工坊 (Mod Hub)</span>
+            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+              目标: {currentInstance.name} · MC {currentInstance.mcVersion} · {currentInstance.loader.toUpperCase()}
+            </span>
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Modrinth 官方数据
+            </span>
+            <span>· 按当前实例版本与加载器筛选 · 自动解析必需依赖 · 下载后校验 SHA-512</span>
+          </p>
+        </div>
+
+        {/* Content kind tabs */}
+        <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl shadow-xs shrink-0">
+          {KIND_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const selected = tab.id === kind;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => selectKind(tab.id)}
+                aria-pressed={selected}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  selected
+                    ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 font-bold'
+                    : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+                <span className="text-[10px] font-mono opacity-60 hidden sm:inline">{tab.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {kind === 'mod' && currentInstance.loader === 'vanilla' && (
+        <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">当前实例是原版，无法直接安装模组</p>
+            <p className="text-[11px] mt-0.5 opacity-90">
+              仍可浏览下方兼容 {currentInstance.mcVersion} 的 Modrinth 模组；安装前请先到「版本实例 → 管理版本配置 → 加载器」安装 Fabric、Quilt、Forge 或 NeoForge。
+            </p>
+          </div>
+        </div>
+      )}
+      {/* 内容安装任务面板：真实进度、取消与重试 */}
+      <ContentTaskPanel tasks={tasks} onCancel={(task) => { void handleCancelTask(task) }} onRetry={(task) => { void handleRetryTask(task) }} />
+
+      {/* Search, sort and categories */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+          <div className="relative flex-1 max-w-xl">
+            <Search className="w-4 h-4 text-slate-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={KIND_PLACEHOLDER[kind]}
+              aria-label={`搜索${KIND_NOUN[kind]}`}
+              className="w-full pl-9 pr-4 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 rounded-lg text-xs text-slate-900 dark:text-neutral-200 placeholder-slate-400 dark:placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-xs"
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              value={sort}
+              onChange={(event) => setSort(event.target.value)}
+              aria-label="排序方式"
+              className="px-2.5 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 rounded-lg text-xs text-slate-700 dark:text-neutral-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
+            >
+              {SORT_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setRefreshKey((value) => value + 1)}
+              disabled={searching}
+              title="重新向 Modrinth 查询"
+              aria-label="刷新搜索结果"
+              className="p-2 rounded-lg bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${searching ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="分类筛选">
+            {categories.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => setCategory(option.id)}
+                aria-pressed={category === option.id}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  category === option.id
+                    ? 'bg-slate-200 dark:bg-neutral-800 text-slate-900 dark:text-neutral-100 font-bold border border-slate-300 dark:border-neutral-700'
+                    : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200 hover:bg-slate-200/60 dark:hover:bg-neutral-900/60 border border-transparent'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <span className="text-[11px] text-slate-500 dark:text-neutral-500">
+            {searching ? `正在查询 Modrinth 的${KIND_NOUN[kind]}…` : `共 ${formatCompact(totalHits)} 个匹配结果 · 当前为${activeTab.label}`}
+          </span>
+        </div>
+      </div>
+
+      {notice && (
+        <div
+          role={notice.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-start gap-2 p-3 rounded-xl border text-xs ${
+            notice.type === 'error'
+              ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+          }`}
+        >
+          {notice.type === 'error' ? <AlertTriangle className="w-4 h-4 shrink-0" /> : <Check className="w-4 h-4 shrink-0" />}
+          <span>{notice.text}</span>
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="flex items-center justify-between gap-3 p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">查询 Modrinth 失败</p>
+              <p className="mt-0.5">{error}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRefreshKey((value) => value + 1)}
+            className="px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-rose-500/30 hover:border-rose-500/60 font-bold shrink-0 cursor-pointer"
+          >
+            重试
+          </button>
+        </div>
+      )}
+
+      {/* Results grid */}
+      {searching && hits.length === 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" aria-label="正在加载搜索结果">
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div key={index} className="p-4 rounded-xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 animate-pulse h-48">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-slate-200 dark:bg-neutral-800" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-3 bg-slate-200 dark:bg-neutral-800 rounded w-2/3" />
+                  <div className="h-2.5 bg-slate-100 dark:bg-neutral-800/70 rounded w-1/2" />
+                </div>
+              </div>
+              <div className="mt-4 space-y-2">
+                <div className="h-2.5 bg-slate-100 dark:bg-neutral-800/70 rounded" />
+                <div className="h-2.5 bg-slate-100 dark:bg-neutral-800/70 rounded w-4/5" />
+              </div>
+              <div className="mt-6 h-7 bg-slate-100 dark:bg-neutral-800/70 rounded-lg w-28" />
+            </div>
+          ))}
+        </div>
+      ) : hits.length > 0 ? (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {hits.map((hit) => {
+              const installing = installingIds.includes(hit.projectId);
+              const categoriesShown = hit.categories.filter((tag) => tag !== 'fabric' && tag !== 'forge' && tag !== 'neoforge' && tag !== 'quilt').slice(0, 3);
+              return (
+                <article
+                  key={hit.projectId}
+                  className="p-4 rounded-xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 transition-all flex flex-col justify-between group shadow-xs hover:shadow-sm"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <ProjectIcon hit={hit} kind={kind} />
+                        <div className="min-w-0">
+                          <h3 className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors" title={hit.title}>
+                            {hit.title}
+                          </h3>
+                          <div className="text-[11px] text-slate-500 dark:text-neutral-500 flex items-center gap-1.5 mt-0.5 min-w-0">
+                            <span className="truncate">作者: {hit.author || '未知'}</span>
+                            <span>·</span>
+                            <span className="capitalize text-slate-500 dark:text-neutral-400 font-mono text-[10px]">Modrinth</span>
+                          </div>
+                        </div>
+                      </div>
+                      <a
+                        href={`https://modrinth.com/${kind}/${hit.slug}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="在浏览器打开 Modrinth 项目页"
+                        className="p-1.5 rounded-lg text-slate-400 dark:text-neutral-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors shrink-0"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+
+                    <p className="text-xs text-slate-600 dark:text-neutral-400 mt-3 line-clamp-2 leading-relaxed min-h-[2.5rem]" title={hit.description}>
+                      {hit.description || '该项目暂无简介。'}
+                    </p>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10px]">
+                      <span className="bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 px-1.5 py-0.5 rounded font-mono">
+                        下载量: {formatCompact(hit.downloads)}
+                      </span>
+                      <span className="bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 px-1.5 py-0.5 rounded font-mono">
+                        关注: {formatCompact(hit.follows)}
+                      </span>
+                      {hit.compatible ? (
+                        <span className="px-1.5 py-0.5 rounded font-mono font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+                          适配 MC {currentInstance.mcVersion}{kind === 'mod' ? ` · ${currentInstance.loader.toUpperCase()}` : ''}
+                        </span>
+                      ) : (
+                        <span
+                          className="px-1.5 py-0.5 rounded font-mono font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400"
+                          title={hit.compatibilityNote}
+                        >
+                          需先安装模组加载器
+                        </span>
+                      )}
+                      {categoriesShown.map((tag) => (
+                        <span key={tag} className="px-1.5 py-0.5 rounded bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 text-slate-500 dark:text-neutral-500 font-mono">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                    {!hit.compatible && hit.compatibilityNote && (
+                      <p className="mt-2 text-[10px] text-amber-700 dark:text-amber-400 leading-relaxed">{hit.compatibilityNote}</p>
+                    )}
+                  </div>
+
+                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono text-slate-400 dark:text-neutral-500">
+                      {hit.versions.length > 0 ? `${hit.versions.length} 个版本` : '点击获取兼容版本'}
+                    </span>
+
+                    {hit.installed ? (
+                      <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" /> 已装入当前实例
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleInstall(hit)}
+                        disabled={installing || !hit.compatible}
+                        title={!hit.compatible ? hit.compatibilityNote : undefined}
+                        className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-200 dark:disabled:bg-neutral-800 text-neutral-950 disabled:text-slate-400 dark:disabled:text-neutral-500 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        {installing ? (
+                          <>
+                            <span className="w-3 h-3 border-2 border-neutral-950 border-t-transparent rounded-full animate-spin" />
+                            <span>下载依赖并校验…</span>
+                          </>
+                        ) : !hit.compatible ? (
+                          <>
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            <span>暂不可安装</span>
+                          </>
+                        ) : (
+                          <>
+                            <Download className="w-3.5 h-3.5" />
+                            <span>一键安装</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {hits.length < totalHits && (
+            <div className="flex justify-center pt-1 pb-2">
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+                className="px-5 py-2 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-emerald-500/60 text-xs font-bold text-slate-700 dark:text-neutral-300 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                {loadingMore ? '正在加载更多…' : `加载更多（已显示 ${hits.length} / ${formatCompact(totalHits)}）`}
+              </button>
+            </div>
+          )}
+        </>
+      ) : !error ? (
+        <div className="flex flex-col items-center justify-center py-16 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-2xl mb-3">
+            {kind === 'mod' ? '🧩' : kind === 'shader' ? '🌅' : '🎨'}
+          </div>
+          <p className="text-sm font-bold text-slate-700 dark:text-neutral-300">没有找到匹配的{KIND_NOUN[kind]}</p>
+          <p className="text-xs text-slate-500 dark:text-neutral-500 mt-1 max-w-md">
+            {search.trim() || category !== 'all'
+              ? '试试更换关键词、切回「全部」分类，或确认项目是否支持当前 Minecraft 版本与加载器。'
+              : 'Modrinth 没有返回可与当前实例组合的内容。'}
+          </p>
+          {(search || category !== 'all' || sort) && (
+            <button
+              type="button"
+              onClick={() => { setSearch(''); setCategory('all'); setSort(''); }}
+              className="mt-4 px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-bold cursor-pointer"
+            >
+              清空筛选条件
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      <p className="text-[10px] text-slate-400 dark:text-neutral-600 leading-relaxed">
+        目录与文件由 Modrinth 提供。下载与依赖解析在本地进行，所有必需依赖会先校验 SHA-512 后一并写入实例；可选依赖与内嵌依赖不会自动安装。
+        删除内容会先移入实例内 <code className="font-mono">.nv-content-trash</code> 回收目录，不会直接永久删除。
+      </p>
+    </div>
+  );
+};
+

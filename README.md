@@ -2,7 +2,7 @@
 
 NineVoxel Launcher 是面向 Minecraft Java Edition 的跨平台桌面启动器，基于 Wails v3（Go 后端 + WebView 前端）构建。
 
-当前仓库为 **P3 阶段代码基线**：版本清单与安装计划、下载队列、Java 运行时管理、启动参数预览与进程监督、启动配置、设置与日志等后端能力已落地；账号子系统（账号 SPI：微软 PKCE 浏览器登录 + 设备码回退、离线、自定 Yggdrasil、Ninevoxel 占位）已实现并接入前端账号管理与启动身份（皮肤上传、authlib-injector 注入待后续）；原版实例支持本地清单持久化、独立游戏目录、版本资源安装与失败重试，并已接通真实游戏启动、状态/停止控制与游戏控制台；模组加载器安装、插件/模组市场尚未实现。具体以代码为准。
+当前仓库在 **P3 代码基线** 上已完成实例级内容管理与 Modrinth 目录接入：实例支持本地清单持久化、独立游戏目录、版本资源安装与失败重试、真实游戏启动、状态/停止控制与游戏控制台；Fabric、Quilt、Forge、NeoForge 加载器可真实安装/更新/卸载；模组、光影包、资源包支持真实扫描、启停、排序与回收目录删除，模组工坊可搜索 Modrinth、解析必需依赖、下载并校验 SHA-512 后安装。账号子系统（账号 SPI：微软 PKCE 浏览器登录 + 设备码回退、离线、自定 Yggdrasil、Ninevoxel 占位）已接入账号管理与启动身份；CurseForge、已安装内容自动更新、皮肤/披风上传与 authlib-injector 注入待后续。具体以代码为准。
 
 ## 技术栈
 
@@ -75,7 +75,13 @@ wails3 task package               # 当前平台安装包
 
 安装依次获取版本元数据、客户端、当前平台依赖和资源索引，再下载资源对象并组装标准游戏目录；旧式本地库会检查路径和大小后解压。列表显示真实安装状态和进度，失败可重试；应用中断后会标记为待重试，已校验缓存可复用。移除实例会将原目录归档到 `instances/.trash/`，复制操作仅复制配置并安装新实例，不复制存档。
 
-当前只支持 Vanilla 原版；继承版本、加载器安装及 `map_to_resources` 旧式布局会明确报错。资源安装完成后，主界面会按实例清单解析 Java、内存与 JVM 参数并启动 JVM；支持普通停止、强制结束、退出/崩溃提示，以及实时游戏 stdout/stderr 控制台。游戏退出后仍可按本次 `launchId` 回读最近一次会话日志。
+实例支持 Vanilla 原版与 Fabric、Quilt、Forge、NeoForge 加载器及其继承版本；`map_to_resources` 等旧式布局会明确报错。资源安装完成后，主界面会按实例清单解析 Java、内存与 JVM 参数并启动 JVM；支持普通停止、强制结束、退出/崩溃提示，以及实时游戏 stdout/stderr 控制台。游戏退出后仍可按本次 `launchId` 回读最近一次会话日志。
+
+## 实例内容与 Modrinth 目录
+
+- 实例内容位于 `instances/<id>/.minecraft/{mods,shaderpacks,resourcepacks}`，由 `internal/content` 管理。模组通过 `.jar` 与 `.jar.disabled` 重命名启停；资源包的启用与优先级写入 `options.txt` 的 `resourcePacks`；光影启用项写入 `config/iris.properties`。删除会先移入实例内 `.nv-content-trash/`，不直接永久删除。
+- 模组工坊通过 Modrinth 官方 API 按当前实例的 Minecraft 版本与加载器搜索模组、光影包和资源包；远程安装会递归解析 `required` 依赖，全部文件先下载到隐藏临时文件并完成大小与 SHA-512 校验后才替换旧版本，索引记录在实例目录的 `content-index.json`。可选依赖与内嵌依赖不会自动安装，CurseForge 尚未接入。
+- Modrinth 请求复用 `internal/platform` 的代理/环境变量解析，设置 `HTTP_PROXY` / `HTTPS_PROXY` 即可走本地代理。联网冒烟测试默认跳过，可设置 `NINEVOXEL_CONTENT_NETWORK_TEST=1` 运行 `go test ./internal/content -run TestNetwork -count=1 -v`。
 
 ## 数据与日志位置
 

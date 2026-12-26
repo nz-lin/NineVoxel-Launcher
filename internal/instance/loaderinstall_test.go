@@ -20,6 +20,10 @@ func TestUpdateLoaderAndUninstallLoader(t *testing.T) {
 	}
 	baseJSON := filepath.Join(s.root, "versions", item.MCVersion, item.MCVersion+".json")
 	fixtureWrite(t, baseJSON, []byte(`{"id":"`+item.MCVersion+`","mainClass":"net.minecraft.client.main.Main"}`))
+	writeCacheManifest(t, s.root, item.MCVersion, "versions/"+item.MCVersion, "versions/"+item.MCVersion+"/"+item.MCVersion+".json")
+	if err := s.materializeInstanceCore(item.ID, item.MCVersion, false); err != nil {
+		t.Fatalf("物化原版实例核心失败: %v", err)
+	}
 
 	loaderVersion := "0.16.14"
 	loaderID := "fabric-loader-" + loaderVersion + "-" + item.MCVersion
@@ -29,6 +33,7 @@ func TestUpdateLoaderAndUninstallLoader(t *testing.T) {
 		}
 		versionJSON := filepath.Join(s.root, "versions", loaderID, loaderID+".json")
 		fixtureWrite(t, versionJSON, []byte(`{"id":"`+loaderID+`","inheritsFrom":"`+item.MCVersion+`","mainClass":"net.fabricmc.loader.impl.launch.knot.KnotClient"}`))
+		writeCacheManifest(t, s.root, loaderID, "versions/"+loaderID, "versions/"+loaderID+"/"+loaderID+".json")
 		return s.setResolvedVersionID(installed.ID, loaderID)
 	}
 

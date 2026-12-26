@@ -1,3 +1,4 @@
+import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { listLoaderVersions } from '../services/loader'
 import type { LoaderVersionList, ModLoaderType } from '../types/loader'
@@ -34,7 +35,7 @@ export function useLoaderVersions(loader: ModLoaderType | '', minecraftVersion: 
     } catch (cause) {
       if (!mounted.current || request !== sequence.current) return
       setData(null)
-      setError(cause instanceof Error ? cause.message : String(cause))
+      setError(errorMessage(cause))
     } finally {
       if (mounted.current && request === sequence.current) setLoading(false)
     }
@@ -51,3 +52,4 @@ export function useLoaderVersions(loader: ModLoaderType | '', minecraftVersion: 
 
   return { data, loading, error, reload }
 }
+

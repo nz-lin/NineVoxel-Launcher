@@ -50,6 +50,19 @@ export const SETTINGS_KEY = {
    * 因此回显值可能大于当前机器容量（换机器后读到旧值）。
    */
   launchMaxMemoryMb: 'launch.maxMemoryMb',
+  /** 启动时的最小内存下限（MiB）。 */
+  launchMinMemoryMb: 'launch.minMemoryMb',
+  /** 缺少 Java 时自动下载托管运行时。 */
+  launchAutoDownloadJava: 'launch.autoDownloadJava',
+  /** 全局 JVM 预设：standard / aikar / zgc / shenandoah。 */
+  launchJvmPreset: 'launch.jvmPreset',
+  /** 启动游戏时追加 --fullscreen。 */
+  launchFullscreen: 'launch.fullscreen',
+  /** 游戏窗口初始分辨率。 */
+  launchResolutionWidth: 'launch.resolutionWidth',
+  launchResolutionHeight: 'launch.resolutionHeight',
+  /** 游戏成功启动后最小化启动器主窗口。 */
+  launchCloseOnLaunch: 'launch.closeOnLaunch',
 } as const
 
 /** 设置项 key 的联合类型。 */
@@ -98,6 +111,19 @@ export interface SettingsSnapshot {
   launchJavaPath: string
   /** 全局默认最大分配内存（MiB）。 */
   launchMaxMemoryMb: number
+  /** 启动时的最小内存下限（MiB）。 */
+  launchMinMemoryMb: number
+  /** 缺少 Java 时是否自动下载托管运行时。 */
+  launchAutoDownloadJava: boolean
+  /** 全局 JVM 预设。 */
+  launchJvmPreset: string
+  /** 启动游戏时是否全屏。 */
+  launchFullscreen: boolean
+  /** 游戏窗口初始分辨率。 */
+  launchResolutionWidth: number
+  launchResolutionHeight: number
+  /** 游戏成功启动后是否最小化启动器主窗口。 */
+  launchCloseOnLaunch: boolean
   /** 最近一次写入时间（UTC Unix 毫秒）；从未写入为 0。 */
   updatedAtMs: number
   /** 是否处于持久化模式。 */
@@ -165,7 +191,7 @@ const SETTINGS_FIELD_MISMATCH_CODE = 'APP_CONFIG_002'
  * @returns 归一化后的快照
  * @throws AppError 快照缺少下载镜像开关字段时
  */
-function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
+export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
   // 逐字段读取：绑定尚未重新生成时该字段在运行期不存在，不能依赖类型声明存在就一定存在。
   const rawRecord = raw as unknown as Record<string, unknown>
   const mirrorEnabled = rawRecord['downloadMirrorEnabled']
@@ -197,6 +223,38 @@ function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
       MEMORY_LIMITS.maxMemoryMb,
       8192
     ),
+    launchMinMemoryMb: normalizeDimension(
+      typeof rawRecord['launchMinMemoryMb'] === 'number'
+        ? (rawRecord['launchMinMemoryMb'] as number)
+        : Number.NaN,
+      512,
+      MEMORY_LIMITS.maxMemoryMb,
+      2048
+    ),
+    launchAutoDownloadJava:
+      typeof rawRecord['launchAutoDownloadJava'] === 'boolean' ? (rawRecord['launchAutoDownloadJava'] as boolean) : false,
+    launchJvmPreset:
+      typeof rawRecord['launchJvmPreset'] === 'string' ? (rawRecord['launchJvmPreset'] as string) : 'standard',
+    launchFullscreen:
+      typeof rawRecord['launchFullscreen'] === 'boolean' ? (rawRecord['launchFullscreen'] as boolean) : false,
+    launchResolutionWidth: normalizeDimension(
+      typeof rawRecord['launchResolutionWidth'] === 'number'
+        ? (rawRecord['launchResolutionWidth'] as number)
+        : Number.NaN,
+      320,
+      7680,
+      854
+    ),
+    launchResolutionHeight: normalizeDimension(
+      typeof rawRecord['launchResolutionHeight'] === 'number'
+        ? (rawRecord['launchResolutionHeight'] as number)
+        : Number.NaN,
+      240,
+      4320,
+      480
+    ),
+    launchCloseOnLaunch:
+      typeof rawRecord['launchCloseOnLaunch'] === 'boolean' ? (rawRecord['launchCloseOnLaunch'] as boolean) : false,
     updatedAtMs: typeof raw.updatedAtMs === 'number' && raw.updatedAtMs > 0 ? raw.updatedAtMs : 0,
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : false,
     storageKind: typeof raw.storageKind === 'string' ? raw.storageKind : 'memory',

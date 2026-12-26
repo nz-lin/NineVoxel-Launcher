@@ -6,6 +6,7 @@
  * - `download.task.changed.v1` 事件只带 taskId 与状态，收到后按 taskId
  *   重新拉一次快照覆盖本地，避免用事件里的片段拼进度。
  */
+import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { downloadService, subscribeDownloadTaskChanged } from '../services/download';
 import { RUNTIME_INSTALL_TASK_PREFIX } from '../types/runtime';
@@ -112,7 +113,7 @@ export function useDownloadTasks(): DownloadTasksState {
       setTasks(list.tasks.map(toDesignTask));
     } catch (cause) {
       if (cancelledRef.current) return;
-      setError(cause instanceof Error ? cause.message : String(cause));
+      setError(errorMessage(cause));
     } finally {
       if (!cancelledRef.current) setLoading(false);
     }
@@ -157,7 +158,7 @@ export function useDownloadTasks(): DownloadTasksState {
         });
       } catch (cause) {
         if (cancelledRef.current) return;
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(errorMessage(cause));
       }
     },
     [],
@@ -201,8 +202,9 @@ export function useDownloadTasks(): DownloadTasksState {
         await reload();
       } catch (cause) {
         if (cancelledRef.current) return;
-        setError(cause instanceof Error ? cause.message : String(cause));
+        setError(errorMessage(cause));
       }
     },
   };
 }
+

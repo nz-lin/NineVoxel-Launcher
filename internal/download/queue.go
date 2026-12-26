@@ -193,6 +193,7 @@ type Queue struct {
 
 	started bool
 	closed  bool
+	wg      sync.WaitGroup
 	store   TaskStore
 	// storageDegraded 表示存储不可用、已降级为内存模式。
 	storageDegraded bool
@@ -288,6 +289,11 @@ func (q *Queue) Start(ctx context.Context) *Error {
 	q.mu.Unlock()
 
 	if loaded, loadErr := store.LoadAll(ctx); loadErr == nil {
+		// 历史任务只用于展示，不会自动重排。旧进程留下的 queued 任务没有
+		// 任何 worker 会继续执行；加载时直接收敛为 cancelled 终态并落库，
+		// 避免重启后永久显示「下载 1」。
+		nowMs := q.now()
+		cancelled := make([]Task, 0)
 		q.mu.Lock()
 		for index := range loaded {
 			task := loaded[index]
@@ -295,26 +301,39 @@ func (q *Queue) Start(ctx context.Context) *Error {
 				continue
 			}
 			copied := task
+			if copied.State == StateQueued {
+				copied.State = StateCancelled
+				copied.UpdatedAtMs = nowMs
+				copied.CompletedAtMs = nowMs
+				copied.SpeedBytesPerSecond = 0
+				cancelled = append(cancelled, copied)
+			}
 			q.tasks[task.ID] = &copied
 			q.seq[task.ID] = int64(index)
 		}
 		q.mu.Unlock()
+		for _, task := range cancelled {
+			q.persist(task)
+			q.emit(task)
+		}
 	} else {
 		q.options.Logf("download: 历史任务载入失败，按空队列启动")
 	}
 
-	go q.loop()
+	q.wg.Add(1)
+	go func() {
+		defer q.wg.Done()
+		q.loop()
+	}()
 	return nil
 }
 
 // Close 停止调度循环并等待退出。
-//
-// 运行中任务会被取消（ctx 取消），状态由各自的收尾逻辑写入；
-// 这里不等待所有工作协程结束，避免关闭流程被慢 IO 卡住。
 func (q *Queue) Close() error {
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
+		q.wg.Wait()
 		return nil
 	}
 	q.closed = true
@@ -322,6 +341,9 @@ func (q *Queue) Close() error {
 	q.mu.Unlock()
 
 	q.cancel()
+	// 取消 ctx 后等待调度循环、全部传输/提交工作协程真正退出，
+	// 这样应用关闭时不会留下仍持有网络连接或文件句柄的 goroutine。
+	q.wg.Wait()
 	if store != nil {
 		return store.Close()
 	}
@@ -375,7 +397,11 @@ func (q *Queue) dispatch() {
 		taskCopy := *task
 		q.mu.Unlock()
 
-		go q.runTask(taskCopy)
+		q.wg.Add(1)
+		go func(task Task) {
+			defer q.wg.Done()
+			q.runTask(task)
+		}(taskCopy)
 	}
 }
 
@@ -1331,20 +1357,57 @@ func (q *Queue) CancelOperation(operationID string) int {
 		return 0
 	}
 	q.mu.Lock()
-	ids := make([]string, 0)
+	planIDs := make([]string, 0)
+	childIDs := make([]string, 0)
 	for id, task := range q.tasks {
-		if task.OperationID == operationID && task.TaskType == TaskTypePlan && !IsTerminal(task.State) {
-			ids = append(ids, id)
+		if task.OperationID != operationID || IsTerminal(task.State) {
+			continue
+		}
+		if task.TaskType == TaskTypePlan {
+			planIDs = append(planIDs, id)
+		} else {
+			childIDs = append(childIDs, id)
 		}
 	}
 	q.mu.Unlock()
-	cancelled := 0
-	for _, id := range ids {
+	sort.Strings(planIDs)
+	sort.Strings(childIDs)
+
+	cancelledPlans := 0
+	for _, id := range planIDs {
 		if _, err := q.Cancel(id); err == nil {
-			cancelled++
+			cancelledPlans++
 		}
 	}
-	return cancelled
+
+	// 收尾清理：计划取消可能因为某个子任务正处于 committing 而被拒绝，
+	// 或者历史恢复出的任务没有可聚合的父任务。此时仍须把尚未开始/可取消的
+	// 子任务（尤其 queued）直接收敛到 cancelled，避免它们永久留在队列计数里。
+	for _, id := range childIDs {
+		snapshot, exists := q.snapshotOf(id)
+		if !exists || IsTerminal(snapshot.State) || snapshot.State == StateCommitting {
+			continue
+		}
+		if ValidateTransition(snapshot.State, StateCancelled) != nil {
+			continue
+		}
+		if _, err := q.applyTransition(id, StateCancelled); err == nil {
+			q.stopWorker(id)
+			q.bumpParent(id)
+		}
+	}
+	// 计划本身若仍是非终态（其子任务已在上面逐个取消），也要落到 cancelled。
+	for _, id := range planIDs {
+		snapshot, exists := q.snapshotOf(id)
+		if !exists || IsTerminal(snapshot.State) {
+			continue
+		}
+		if _, err := q.applyTransition(id, StateCancelled); err == nil {
+			q.stopWorker(id)
+			cancelledPlans++
+		}
+	}
+	return cancelledPlans
 }
 
 // List 返回任务列表（内存过滤 + 排序 + 分页）。

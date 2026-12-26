@@ -87,7 +87,7 @@ func TestRebuildCoreRequiresInstalledManifest(t *testing.T) {
 	writeVersionJSONAt(t, s.root, item.MCVersion, `{"id":"`+item.MCVersion+`"}`)
 	markInstalled(t, s, item, item.MCVersion)
 
-	_, rebuildErr := s.rebuildCore(context.Background(), nil)
+	_, rebuildErr := s.RebuildInstanceCore(IDRequest{InstanceID: item.ID})
 	if rebuildErr == nil {
 		t.Fatal("缺少清单时应拒绝重建")
 	}
@@ -180,7 +180,7 @@ func TestVerifyRebuiltCoreDetectsTamper(t *testing.T) {
 	if writeErr := core.WriteManifest(staging, manifest); writeErr != nil {
 		t.Fatal(writeErr)
 	}
-	if copyErr := copyCoreFile(root, staging, relative); copyErr != nil {
+	if copyErr := core.CopyFile(root, staging, relative); copyErr != nil {
 		t.Fatal(copyErr)
 	}
 
@@ -204,7 +204,7 @@ func TestVerifyRebuiltCoreDetectsTamper(t *testing.T) {
 func TestCopyCoreFileRejectsEscapingPath(t *testing.T) {
 	root := t.TempDir()
 	staging := t.TempDir()
-	if err := copyCoreFile(root, staging, "../outside.jar"); err == nil {
+	if err := core.CopyFile(root, staging, "../outside.jar"); err == nil {
 		t.Fatal("越界路径应被拒绝")
 	}
 }

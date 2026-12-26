@@ -115,6 +115,23 @@ type SnapshotDTO struct {
 	// LaunchMaxMemoryMb 对应 `launch.maxMemoryMb`：全局默认最大分配内存（MiB）。
 	LaunchMaxMemoryMb int `json:"launchMaxMemoryMb"`
 
+	// LaunchMinMemoryMb 对应 `launch.minMemoryMb`。
+	LaunchMinMemoryMb int `json:"launchMinMemoryMb"`
+
+	// LaunchAutoDownloadJava 对应 `launch.autoDownloadJava`。
+	LaunchAutoDownloadJava bool `json:"launchAutoDownloadJava"`
+
+	// LaunchJVMPreset 对应 `launch.jvmPreset`。
+	LaunchJVMPreset string `json:"launchJvmPreset"`
+
+	// LaunchFullscreen / LaunchResolutionWidth / LaunchResolutionHeight 为游戏窗口参数。
+	LaunchFullscreen       bool `json:"launchFullscreen"`
+	LaunchResolutionWidth  int  `json:"launchResolutionWidth"`
+	LaunchResolutionHeight int  `json:"launchResolutionHeight"`
+
+	// LaunchCloseOnLaunch 对应 `launch.closeOnLaunch`。
+	LaunchCloseOnLaunch bool `json:"launchCloseOnLaunch"`
+
 	// UpdatedAtMs 为最近一次写入时间（UTC Unix 毫秒）；从未写入时为 0。
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 
@@ -177,20 +194,27 @@ func (w *WailsService) Update(req UpdateDTO) (SnapshotDTO, error) {
 // 纯字段映射，不做加工：内部结构已保证类型与取值合法。
 func toDTO(source SettingsSnapshot) SnapshotDTO {
 	return SnapshotDTO{
-		Theme:                 source.Theme,
-		Language:              source.Language,
-		WindowWidth:           source.WindowWidth,
-		WindowHeight:          source.WindowHeight,
-		WindowMaximized:       source.WindowMaximized,
-		UpdateChannel:         source.UpdateChannel,
-		DownloadMirrorEnabled: source.DownloadMirrorEnabled,
-		LaunchJavaPath:        source.LaunchJavaPath,
-		LaunchMaxMemoryMb:     source.LaunchMaxMemoryMb,
-		UpdatedAtMs:           source.UpdatedAtMs,
-		Enabled:               source.Enabled,
-		StorageKind:           source.StorageKind,
-		PathKind:              source.PathKind,
-		InitErrorCode:         source.InitErrorCode,
+		Theme:                  source.Theme,
+		Language:               source.Language,
+		WindowWidth:            source.WindowWidth,
+		WindowHeight:           source.WindowHeight,
+		WindowMaximized:        source.WindowMaximized,
+		UpdateChannel:          source.UpdateChannel,
+		DownloadMirrorEnabled:  source.DownloadMirrorEnabled,
+		LaunchJavaPath:         source.LaunchJavaPath,
+		LaunchMaxMemoryMb:      source.LaunchMaxMemoryMb,
+		LaunchMinMemoryMb:      source.LaunchMinMemoryMb,
+		LaunchAutoDownloadJava: source.LaunchAutoDownloadJava,
+		LaunchJVMPreset:        source.LaunchJVMPreset,
+		LaunchFullscreen:       source.LaunchFullscreen,
+		LaunchResolutionWidth:  source.LaunchResolutionWidth,
+		LaunchResolutionHeight: source.LaunchResolutionHeight,
+		LaunchCloseOnLaunch:    source.LaunchCloseOnLaunch,
+		UpdatedAtMs:            source.UpdatedAtMs,
+		Enabled:                source.Enabled,
+		StorageKind:            source.StorageKind,
+		PathKind:               source.PathKind,
+		InitErrorCode:          source.InitErrorCode,
 	}
 }
 

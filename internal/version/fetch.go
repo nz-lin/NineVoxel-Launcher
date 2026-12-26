@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
@@ -49,7 +50,7 @@ const (
 //
 // 与清单客户端共用同一套约束：https + 白名单 host、重定向每跳复检、跳数上限。
 func newFetchHTTPClient() *http.Client {
-	transport := &http.Transport{
+	transport := httpclient.UseHTTP11(&http.Transport{
 		Proxy: platform.ProxyFunc(),
 		DialContext: (&net.Dialer{
 			Timeout:   fetchDialTimeout,
@@ -58,7 +59,7 @@ func newFetchHTTPClient() *http.Client {
 		TLSHandshakeTimeout:   fetchDialTimeout,
 		ResponseHeaderTimeout: fetchDialTimeout,
 		MaxIdleConnsPerHost:   2,
-	}
+	})
 	return &http.Client{
 		Timeout:       fetchOverallTimeout,
 		Transport:     transport,

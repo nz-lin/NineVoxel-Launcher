@@ -13,6 +13,7 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/loader"
 	"example.com/ninevoxel/launcher/internal/version"
 )
 
@@ -109,8 +110,14 @@ func TestInstallAssemblesClientLibrariesAssetsAndNatives(t *testing.T) {
 		return nil
 	}
 	s.installer = func(ctx context.Context, item Instance) error {
-		_, installErr := s.installPrepared(ctx, item, prepared, fakeRun)
-		return installErr
+		artifacts, installErr := s.installPrepared(ctx, item, prepared, fakeRun)
+		if installErr != nil {
+			return installErr
+		}
+		if err := s.writeCoreManifest(loader.KindVanilla, item.MCVersion, "", item.MCVersion, artifacts); err != nil {
+			return err
+		}
+		return s.setResolvedVersionID(item.ID, item.MCVersion)
 	}
 	if _, err := s.InstallInstance(IDRequest{InstanceID: item.ID}); err != nil {
 		t.Fatal(err)
@@ -129,7 +136,7 @@ func TestInstallAssemblesClientLibrariesAssetsAndNatives(t *testing.T) {
 	// 资源全部落在共享核心；natives 属于实例目录。
 	for relative, want := range map[string]string{
 		"versions/1.21.4/1.21.4.jar": string(jar), "libraries/org/example/lib/1/lib-1.jar": string(library),
-		"assets/indexes/test-index.json": string(index),
+		"assets/indexes/test-index.json":          string(index),
 		"assets/objects/" + hash[:2] + "/" + hash: string(asset), "versions/1.21.4/1.21.4.json": string(metadata),
 	} {
 		actual, err := os.ReadFile(filepath.Join(s.root, filepath.FromSlash(relative)))

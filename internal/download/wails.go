@@ -37,6 +37,14 @@ var (
 	downloadLogger     *logging.Logger
 )
 
+// ShutdownDownloadQueue 取消全部下载任务并等待队列工作协程退出。
+// 由应用退出钩子调用；未初始化队列时为空操作。
+func ShutdownDownloadQueue() {
+	if queue := downloadQueue; queue != nil {
+		_ = queue.Close()
+	}
+}
+
 // downloadLog 返回带组件标签的日志器。
 //
 // 组件名固定为 download：日志检索面板按组件过滤，名字漂移会让过滤失效。

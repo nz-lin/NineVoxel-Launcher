@@ -46,6 +46,9 @@ func (s *InstanceService) VerifyInstance(req VerifyInstanceRequest) (VerifyInsta
 		s.mu.Unlock()
 		return VerifyInstanceResult{}, err
 	}
+	// 显式校验前先让旧缓存失效；本次全量哈希结果会作为最新的核验状态写回。
+	s.invalidateCoreVerificationLocked(req.InstanceID)
+	generation := s.verificationGenerations[req.InstanceID]
 	s.mu.Unlock()
 
 	config, err := ResolveLaunchConfig(req.InstanceID)
@@ -54,7 +57,15 @@ func (s *InstanceService) VerifyInstance(req VerifyInstanceRequest) (VerifyInsta
 	}
 	result := VerifyInstanceResult{VersionID: config.MCVersion}
 
-	manifest, found, readErr := core.ReadManifest(s.root, result.VersionID)
+	if ensureErr := s.ensureInstanceCoreMaterialized(req.InstanceID, result.VersionID); ensureErr != nil {
+		result.HasManifest = false
+		return result, nil
+	}
+	coreRoot, coreErr := s.instanceCoreRootFor(req.InstanceID)
+	if coreErr != nil {
+		return result, coreErr
+	}
+	manifest, found, readErr := core.ReadManifest(coreRoot, result.VersionID)
 	if readErr != nil {
 		return result, readErr
 	}
@@ -65,12 +76,17 @@ func (s *InstanceService) VerifyInstance(req VerifyInstanceRequest) (VerifyInsta
 	result.HasManifest = true
 	result.Checked = len(manifest.RequiredFiles())
 
-	report, verifyErr := core.VerifyManifest(s.root, manifest, core.VerifyFull)
+	report, snapshot, verifyErr := verifyCoreWithSnapshot(context.Background(), coreRoot, manifest, core.VerifyFull)
 	if verifyErr != nil {
 		return result, verifyErr
 	}
 	result.ProblemCount = len(report.ProblemFiles())
 	result.Complete = report.Complete()
+	if entry, ok := s.verificationEntryFromReport(req.InstanceID, result.VersionID, manifest, report, snapshot); ok {
+		s.mu.Lock()
+		s.storeCoreVerificationResultLocked(req.InstanceID, result.VersionID, generation, entry)
+		s.mu.Unlock()
+	}
 	return result, nil
 }
 
@@ -93,7 +109,18 @@ func (s *InstanceService) RepairInstanceForUser(req RepairInstanceRequest) (Repa
 		s.mu.Unlock()
 		return RepairReport{}, errors.New("该实例正在安装，请等待完成后再修复")
 	}
+	if err := s.checkInstanceMutableLocked(item.ID); err != nil {
+		s.mu.Unlock()
+		return RepairReport{}, err
+	}
+	// 修复开始即失效核验缓存，避免修复期间列表继续展示旧的「完整」结论。
+	s.invalidateCoreVerificationLocked(item.ID)
 	s.mu.Unlock()
 
-	return s.repairInstance(context.Background(), req.InstanceID, nil)
+	report, repairErr := s.repairInstance(context.Background(), req.InstanceID, nil)
+	// 修复结束后再次失效：丢弃修复期间可能完成的后台核验结果，由后续列表重新核验。
+	s.mu.Lock()
+	s.invalidateCoreVerificationLocked(req.InstanceID)
+	s.mu.Unlock()
+	return report, repairErr
 }

@@ -60,10 +60,19 @@ export interface InstanceTrashItem {
 }
 
 export interface Instance {
-  installationState?: 'not_installed' | 'installing' | 'installed' | 'failed';
+  /** damaged/incomplete 是列表核验发现核心文件问题时的派生状态（不写回 instance.json）。 */
+  installationState?: 'not_installed' | 'installing' | 'installed' | 'failed' | 'damaged' | 'incomplete';
   installationProgress?: number;
   installationError?: string;
   installTaskId?: string;
+  /** 最近一次核心完整性核验结果：ok / damaged / incomplete / unknown。 */
+  verificationStatus?: 'ok' | 'damaged' | 'incomplete' | 'unknown';
+  /** 后台核验进行中：界面显示「正在校验核心」，不阻塞列表。 */
+  verificationInProgress?: boolean;
+  /** 最近一次核验完成时间（Unix 毫秒）。 */
+  verificationCheckedAtMs?: number;
+  /** 最近一次核验发现的问题文件数。 */
+  verificationProblemCount?: number;
   /** 实际启动/安装的版本目录；加载器实例可能不同于 mcVersion。 */
   versionId?: string;
   id: string;
@@ -77,6 +86,8 @@ export interface Instance {
   bannerUrl?: string;
   playTimeMinutes: number;
   lastPlayed: string;
+  /** 最近一次游戏结束的结局（exited_normally / stopped_by_user / stop_timeout_killed / force_killed / crashed）。 */
+  lastOutcome?: string;
   javaVersion: string;
   customJavaPath?: string; // 允许实例独立指定使用的本地 javaruntime
   /** 实例专属 Java 运行时 id；空字符串表示跟随全局 Java 设置。 */
@@ -90,6 +101,10 @@ export interface Instance {
   /** Java 来源：`global` 跟随全局，`managed` 用运行时 id，`custom` 用路径。 */
   javaMode: 'global' | 'managed' | 'custom';
   modsCount: number;
+  /** 实例光影包数量（后端真实扫描，可能缺失于旧快照）。 */
+  shaderCount?: number;
+  /** 实例资源包数量（后端真实扫描，可能缺失于旧快照）。 */
+  resourcePackCount?: number;
   description: string;
   isFavorite: boolean;
   status: 'ready' | 'launching' | 'running';

@@ -32,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
@@ -135,10 +136,10 @@ var (
 			Timeout: manifestHTTPTimeout,
 			// 显式设置 Transport：不设时用 http.DefaultTransport，它只读环境变量，
 			// 在 Windows 上通过「Internet 选项」配置的代理会被忽略。
-			Transport: &http.Transport{
+			Transport: httpclient.UseHTTP11(&http.Transport{
 				Proxy:               platform.ProxyFunc(),
 				TLSHandshakeTimeout: manifestHTTPTimeout,
-			},
+			}),
 			CheckRedirect: checkManifestRedirect,
 		}
 	}
