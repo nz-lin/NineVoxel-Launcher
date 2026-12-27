@@ -781,6 +781,12 @@ type LaunchStatusResult struct {
 	// LaunchID 为本次启动标识。
 	LaunchID string `json:"launchId"`
 
+	// InstanceID 为本次启动所属实例；空字符串表示按版本/目录发起的兼容启动。
+	//
+	// 只含本地实例标识，不含绝对路径或凭证；供界面把启动状态归属到具体实例，
+	// 避免上一个实例的终态影响其他实例的按钮文案。
+	InstanceID string `json:"instanceId"`
+
 	// State 为当前状态；取值见 State* 常量。
 	State string `json:"state"`
 

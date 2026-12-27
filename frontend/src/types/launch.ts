@@ -582,6 +582,9 @@ export interface LaunchStatus {
   /** 本次启动标识；无启动记录时为空字符串。 */
   launchId: string
 
+  /** 本次启动所属实例；空字符串表示按版本/目录发起的兼容启动。 */
+  instanceId: string
+
   /** 当前状态。 */
   state: LaunchState
 

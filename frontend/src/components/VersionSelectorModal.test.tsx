@@ -35,7 +35,7 @@ describe('VersionSelectorModal Java requirement prompt', () => {
     })
   })
 
-  it('确认版本前显示实际 Java 要求，并说明已安装兼容版本', async () => {
+  it('已有兼容 Java 时直接选中，不弹 Java 提示框', async () => {
     const onSelect = vi.fn()
     const onClose = vi.fn()
     mockResolveRequirement.mockResolvedValue({ major: 21, source: 'metadata' })
@@ -43,17 +43,30 @@ describe('VersionSelectorModal Java requirement prompt', () => {
 
     fireEvent.click(screen.getByText('26.1').closest('button')!)
     fireEvent.click(screen.getByRole('button', { name: '使用此版本' }))
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith('26.1'))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+  })
+
+  it('没有兼容 Java 时仍提示所需大版本，确认后才选中', async () => {
+    const onSelect = vi.fn()
+    const onClose = vi.fn()
+    mockResolveRequirement.mockResolvedValue({ major: 21, source: 'metadata' })
+    mockRuntimeList.mockResolvedValue({ items: [{ runtimeId: 'java-17', majorVersion: 17, compatible: true }], selectedRuntimeId: 'java-17' })
+    render(<VersionSelectorModal selectedVersion="" onSelect={onSelect} onClose={onClose} />)
+
+    fireEvent.click(screen.getByText('26.1').closest('button')!)
+    fireEvent.click(screen.getByRole('button', { name: '使用此版本' }))
     expect(await screen.findByRole('alertdialog', { name: 'Minecraft 26.1 需要 Java 21' })).toBeTruthy()
-    expect(screen.getByText('已找到兼容的 Java 21。选择该版本后可以继续创建实例。')).toBeTruthy()
+    expect(screen.getByText(/当前没有检测到 Java 21/)).toBeTruthy()
     expect(onSelect).not.toHaveBeenCalled()
-    expect(onClose).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('button', { name: '继续使用此版本' }))
     expect(onSelect).toHaveBeenCalledWith('26.1')
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it('元数据无法读取时显示未知要求，仍允许用户继续', async () => {
+  it('元数据无法读取时不弹框，直接允许用户继续', async () => {
     const onSelect = vi.fn()
     const onClose = vi.fn()
     mockResolveRequirement.mockRejectedValue(new Error('metadata unavailable'))
@@ -61,9 +74,8 @@ describe('VersionSelectorModal Java requirement prompt', () => {
 
     fireEvent.click(screen.getByText('26.1').closest('button')!)
     fireEvent.click(screen.getByRole('button', { name: '使用此版本' }))
-    await waitFor(() => expect(screen.getByRole('alertdialog', { name: '暂时无法确认 Java 要求' })).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: '继续使用此版本' }))
-    expect(onSelect).toHaveBeenCalledWith('26.1')
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith('26.1'))
     expect(onClose).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 })

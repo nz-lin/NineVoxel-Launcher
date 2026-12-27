@@ -10,11 +10,47 @@ import {
   Layers,
   Sparkles,
   Square,
-  OctagonX
+  OctagonX,
+  RefreshCw,
+  Wrench
 } from 'lucide-react';
 import { Instance, Account } from '../types/launcher';
-import type { LaunchPhase } from '../types/launch';
+import type { LaunchState } from '../types/launch';
 import { resolveMemoryDisplay, formatMemoryDisplay } from '../services/memory';
+
+/** 启动准备过程中的后端状态：这些状态下游戏进程尚未创建。 */
+const PREPARING_LAUNCH_STATES: ReadonlySet<LaunchState> = new Set([
+  'preparing',
+  'resolving_runtime',
+  'building_arguments',
+  'starting_process',
+]);
+
+/** 会占用唯一启动名额的活动状态（后端同时只允许一个活动启动）。 */
+const ACTIVE_LAUNCH_STATES: ReadonlySet<LaunchState> = new Set([
+  'preparing',
+  'resolving_runtime',
+  'building_arguments',
+  'starting_process',
+  'running',
+  'stopping',
+]);
+
+/** 把后端准备阶段状态映射为可读进度；状态本身已足以让用户知道启动卡在哪一步。 */
+export function preparingStageLabel(state: LaunchState, locallyPreparing: boolean): string {
+  switch (state) {
+    case 'preparing':
+      return '正在准备启动…';
+    case 'resolving_runtime':
+      return '正在校验实例文件…';
+    case 'building_arguments':
+      return '正在准备 Java 与启动参数…';
+    case 'starting_process':
+      return '正在启动游戏进程…';
+    default:
+      return locallyPreparing ? '正在检查启动条件…' : '正在准备启动…';
+  }
+}
 
 interface LaunchViewProps {
   currentInstance: Instance;
@@ -29,10 +65,15 @@ interface LaunchViewProps {
   globalMemoryMb?: number;
   onSelectInstance: (instance: Instance) => void;
   onLaunchGame: () => void;
+  /** 安装失败/尚未安装时的直接重试入口；缺省时按钮如实禁用。 */
+  onRetryInstall?: (instance: Instance) => void;
   locallyPreparing?: boolean;
   onStopGame: () => void;
   onForceStopGame: () => void;
-  launchPhase: LaunchPhase;
+  /** 后端最近一次启动的原始状态；只有与 launchInstanceId 匹配时才属于当前实例。 */
+  launchState: LaunchState;
+  /** 最近一次启动所属实例；空字符串表示没有实例归属（兼容旧启动）。 */
+  launchInstanceId?: string;
   launchError: string | null;
   onNavigateTab: (tab: any) => void;
   onOpenFolder: (path: string) => void;
@@ -45,10 +86,12 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
   globalMemoryMb,
   onSelectInstance,
   onLaunchGame,
+  onRetryInstall,
   locallyPreparing = false,
   onStopGame,
   onForceStopGame,
-  launchPhase,
+  launchState,
+  launchInstanceId = '',
   launchError,
   onNavigateTab,
   onOpenFolder
@@ -62,26 +105,73 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
     globalMemoryMb,
   });
 
-  const isLaunching = launchPhase === 'preparing' || locallyPreparing;
-  const isRunning = launchPhase === 'running';
-  const isStopping = launchPhase === 'stopping';
-  const isInstalled = currentInstance.installationState === 'installed';
-  const needsRepair = currentInstance.installationState === 'damaged' || currentInstance.installationState === 'incomplete';
+  const installState = currentInstance.installationState ?? 'not_installed';
+  const isInstalled = installState === 'installed';
+  const isInstalling = installState === 'installing';
+  const installFailed = installState === 'failed';
+  const needsRepair = installState === 'damaged' || installState === 'incomplete';
+  const installationPercent = Math.round(Math.max(0, Math.min(1, currentInstance.installationProgress ?? 0)) * 100);
+  /** 启动状态只有在属于当前实例时才驱动当前实例的按钮；别的实例的状态不能串台。 */
+  const belongsToCurrentInstance = !!launchInstanceId && launchInstanceId === currentInstance.id;
+  const isPreparingBackend = belongsToCurrentInstance && PREPARING_LAUNCH_STATES.has(launchState);
+  const isLaunching = isPreparingBackend || locallyPreparing;
+  const isRunning = belongsToCurrentInstance && launchState === 'running';
+  const isStopping = belongsToCurrentInstance && launchState === 'stopping';
+  const anotherInstanceActive = !belongsToCurrentInstance && ACTIVE_LAUNCH_STATES.has(launchState);
 
-  const getStatusText = () => {
-    if (isLaunching) return '正在准备启动...';
-    switch (launchPhase) {
-      case 'running':
-        return 'Minecraft 正在运行中';
-      case 'stopping':
-        return '正在停止游戏...';
-      case 'exited':
-        return '再次启动';
-      default:
-        if (needsRepair) return '核心需要修复';
-        return isInstalled ? '启动游戏' : '请先安装实例';
+  /**
+   * 主按钮动作：安装状态优先于全局启动状态。
+   *
+   * 后端只允许一个活动启动，所以别的实例在跑时当前实例不能启动；但已安装且空闲
+   * 时一律显示「启动游戏」，不再按上一次退出记录改成「再次启动」。
+   */
+  const primaryAction: {
+    label: string;
+    disabled: boolean;
+    tone: 'launch' | 'progress' | 'muted' | 'action';
+    icon: 'play' | 'spinner' | 'retry' | 'repair';
+    onActivate?: () => void;
+  } = (() => {
+    if (isInstalled) {
+      if (isLaunching) {
+        return {
+          label: preparingStageLabel(isPreparingBackend ? launchState : '', locallyPreparing),
+          disabled: true, tone: 'progress', icon: 'spinner',
+        };
+      }
+      if (anotherInstanceActive) {
+        return { label: '其他实例运行中', disabled: true, tone: 'muted', icon: 'play' };
+      }
+      return { label: '启动游戏', disabled: false, tone: 'launch', icon: 'play', onActivate: onLaunchGame };
     }
-  };
+    if (isInstalling) {
+      return { label: `正在安装 ${installationPercent}%`, disabled: true, tone: 'progress', icon: 'spinner' };
+    }
+    if (installFailed) {
+      return {
+        label: '安装失败 · 重试安装', disabled: !onRetryInstall, tone: 'action', icon: 'retry',
+        onActivate: onRetryInstall ? () => onRetryInstall(currentInstance) : undefined,
+      };
+    }
+    if (needsRepair) {
+      return {
+        label: '核心异常 · 去修复', disabled: false, tone: 'action', icon: 'repair',
+        onActivate: () => onNavigateTab('instances'),
+      };
+    }
+    return {
+      label: '尚未安装 · 去安装', disabled: !onRetryInstall, tone: 'action', icon: 'retry',
+      onActivate: onRetryInstall ? () => onRetryInstall(currentInstance) : undefined,
+    };
+  })();
+
+  const primaryActionClass = primaryAction.tone === 'progress'
+    ? 'bg-amber-600 text-white cursor-wait'
+    : primaryAction.tone === 'muted'
+      ? 'bg-slate-500/70 text-white cursor-not-allowed'
+      : primaryAction.tone === 'action'
+        ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-98 text-white shadow-emerald-500/20'
+        : 'bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-neutral-950 shadow-emerald-500/25 hover:shadow-emerald-500/40';
 
   /** 使用指引：没有后端公告来源时只展示确定性的帮助文案，不伪造官方公告。 */
   const guideItems = [
@@ -261,23 +351,39 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
               </div>
             ) : (
               <button
-                onClick={onLaunchGame}
-                disabled={isLaunching || !isInstalled}
-                className={`group relative px-8 py-3.5 rounded-xl font-bold text-sm tracking-wide transition-all shadow-xl flex items-center gap-3 cursor-pointer ${
-                  isLaunching
-                    ? 'bg-amber-600 text-white cursor-wait'
-                    : !isInstalled
-                        ? 'bg-slate-500/70 text-white cursor-not-allowed'
-                    : 'bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-neutral-950 shadow-emerald-500/25 hover:shadow-emerald-500/40'
-                }`}
+                onClick={() => primaryAction.onActivate?.()}
+                disabled={primaryAction.disabled}
+                className={`group relative px-8 py-3.5 rounded-xl font-bold text-sm tracking-wide transition-all shadow-xl flex items-center gap-3 disabled:opacity-80 ${primaryActionClass}`}
               >
-                {isLaunching ? (
+                {primaryAction.icon === 'spinner' ? (
                   <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                ) : primaryAction.icon === 'retry' ? (
+                  <RefreshCw className="w-5 h-5" />
+                ) : primaryAction.icon === 'repair' ? (
+                  <Wrench className="w-5 h-5" />
                 ) : (
-                  <Play className="w-5 h-5 fill-neutral-950 group-hover:scale-110 transition-transform" />
+                  <Play className={`w-5 h-5 group-hover:scale-110 transition-transform ${primaryAction.tone === 'launch' ? 'fill-neutral-950' : ''}`} />
                 )}
-                <span className="text-base">{getStatusText()}</span>
+                <span className="text-base">{primaryAction.label}</span>
               </button>
+            )}
+
+            {isRunning && (
+              <p className="max-w-sm text-right text-[11px] text-neutral-200 dark:text-neutral-300">
+                游戏进程已启动；若游戏窗口尚未出现，请稍候。
+              </p>
+            )}
+
+            {anotherInstanceActive && isInstalled && (
+              <p className="max-w-sm text-right text-[11px] text-neutral-200 dark:text-neutral-300">
+                另一个实例正在运行或启动中，请先退出后再启动此实例。
+              </p>
+            )}
+
+            {installFailed && (
+              <p role="alert" className="max-w-sm text-right text-[11px] text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5 break-words">
+                安装失败{currentInstance.installationError ? `：${currentInstance.installationError}` : '，请重试安装。'}
+              </p>
             )}
 
             {launchError && (
@@ -288,7 +394,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
 
             {needsRepair && (
               <p role="alert" className="max-w-sm text-right text-[11px] text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
-                核心文件{currentInstance.installationState === 'incomplete' ? '不完整' : '已损坏'}
+                核心文件{installState === 'incomplete' ? '不完整' : '已损坏'}
                 （{Math.max(currentInstance.verificationProblemCount ?? 0, 1)} 个异常）。请到实例详情执行「校验并修复」，或重新安装。
               </p>
             )}

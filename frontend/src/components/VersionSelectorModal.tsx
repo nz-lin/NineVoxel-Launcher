@@ -79,29 +79,40 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
   const inspectJavaThenSelect = async () => {
     if (!pending || checkingJava) return;
     setCheckingJava(true);
+    setJavaNotice(null);
+    let notice: typeof javaNotice = null;
     try {
       const requirement = await runtimeService.resolveRequirement(pending);
-      let compatibleInstalled = false;
       if (requirement.major > 0) {
+        let compatibleInstalled = false;
         try {
           const runtimes = await runtimeService.list();
           compatibleInstalled = runtimes.items.some((item) => item.compatible && item.majorVersion === requirement.major);
         } catch {
           // Java 列表读取失败不应阻止用户选择版本；提示仍会说明所需大版本。
         }
+        // 已有兼容 Java 时直接选中，不再弹确认框挡一步。只有明确缺少对应大版本
+        // 才提示安装/指定入口；元数据读取失败（无法确认要求）同样不拦截选择。
+        if (!compatibleInstalled) {
+          notice = {
+            version: pending,
+            major: requirement.major,
+            compatibleInstalled: false,
+            requirementUnknown: false,
+          };
+        }
       }
-      setJavaNotice({
-        version: pending,
-        major: requirement.major,
-        compatibleInstalled,
-        requirementUnknown: requirement.major <= 0,
-      });
     } catch {
-      // 元数据/网络暂不可用时如实提示未知，不伪造 Java 需求，也不阻止选择。
-      setJavaNotice({ version: pending, major: 0, compatibleInstalled: false, requirementUnknown: true });
+      // 元数据/网络暂不可用时不伪造 Java 需求，也不弹框拦截选择。
     } finally {
       setCheckingJava(false);
     }
+    if (notice) {
+      setJavaNotice(notice);
+      return;
+    }
+    onSelect(pending);
+    onClose();
   };
 
   const confirmVersionSelection = () => {

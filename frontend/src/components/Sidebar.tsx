@@ -40,7 +40,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mirrorEnabled = null
 }) => {
   const navItems = [
-    { id: 'launch' as NavTab, label: '启动主页', icon: PlayCircle },
+    { id: 'launch' as NavTab, label: '主页', icon: PlayCircle },
     { id: 'instances' as NavTab, label: '版本实例', icon: Layers },
     { id: 'mods' as NavTab, label: '模组工坊', icon: Package },
     { id: 'console' as NavTab, label: '运行终端', icon: Terminal },

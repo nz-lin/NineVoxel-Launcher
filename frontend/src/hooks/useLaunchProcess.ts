@@ -137,6 +137,7 @@ export function useLaunchProcess(): LaunchProcessState {
     } catch {
       const fallback: LaunchStatus = {
         launchId: accepted.launchId,
+        instanceId: instanceId,
         state: accepted.state,
         versionId: '',
         startedAtMs: 0,

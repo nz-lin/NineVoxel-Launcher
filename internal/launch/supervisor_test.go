@@ -1192,6 +1192,27 @@ func TestGetLaunchStatusSnapshotUnknownLaunchID(t *testing.T) {
 	}
 }
 
+// TestLaunchStatusSnapshotCarriesInstanceIdentity 验证状态快照把启动归属到具体实例。
+//
+// 前端据此判断「当前实例是不是正在启动/运行的那个」，避免上一个实例的终态
+// 或另一个实例的运行态影响当前实例的按钮。事件载荷仍然不携带实例 id。
+func TestLaunchStatusSnapshotCarriesInstanceIdentity(t *testing.T) {
+	record := &launchRecord{
+		launchID:   "launch-instance-a",
+		instanceID: "inst-0123456789abcdef0123456789abcdef",
+		state:      StateExited,
+	}
+	status := record.snapshotLocked()
+	if status.InstanceID != record.instanceID {
+		t.Fatalf("快照 instanceId = %q，期望 %q", status.InstanceID, record.instanceID)
+	}
+	// 兼容旧调用（没有实例归属）时保持空字符串，不伪造实例 id。
+	legacy := (&launchRecord{launchID: "launch-legacy", state: StateRunning}).snapshotLocked()
+	if legacy.InstanceID != "" {
+		t.Fatalf("无实例启动的 instanceId 应为空，实际 %q", legacy.InstanceID)
+	}
+}
+
 // TestGetLaunchStatusSnapshotNoRecordAndEmptyLaunchID 验证「从未启动过」不是错误。
 //
 // 首次打开启动页时前端会调用一次 GetLaunchStatus 且不带 launchId。

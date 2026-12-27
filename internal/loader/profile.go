@@ -104,8 +104,14 @@ func fetchClientProfile(ctx context.Context, root string, kind Kind, mc, loaderV
 	}
 	var statusErr *metadataHTTPStatusError
 	if kind == KindQuilt && errors.As(err, &statusErr) && statusErr.status == http.StatusNotFound {
-		// Quilt 的版本目录可能列出尚无客户端安装配置的组合，不能视为网络故障。
-		return nil, profileError(fmt.Sprintf("Quilt 官方暂未提供 Minecraft %s 与 Quilt %s 的客户端安装配置，请选择其他 Quilt 版本。", mc, loaderVersion), false)
+		// Quilt 的成品 profile 是独立于加载器元数据的预生成产物：版本目录可能
+		// 已发布某个组合，但 profile/json 仍暂时 404。官方加载器元数据里已有
+		// 主类与依赖库时自行组装等价配置，而不是把可安装的组合说成不存在。
+		assembled, fallbackErr := fetchQuiltProfileFromLoaderMetadata(ctx, root, mc, loaderVersion)
+		if fallbackErr != nil {
+			return nil, fallbackErr
+		}
+		return assembled, nil
 	}
 	return nil, profileError("无法获取加载器官方安装配置，请检查网络后重试。", true)
 }

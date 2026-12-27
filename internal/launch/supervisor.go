@@ -429,6 +429,7 @@ func (s *supervisor) emitStateLocked(record *launchRecord) {
 func (r *launchRecord) snapshotLocked() LaunchStatusResult {
 	return LaunchStatusResult{
 		LaunchID:         r.launchID,
+		InstanceID:       r.instanceID,
 		State:            r.state,
 		VersionID:        r.versionID,
 		StartedAtMs:      r.startedAtMs,
@@ -1043,6 +1044,9 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 
 // validateJavaPathForLaunch 是启动前 Java 校验的可测试接缝；生产始终指向真实校验。
 var validateJavaPathForLaunch = validateJavaPath
+
+// runJavaVersionForValidation 是执行 `java -version` 探针的可测试接缝。
+var runJavaVersionForValidation = runJavaVersion
 
 // available 判断日志通道是否具备落盘能力。
 //

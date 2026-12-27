@@ -299,15 +299,15 @@ func verifyManifestWithSnapshot(ctx context.Context, root string, manifest Manif
 	}
 	report := VerifyReport{Level: level}
 	digest := sha256.New()
+	resolver := newManifestPathResolver(root)
 	for _, file := range manifest.RequiredFiles() {
 		if err := ctx.Err(); err != nil {
 			return VerifyReport{}, "", err
 		}
-		absolute, resolveErr := artifact.ResolveInsideRoot(root, file.Path)
-		if resolveErr != nil {
+		info, pathErr, statErr := resolver.stat(file.Path)
+		if pathErr != nil {
 			return VerifyReport{}, "", fmt.Errorf("清单路径无法解析：%s", file.Path)
 		}
-		info, statErr := os.Stat(absolute)
 		if statErr != nil {
 			if os.IsNotExist(statErr) {
 				report.Missing = append(report.Missing, file.Path)
@@ -330,6 +330,7 @@ func verifyManifestWithSnapshot(ctx context.Context, root string, manifest Manif
 		if level < VerifyFull {
 			continue
 		}
+		absolute := filepath.Join(root, filepath.FromSlash(file.Path))
 		actual, hashErr := hashFile(absolute)
 		if hashErr != nil {
 			return VerifyReport{}, "", fmt.Errorf("无法计算核心文件哈希：%s", file.Path)

@@ -792,6 +792,7 @@ function toGameLogStream(value: unknown): GameLogStream {
 function normalizeLaunchStatus(raw: BoundLaunchStatusResult): LaunchStatus {
   return {
     launchId: typeof raw.launchId === 'string' ? raw.launchId : '',
+    instanceId: typeof raw.instanceId === 'string' ? raw.instanceId : '',
     state: toLaunchState(raw.state),
     versionId: typeof raw.versionId === 'string' ? raw.versionId : '',
     startedAtMs: typeof raw.startedAtMs === 'number' ? raw.startedAtMs : 0,

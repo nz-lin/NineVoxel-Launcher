@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Account, Instance } from '../types/launcher'
+import type { LaunchState } from '../types/launch'
 import { LaunchView } from './LaunchView'
 
 function makeInstance(overrides: Partial<Instance> = {}): Instance {
@@ -44,35 +45,133 @@ const account: Account = {
   createdDate: '',
 }
 
-function renderLaunch(overrides: Partial<Instance> = {}, locallyPreparing = false) {
+interface RenderOptions {
+  locallyPreparing?: boolean
+  launchState?: LaunchState
+  launchInstanceId?: string
+  onRetryInstall?: (instance: Instance) => void
+  onLaunchGame?: () => void
+  onNavigateTab?: (tab: string) => void
+}
+
+function renderLaunch(overrides: Partial<Instance> = {}, options: RenderOptions = {}) {
   return render(
     <LaunchView
       currentInstance={makeInstance(overrides)}
       allInstances={[]}
       currentAccount={account}
       onSelectInstance={vi.fn()}
-      onLaunchGame={vi.fn()}
+      onLaunchGame={options.onLaunchGame ?? vi.fn()}
+      onRetryInstall={options.onRetryInstall}
       onStopGame={vi.fn()}
       onForceStopGame={vi.fn()}
-      launchPhase="idle"
+      launchState={options.launchState ?? ''}
+      launchInstanceId={options.launchInstanceId ?? ''}
       launchError={null}
-      onNavigateTab={vi.fn()}
+      onNavigateTab={options.onNavigateTab ?? vi.fn()}
       onOpenFolder={vi.fn()}
-      locallyPreparing={locallyPreparing}
+      locallyPreparing={options.locallyPreparing ?? false}
     />,
   )
 }
 
-describe('LaunchView 启动状态', () => {
+describe('LaunchView 启动按钮状态', () => {
   it('后台核验进行中仍允许点击已安装实例启动', () => {
-    renderLaunch()
-    expect((screen.getByRole('button', { name: '启动游戏' }) as HTMLButtonElement).disabled).toBe(false)
+    const onLaunchGame = vi.fn()
+    renderLaunch({}, { onLaunchGame })
+    const button = screen.getByRole('button', { name: '启动游戏' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    expect(onLaunchGame).toHaveBeenCalledOnce()
     expect(screen.queryByText(/后台校验核心完整性/)).toBeNull()
   })
 
-  it('本地 Java 预检期间立即显示 preparing 并防止重复点击', () => {
-    renderLaunch({}, true)
-    const button = screen.getByRole('button', { name: '正在准备启动...' })
+  it('本地 Java 预检期间立即显示检查条件并防止重复点击', () => {
+    renderLaunch({}, { locallyPreparing: true })
+    const button = screen.getByRole('button', { name: '正在检查启动条件…' })
     expect((button as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it.each([
+    ['resolving_runtime', '正在校验实例文件…'],
+    ['building_arguments', '正在准备 Java 与启动参数…'],
+    ['starting_process', '正在启动游戏进程…'],
+    ['preparing', '正在准备启动…'],
+  ] as const)('当前实例处于 %s 时显示真实阶段「%s」', (launchState, label) => {
+    renderLaunch({}, { launchState, launchInstanceId: 'inst-a' })
+    const button = screen.getByRole('button', { name: label }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+  })
+
+  it('已安装且启动已结束时仍显示「启动游戏」，不出现「再次启动」', () => {
+    renderLaunch({}, { launchState: 'exited', launchInstanceId: 'inst-a' })
+    expect((screen.getByRole('button', { name: '启动游戏' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText('再次启动')).toBeNull()
+  })
+
+  it('其他实例的历史终态不影响当前实例按钮', () => {
+    renderLaunch({}, { launchState: 'failed', launchInstanceId: 'inst-other' })
+    expect((screen.getByRole('button', { name: '启动游戏' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText('再次启动')).toBeNull()
+  })
+
+  it('安装失败时显示重试安装并可触发重试，而不是启动或再次启动', () => {
+    const onRetryInstall = vi.fn()
+    const onLaunchGame = vi.fn()
+    renderLaunch(
+      { installationState: 'failed', installationError: 'LOADER_PROFILE_001: 无法获取安装配置' },
+      { launchState: 'exited', launchInstanceId: 'inst-other', onRetryInstall, onLaunchGame },
+    )
+    const button = screen.getByRole('button', { name: '安装失败 · 重试安装' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    expect(screen.getByRole('alert').textContent).toContain('LOADER_PROFILE_001')
+    expect(screen.queryByText('再次启动')).toBeNull()
+    fireEvent.click(button)
+    expect(onRetryInstall).toHaveBeenCalledOnce()
+    expect(onRetryInstall.mock.calls[0][0].id).toBe('inst-a')
+    expect(onLaunchGame).not.toHaveBeenCalled()
+  })
+
+  it('安装中显示实际进度百分比并禁用按钮', () => {
+    renderLaunch(
+      { installationState: 'installing', installationProgress: 0.42 },
+      { launchState: 'exited', launchInstanceId: 'inst-a' },
+    )
+    const button = screen.getByRole('button', { name: '正在安装 42%' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(screen.queryByText('再次启动')).toBeNull()
+  })
+
+  it('未安装时显示去安装并可触发安装', () => {
+    const onRetryInstall = vi.fn()
+    renderLaunch({ installationState: 'not_installed', installationProgress: 0 }, { onRetryInstall })
+    const button = screen.getByRole('button', { name: '尚未安装 · 去安装' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    expect(onRetryInstall).toHaveBeenCalledOnce()
+  })
+
+  it('核心异常时显示去修复并跳到实例页', () => {
+    const onNavigateTab = vi.fn()
+    renderLaunch({ installationState: 'damaged' }, { onNavigateTab })
+    const button = screen.getByRole('button', { name: '核心异常 · 去修复' }) as HTMLButtonElement
+    expect(button.disabled).toBe(false)
+    fireEvent.click(button)
+    expect(onNavigateTab).toHaveBeenCalledWith('instances')
+  })
+
+  it('其他实例正在运行时禁用启动并给出原因', () => {
+    renderLaunch({}, { launchState: 'running', launchInstanceId: 'inst-other' })
+    const button = screen.getByRole('button', { name: '其他实例运行中' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: '游戏控制台' })).toBeNull()
+    expect(screen.getByText('另一个实例正在运行或启动中，请先退出后再启动此实例。')).toBeTruthy()
+  })
+
+  it('当前实例运行中显示控制台/停止入口和加载提示', () => {
+    renderLaunch({}, { launchState: 'running', launchInstanceId: 'inst-a' })
+    expect(screen.getByRole('button', { name: '游戏控制台' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '请求停止' })).toBeTruthy()
+    expect(screen.getByText('游戏进程已启动；若游戏窗口尚未出现，请稍候。')).toBeTruthy()
   })
 })

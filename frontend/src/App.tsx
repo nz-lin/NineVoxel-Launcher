@@ -618,10 +618,12 @@ export default function App() {
               globalMemoryMb={settings.maxMemoryMb}
               onSelectInstance={handleSelectInstance}
               onLaunchGame={handleLaunchGame}
+              onRetryInstall={handleRetryInstall}
               locallyPreparing={locallyPreparingInstanceId === currentInstance.id}
               onStopGame={handleStopGame}
               onForceStopGame={() => setPendingForceStop(true)}
-              launchPhase={launchProcess.phase}
+              launchState={launchProcess.status?.state ?? ''}
+              launchInstanceId={launchProcess.status?.instanceId ?? ''}
               launchError={launchProcess.error}
               onNavigateTab={(tab) => {
                 if (tab === 'console') setCurrentTab('console');

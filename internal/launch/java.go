@@ -478,6 +478,11 @@ func validateJavaPath(rawPath string) JavaValidationResult {
 	display := buildJavaDisplay(absPath)
 	result.JavaDisplay = display
 	result.ExecutableName = filepath.Base(absPath)
+	// 同一可执行文件的大小与修改时间未变时，复用上一次成功的三层校验结论，
+	// 避免每次启动都冷启一次 `java -version` 子进程（约 1 秒）。
+	if cached, ok := lookupCachedJavaProbe(absPath); ok {
+		return cached
+	}
 
 	// 第一步：存在性。
 	if existsErr := checkJavaExists(absPath); existsErr != nil {
@@ -497,7 +502,7 @@ func validateJavaPath(rawPath string) JavaValidationResult {
 	result.Warnings = append(result.Warnings, execWarnings...)
 
 	// 第三步：`java -version`。
-	probe, probeWarnings, probeErr := runJavaVersion(absPath)
+	probe, probeWarnings, probeErr := runJavaVersionForValidation(absPath)
 	if probeErr != nil {
 		result.ErrorCode = probeErr.Code
 		result.ErrorMessage = probeErr.Message
@@ -518,5 +523,6 @@ func validateJavaPath(rawPath string) JavaValidationResult {
 
 	result.MajorVersion = major
 	result.Valid = true
+	storeCachedJavaProbe(absPath, result)
 	return result
 }
