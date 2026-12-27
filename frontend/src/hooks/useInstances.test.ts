@@ -3,9 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Instance } from '../types/launcher'
 
 const list = vi.fn()
+const select = vi.fn()
 
 vi.mock('../services/instance', () => ({
-  instanceService: { list: (...args: unknown[]) => list(...args) },
+  instanceService: {
+    list: (...args: unknown[]) => list(...args),
+    select: (...args: unknown[]) => select(...args),
+  },
 }))
 
 import {
@@ -220,6 +224,42 @@ describe('useInstances 加载、错误、超时与轮询', () => {
     resolveList?.({ items: [makeInstance()], selectedInstanceId: 'inst-a' })
     await act(async () => { await Promise.all([first, second]) })
     expect(list).toHaveBeenCalledTimes(2)
+    expect(result.current.instances).toHaveLength(1)
+  })
+})
+
+describe('useInstances 选择当前实例', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('选择成功时直接应用后端返回的列表与选中项', async () => {
+    const first = makeInstance({ id: 'inst-a', name: '实例 A' })
+    const second = makeInstance({ id: 'inst-b', name: '实例 B' })
+    list.mockResolvedValue({ items: [first, second], selectedInstanceId: first.id })
+    select.mockResolvedValue({ items: [first, second], selectedInstanceId: second.id })
+    const { result } = renderHook(() => useInstances())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+
+    await act(async () => {
+      await result.current.select(second.id)
+    })
+
+    expect(select).toHaveBeenCalledWith(second.id)
+    expect(result.current.selectedId).toBe(second.id)
+    expect(result.current.instances.map(item => item.id)).toEqual([first.id, second.id])
+    expect(result.current.error).toBeNull()
+  })
+
+  it('选择失败时保留原选中项并把错误交给调用方', async () => {
+    const first = makeInstance({ id: 'inst-a' })
+    list.mockResolvedValue({ items: [first], selectedInstanceId: first.id })
+    select.mockRejectedValue({ code: 'INSTANCE_NOT_FOUND', message: '实例不存在' })
+    const { result } = renderHook(() => useInstances())
+    await waitFor(() => expect(result.current.loading).toBe(false))
+
+    await expect(result.current.select('inst-missing')).rejects.toMatchObject({ message: '实例不存在' })
+    expect(result.current.selectedId).toBe(first.id)
     expect(result.current.instances).toHaveLength(1)
   })
 })

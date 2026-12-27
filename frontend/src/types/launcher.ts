@@ -39,6 +39,22 @@ export interface InstanceGroup {
   createdAtMs: number;
 }
 
+/** 批量操作中单个实例的处理结果；failed 表示异常，skipped 表示运行中等受保护状态。 */
+export interface BatchItemResult {
+  instanceId: string;
+  status: 'succeeded' | 'skipped' | 'failed';
+  message?: string;
+}
+
+/** 批量操作结果及操作后的权威实例列表。 */
+export interface BatchOperationResult {
+  items: BatchItemResult[];
+  list: {
+    items: Instance[];
+    selectedInstanceId: string;
+  };
+}
+
 /** 实例分组列表与默认分组名。 */
 export interface InstanceGroupList {
   items: InstanceGroup[];

@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const mocks = vi.hoisted(() => ({
+  batchUpdate: vi.fn(),
+  batchDelete: vi.fn(),
+}))
+const { batchUpdate, batchDelete } = mocks
+
+vi.mock('@wailsio/runtime', () => ({ Events: { On: vi.fn(() => () => {}) } }))
+vi.mock('../../bindings/example.com/ninevoxel/launcher/internal/instance', () => ({
+  InstanceService: {
+    BatchUpdateInstances: (...args: unknown[]) => mocks.batchUpdate(...args),
+    BatchDeleteInstances: (...args: unknown[]) => mocks.batchDelete(...args),
+  },
+}))
+
+import { instanceService } from './instance'
+
+function storedInstance(id: string) {
+  return {
+    id,
+    name: '实例',
+    mcVersion: '1.21.4',
+    loader: 'vanilla',
+    loaderVersion: '',
+    partition: '默认分组',
+    icon: '🟩',
+    description: '',
+    isFavorite: false,
+    memoryMode: 'global',
+    memoryMb: 0,
+    jvmMode: 'global',
+    jvmArgs: '',
+    javaMode: 'global',
+    customJavaPath: '',
+    customJavaRuntimeId: '',
+    javaVersion: '',
+    installationState: 'installed',
+    installationProgress: 1,
+    installationError: '',
+    installTaskId: '',
+    folderPath: 'instances/x/.minecraft',
+    createdAtMs: 1,
+    modsCount: 0,
+  }
+}
+
+describe('实例服务批量接口映射', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('批量修改把请求字段传给后端，并逐项保留状态、原因与实例列表', async () => {
+    batchUpdate.mockResolvedValue({
+      items: [
+        { instanceId: 'a', status: 'succeeded' },
+        { instanceId: 'b', status: 'skipped', message: '实例正在运行，退出游戏后才能修改内容。' },
+      ],
+      list: { items: [storedInstance('a'), storedInstance('b')], selectedInstanceId: 'a' },
+    })
+
+    const result = await instanceService.batchUpdate(['a', 'b'], { isFavorite: true, partition: '待整理' })
+
+    expect(batchUpdate).toHaveBeenCalledWith({ instanceIds: ['a', 'b'], isFavorite: true, partition: '待整理' })
+    expect(result.items).toEqual([
+      { instanceId: 'a', status: 'succeeded', message: undefined },
+      { instanceId: 'b', status: 'skipped', message: '实例正在运行，退出游戏后才能修改内容。' },
+    ])
+    expect(result.list.items.map((item) => item.id)).toEqual(['a', 'b'])
+    expect(result.list.selectedInstanceId).toBe('a')
+  })
+
+  it('批量删除使用独立后端方法并把空 items 归一为空数组', async () => {
+    batchDelete.mockResolvedValue({
+      items: [{ instanceId: 'a', status: 'failed', message: '实例不存在' }],
+      list: { items: [], selectedInstanceId: '' },
+    })
+    const result = await instanceService.batchDelete(['a'])
+    expect(batchDelete).toHaveBeenCalledWith({ instanceIds: ['a'] })
+    expect(result.items).toEqual([{ instanceId: 'a', status: 'failed', message: '实例不存在' }])
+    expect(result.list.items).toEqual([])
+  })
+})

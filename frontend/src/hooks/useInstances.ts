@@ -78,6 +78,21 @@ export function useInstances(options: UseInstancesOptions = {}) {
     }
   }, [timeoutMs])
 
+  /**
+   * 把指定实例持久化为当前实例，并直接采用后端返回的列表快照。
+   *
+   * 不复用 reload：选择接口本身已返回权威的 items/selectedInstanceId，直接应用
+   * 可以避免“选择成功但随后一个较早发出的列表请求把选中项写回旧值”的竞态。
+   */
+  const select = useCallback(async (id: string) => {
+    const list = await instanceService.select(id)
+    if (!mounted.current) return list
+    setInstances(list.items)
+    setSelectedId(list.selectedInstanceId)
+    setError(null)
+    return list
+  }, [])
+
   useEffect(() => {
     mounted.current = true
     void reload()
@@ -93,5 +108,5 @@ export function useInstances(options: UseInstancesOptions = {}) {
     return () => window.clearInterval(timer)
   }, [busy, reload])
 
-  return { instances, selectedId, loading, error, reload }
+  return { instances, selectedId, loading, error, reload, select }
 }

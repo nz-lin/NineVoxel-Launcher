@@ -2,7 +2,7 @@ import { Events } from '@wailsio/runtime'
 import { InstanceService } from '../../bindings/example.com/ninevoxel/launcher/internal/instance'
 import { JavaMode, JVMMode, MemoryMode } from '../../bindings/example.com/ninevoxel/launcher/internal/launch/models'
 import type { Config, Instance as StoredInstance, TrashItem as StoredTrashItem } from '../../bindings/example.com/ninevoxel/launcher/internal/instance/models'
-import type { Instance, InstanceGroup, InstanceGroupList, InstanceTrashItem } from '../types/launcher'
+import type { BatchOperationResult, Instance, InstanceGroup, InstanceGroupList, InstanceTrashItem } from '../types/launcher'
 import type { Unsubscribe } from './events'
 import { toAppError } from './errors'
 
@@ -123,7 +123,49 @@ export const instanceService = {
   },
   async create(input: InstanceConfig) { return toInstance(await call(() => InstanceService.CreateInstance(config(input)))) },
   async update(item: Instance) { return toInstance(await call(() => InstanceService.UpdateInstance({ ...config(item), instanceId: item.id }))) },
-  async select(id: string) { await call(() => InstanceService.SelectInstance({ instanceId: id })) },
+  /**
+   * 批量修改分组和/或收藏状态。
+   *
+   * 后端逐项处理并返回原因；调用方必须检查每个结果，不能把 HTTP/绑定调用成功
+   * 当成所有实例都已修改成功。
+   */
+  async batchUpdate(instanceIds: string[], patch: { partition?: string; isFavorite?: boolean }): Promise<BatchOperationResult> {
+    const raw = await call(() => InstanceService.BatchUpdateInstances({
+      instanceIds,
+      partition: patch.partition,
+      isFavorite: patch.isFavorite,
+    }))
+    return {
+      items: (raw.items ?? []).map((item) => ({
+        instanceId: item.instanceId,
+        status: item.status as BatchOperationResult['items'][number]['status'],
+        message: item.message || undefined,
+      })),
+      list: {
+        items: (raw.list.items ?? []).map(toInstance),
+        selectedInstanceId: raw.list.selectedInstanceId,
+      },
+    }
+  },
+  /** 批量移入实例回收站；运行中的实例由后端逐项跳过并说明原因。 */
+  async batchDelete(instanceIds: string[]): Promise<BatchOperationResult> {
+    const raw = await call(() => InstanceService.BatchDeleteInstances({ instanceIds }))
+    return {
+      items: (raw.items ?? []).map((item) => ({
+        instanceId: item.instanceId,
+        status: item.status as BatchOperationResult['items'][number]['status'],
+        message: item.message || undefined,
+      })),
+      list: {
+        items: (raw.list.items ?? []).map(toInstance),
+        selectedInstanceId: raw.list.selectedInstanceId,
+      },
+    }
+  },
+  async select(id: string) {
+    const result = await call(() => InstanceService.SelectInstance({ instanceId: id }))
+    return { items: (result.items ?? []).map(toInstance), selectedInstanceId: result.selectedInstanceId }
+  },
   async openFolder(id: string) { await call(() => InstanceService.OpenInstanceFolder({ instanceId: id })) },
   async remove(id: string) { await call(() => InstanceService.DeleteInstance({ instanceId: id })) },
   async install(id: string) { return toInstance(await call(() => InstanceService.InstallInstance({ instanceId: id }))) },

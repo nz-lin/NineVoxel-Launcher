@@ -38,6 +38,7 @@ import { useInstances } from './hooks/useInstances';
 import { useInstanceGroups } from './hooks/useInstanceGroups';
 import { useLaunchProcess } from './hooks/useLaunchProcess';
 import { instanceService, type InstanceConfig } from './services/instance';
+import { launchInstanceFromMenu } from './services/instanceLaunch';
 import { useAccounts } from './hooks/useAccounts';
 import { runtimeService } from './services/runtime';
 import { pickJavaExecutable, validateJavaPath } from './services/launch';
@@ -128,6 +129,8 @@ export default function App() {
   /** 模组工坊当前展示的内容类别；从实例详情页签跳转时同步。 */
   const [hubKind, setHubKind] = useState<ContentKind>('mod');
   const [pendingDeleteInstance, setPendingDeleteInstance] = useState<Instance | null>(null);
+  /** 等待确认的批量移入回收站实例 ID；空数组表示没有待确认操作。 */
+  const [pendingBatchDeleteIds, setPendingBatchDeleteIds] = useState<string[]>([]);
   const [pendingForceStop, setPendingForceStop] = useState(false);
   const [pendingGracefulStop, setPendingGracefulStop] = useState(false);
   // 只有本次界面真正发起并观察到的启动才提示退出，避免应用重启后把
@@ -390,7 +393,21 @@ export default function App() {
   }, [launchProcess.status]);
 
   const handleSelectInstance = (inst: Instance) => {
-    void instanceService.select(inst.id).then(instancesState.reload).catch(reportError);
+    void instancesState.select(inst.id).catch(reportError);
+  };
+
+  /**
+   * 从版本实例菜单启动：目标不是当前实例时，先持久化切换选中，再启动同一个实例。
+   *
+   * 选择失败时停止本次启动，避免界面显示选中 A、实际却运行 B。缺少 Java 等
+   * 启动前提示发生在选择之后，因此选中仍与用户点击的实例一致。
+   */
+  const handleLaunchFromInstanceMenu = async (inst: Instance) => {
+    try {
+      await launchInstanceFromMenu(inst, instancesState.selectedId, instancesState.select, startInstanceGame);
+    } catch (cause) {
+      reportError(cause);
+    }
   };
 
   const handleCreateInstance = async (config: InstanceConfig) => {
@@ -439,6 +456,48 @@ export default function App() {
     await instancesState.reload();
     void groupsState.reload();
     showToast('实例配置已保存。');
+  };
+
+  /** 把批量接口的逐项结果压缩成可读的 toast，保留第一条跳过/失败原因。 */
+  const showBatchResult = (label: string, result: Awaited<ReturnType<typeof instanceService.batchUpdate>>) => {
+    const succeeded = result.items.filter((item) => item.status === 'succeeded').length;
+    const skipped = result.items.filter((item) => item.status === 'skipped').length;
+    const failed = result.items.filter((item) => item.status === 'failed').length;
+    const reason = result.items.find((item) => item.status !== 'succeeded' && item.message)?.message;
+    showToast(`${label}：成功 ${succeeded} 个，跳过 ${skipped} 个，失败 ${failed} 个${reason ? `（${reason}）` : ''}`);
+  };
+
+  const handleBatchUpdateInstances = async (
+    instanceIds: string[],
+    patch: { partition?: string; isFavorite?: boolean },
+  ) => {
+    try {
+      const result = await instanceService.batchUpdate(instanceIds, patch);
+      await instancesState.reload();
+      showBatchResult('批量修改', result);
+    } catch (cause) {
+      reportError(cause);
+    }
+  };
+
+  const requestBatchDeleteInstances = (instanceIds: string[]) => {
+    if (instanceIds.length > 0) setPendingBatchDeleteIds(instanceIds);
+  };
+
+  const confirmBatchDeleteInstances = () => {
+    const ids = pendingBatchDeleteIds;
+    setPendingBatchDeleteIds([]);
+    if (ids.length === 0) return;
+    void (async () => {
+      try {
+        const result = await instanceService.batchDelete(ids);
+        await instancesState.reload();
+        void groupsState.reload();
+        showBatchResult('移入回收站', result);
+      } catch (cause) {
+        reportError(cause);
+      }
+    })();
   };
 
   const handleDetailInstanceChanged = (updated: Instance) => {
@@ -663,10 +722,15 @@ export default function App() {
             <InstancesView
               instances={instances}
               currentInstanceId={currentInstanceId}
+              activeLaunchInstanceId={
+                launchProcess.status && !['exited', 'failed', 'cancelled'].includes(launchProcess.status.state)
+                  ? launchProcess.status.instanceId
+                  : ''
+              }
               globalMemoryMb={settings.maxMemoryMb}
               onSelectCurrent={handleSelectInstance}
               onLaunchInstance={(inst) => {
-                void startInstanceGame(inst);
+                void handleLaunchFromInstanceMenu(inst);
               }}
               launchingInstanceId={locallyPreparingInstanceId}
               onOpenManageInstance={(inst) => setDetailInstance(inst)}
@@ -676,6 +740,8 @@ export default function App() {
               onDuplicateInstance={handleDuplicateInstance}
               onRetryInstall={handleRetryInstall}
               onCancelInstall={handleCancelInstall}
+              onBatchUpdate={handleBatchUpdateInstances}
+              onBatchDelete={requestBatchDeleteInstances}
               onOpenFolder={handleOpenFolder}
               groups={groupsState.groups}
               defaultGroup={groupsState.defaultGroup}
@@ -839,6 +905,17 @@ export default function App() {
           danger
           onConfirm={confirmDeleteInstance}
           onCancel={() => setPendingDeleteInstance(null)}
+        />
+      )}
+
+      {pendingBatchDeleteIds.length > 0 && (
+        <ConfirmDialog
+          title="批量移入实例回收站"
+          message={`确认把选中的 ${pendingBatchDeleteIds.length} 个实例移入回收站？游戏存档会保留，可随时还原或永久删除；正在运行的实例会被跳过。`}
+          confirmLabel="移入回收站"
+          danger
+          onConfirm={confirmBatchDeleteInstances}
+          onCancel={() => setPendingBatchDeleteIds([])}
         />
       )}
 

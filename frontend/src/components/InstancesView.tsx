@@ -12,7 +12,8 @@ import {
   HardDrive,
   ShieldCheck,
   Grid,
-  Layers
+  Layers,
+  Table2,
 } from 'lucide-react';
 import { Instance, InstanceGroup } from '../types/launcher';
 import { loaderDisplayName } from '../types/loader';
@@ -22,6 +23,8 @@ import { resolveMemoryDisplay, formatMemoryDisplay } from '../services/memory';
 interface InstancesViewProps {
   instances: Instance[];
   currentInstanceId: string;
+  /** 真正处于启动/运行/停止流程中的实例 ID；批量修改和删除必须避开它。 */
+  activeLaunchInstanceId?: string;
   onSelectCurrent: (instance: Instance) => void;
   onLaunchInstance: (instance: Instance) => void;
   launchingInstanceId?: string;
@@ -31,6 +34,10 @@ interface InstancesViewProps {
   onDeleteInstance: (id: string) => void;
   onRetryInstall: (instance: Instance) => void;
   onCancelInstall: (instance: Instance) => void;
+  /** 批量修改分组/收藏；返回 Promise 供界面等待并清空本次选择。 */
+  onBatchUpdate: (instanceIds: string[], patch: { partition?: string; isFavorite?: boolean }) => Promise<void>;
+  /** 请求批量移入回收站；最终确认由上层模态框负责。 */
+  onBatchDelete: (instanceIds: string[]) => void;
   onDuplicateInstance: (instance: Instance) => void;
   onOpenFolder: (path: string) => void;
   groups: InstanceGroup[];
@@ -48,6 +55,7 @@ interface InstancesViewProps {
 export const InstancesView: React.FC<InstancesViewProps> = ({
   instances,
   currentInstanceId,
+  activeLaunchInstanceId = '',
   onSelectCurrent,
   onLaunchInstance,
   launchingInstanceId = '',
@@ -58,6 +66,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   onDuplicateInstance,
   onRetryInstall,
   onCancelInstall,
+  onBatchUpdate,
+  onBatchDelete,
   onOpenFolder,
   groups,
   defaultGroup,
@@ -68,8 +78,12 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPartition, setSelectedPartition] = useState<string>('all');
   const [selectedLoader, setSelectedLoader] = useState<string>('all');
-  const [viewMode, setViewMode] = useState<'grouped' | 'grid'>('grouped');
+  const [viewMode, setViewMode] = useState<'grouped' | 'grid' | 'table'>('grouped');
   const [groupModalOpen, setGroupModalOpen] = useState(false);
+  /** 表格中独立于“当前实例”的批量勾选集合。 */
+  const [batchSelectedIds, setBatchSelectedIds] = useState<Set<string>>(() => new Set());
+  /** 批量请求进行中时禁用操作按钮，避免重复提交。 */
+  const [batchBusy, setBatchBusy] = useState(false);
 
   const groupNames = groups.length > 0
     ? groups.map((group) => group.name)
@@ -82,6 +96,21 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     }
   }, [groupNames, selectedPartition]);
 
+  // 多选只对当前可见筛选有效；筛选或视图切换时清空，避免误操作看不到的实例。
+  useEffect(() => {
+    setBatchSelectedIds((previous) => (previous.size === 0 ? previous : new Set()));
+  }, [searchQuery, selectedPartition, selectedLoader, viewMode]);
+
+  // 实例被删除、移入回收站或刷新后，把已不存在的 ID 从选择中剔除。
+  useEffect(() => {
+    setBatchSelectedIds((previous) => {
+      if (previous.size === 0) return previous;
+      const existing = new Set(instances.map((instance) => instance.id));
+      const next = new Set(Array.from(previous).filter((id) => existing.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+  }, [instances]);
+
   const filteredInstances = instances.filter((inst) => {
     const matchesSearch =
       inst.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -92,6 +121,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     const matchesLoader = selectedLoader === 'all' || inst.loader === selectedLoader;
     return matchesSearch && matchesPartition && matchesLoader;
   });
+  const isInstanceBusy = (inst: Instance) =>
+    inst.status === 'running' || inst.id === activeLaunchInstanceId || inst.id === launchingInstanceId;
+  /** 全选只涵盖当前筛选结果中允许批量处理的实例。 */
+  const selectableInstances = filteredInstances.filter((inst) => !isInstanceBusy(inst));
+  const allVisibleSelected = selectableInstances.length > 0
+    && selectableInstances.every((inst) => batchSelectedIds.has(inst.id));
+  const someVisibleSelected = selectableInstances.some((inst) => batchSelectedIds.has(inst.id));
 
   return (
     <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-neutral-950 p-6 flex flex-col space-y-6 transition-colors duration-150">
@@ -129,6 +165,17 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             >
               <Grid className="w-3.5 h-3.5" />
               <span>网格视图</span>
+            </button>
+            <button
+              onClick={() => setViewMode('table')}
+              aria-pressed={viewMode === 'table'}
+              className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+                viewMode === 'table' ? 'bg-slate-100 dark:bg-neutral-800 text-slate-900 dark:text-white font-bold' : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="以表格查看并批量管理实例"
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>表格视图</span>
             </button>
           </div>
 
@@ -201,6 +248,64 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         </div>
       </div>
 
+      {viewMode === 'table' && (
+        <div
+          role="toolbar"
+          aria-label="实例批量操作"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/60 px-3 py-2 text-xs shadow-xs"
+        >
+          <span className="font-semibold text-slate-700 dark:text-neutral-200" aria-live="polite">
+            已选 {batchSelectedIds.size} 个实例
+          </span>
+          <span className="text-slate-400 dark:text-neutral-500">多选与“当前实例”相互独立</span>
+          <span className="flex-1" />
+          <select
+            aria-label="批量设置分组"
+            value=""
+            disabled={batchSelectedIds.size === 0 || batchBusy}
+            onChange={(event) => {
+              const partition = event.target.value;
+              if (partition) void runBatchUpdate({ partition });
+            }}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-slate-700 dark:text-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <option value="">修改分组…</option>
+            {groupNames.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={() => void runBatchUpdate({ isFavorite: true })}
+            disabled={batchSelectedIds.size === 0 || batchBusy}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            批量收藏
+          </button>
+          <button
+            type="button"
+            onClick={() => void runBatchUpdate({ isFavorite: false })}
+            disabled={batchSelectedIds.size === 0 || batchBusy}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            取消收藏
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const ids = Array.from(batchSelectedIds);
+              if (ids.length === 0) return;
+              onBatchDelete(ids);
+              setBatchSelectedIds(new Set());
+            }}
+            disabled={batchSelectedIds.size === 0 || batchBusy}
+            className="px-2.5 py-1.5 rounded-lg border border-rose-400/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            移入回收站
+          </button>
+        </div>
+      )}
+
       {/* INSTANCES RENDERING: GROUPED OR GRID */}
       {viewMode === 'grouped' ? (
         <div className="space-y-8">
@@ -236,11 +341,11 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             );
           })}
         </div>
-      ) : (
+      ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filteredInstances.map((inst) => renderInstanceCard(inst))}
         </div>
-      )}
+      ) : renderInstanceTable()}
 
       {filteredInstances.length === 0 && (
         <div className="text-center py-16 space-y-3 bg-white dark:bg-neutral-900/30 rounded-2xl border border-slate-200 dark:border-neutral-800/60 shadow-xs">
@@ -453,6 +558,198 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             </button>
           )}
         </div>
+      </div>
+    );
+  }
+
+  /** 批量修改前固定本次 ID 快照；结束后清空选择，逐项结果由上层提示。 */
+  async function runBatchUpdate(patch: { partition?: string; isFavorite?: boolean }) {
+    const ids = Array.from(batchSelectedIds);
+    if (ids.length === 0 || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      await onBatchUpdate(ids, patch);
+      setBatchSelectedIds(new Set());
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
+  function toggleAllVisible() {
+    setBatchSelectedIds((previous) => {
+      if (allVisibleSelected) {
+        const next = new Set(previous);
+        for (const inst of selectableInstances) next.delete(inst.id);
+        return next;
+      }
+      // 选择只覆盖当前筛选结果，不把隐藏分组或其它加载器筛选下的实例纳入。
+      return new Set([...Array.from(previous), ...selectableInstances.map((inst) => inst.id)]);
+    });
+  }
+
+  function toggleBatchRow(id: string) {
+    setBatchSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function renderInstanceTable() {
+    if (filteredInstances.length === 0) return null;
+    return (
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50 shadow-xs">
+        <table className="w-full min-w-[980px] text-left text-xs">
+          <caption className="sr-only">版本实例列表，可勾选多个实例批量修改或移入回收站</caption>
+          <thead className="bg-slate-50 dark:bg-neutral-900 text-[11px] text-slate-500 dark:text-neutral-400 border-b border-slate-200 dark:border-neutral-800">
+            <tr>
+              <th scope="col" className="w-10 px-3 py-2.5">
+                <input
+                  type="checkbox"
+                  aria-label="选择当前筛选的全部可用实例"
+                  checked={allVisibleSelected}
+                  ref={(element) => {
+                    if (element) element.indeterminate = someVisibleSelected && !allVisibleSelected;
+                  }}
+                  disabled={selectableInstances.length === 0}
+                  onChange={toggleAllVisible}
+                  className="accent-emerald-500 cursor-pointer disabled:cursor-not-allowed"
+                />
+              </th>
+              <th scope="col" className="px-3 py-2.5">实例</th>
+              <th scope="col" className="px-3 py-2.5">MC 版本</th>
+              <th scope="col" className="px-3 py-2.5">加载器</th>
+              <th scope="col" className="px-3 py-2.5">分组</th>
+              <th scope="col" className="px-3 py-2.5">状态</th>
+              <th scope="col" className="px-3 py-2.5">分配内存</th>
+              <th scope="col" className="px-3 py-2.5">Java 要求</th>
+              <th scope="col" className="px-3 py-2.5 text-right">操作</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-neutral-800/70">
+            {filteredInstances.map((inst) => {
+              const isCurrent = inst.id === currentInstanceId;
+              const selected = batchSelectedIds.has(inst.id);
+              const busy = isInstanceBusy(inst);
+              const state = inst.installationState;
+              const locallyLaunching = inst.id === launchingInstanceId;
+              const launchLabel = state === 'installed'
+                ? (locallyLaunching ? '正在准备启动…' : inst.id === activeLaunchInstanceId ? '运行中' : '启动')
+                : state === 'installing'
+                  ? '安装中…'
+                  : state === 'failed'
+                    ? '重试安装'
+                    : state === 'damaged' || state === 'incomplete'
+                      ? '重新安装'
+                      : '安装';
+              const memoryDisplay = resolveMemoryDisplay({
+                memoryMode: inst.memoryMode,
+                memoryMb: inst.memoryMb,
+                globalMemoryMb,
+              });
+              return (
+                <tr
+                  key={inst.id}
+                  className={`${
+                    selected
+                      ? 'bg-emerald-500/10'
+                      : isCurrent
+                        ? 'bg-emerald-500/5'
+                        : 'hover:bg-slate-50 dark:hover:bg-neutral-900/80'
+                  } transition-colors`}
+                >
+                  <td className="px-3 py-2.5 align-middle">
+                    <input
+                      type="checkbox"
+                      aria-label={`选择实例 ${inst.name}`}
+                      checked={selected}
+                      disabled={busy}
+                      onChange={() => toggleBatchRow(inst.id)}
+                      className="accent-emerald-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
+                    />
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-neutral-800 flex items-center justify-center shrink-0">{inst.icon}</span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-slate-900 dark:text-neutral-100 truncate max-w-[220px]" title={inst.name}>{inst.name}</div>
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-neutral-400">
+                          {inst.isFavorite && <Star className="w-3 h-3 text-amber-500 fill-amber-500" aria-label="已收藏" />}
+                          {isCurrent && <span className="text-emerald-700 dark:text-emerald-400 font-semibold">当前选用</span>}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-3 py-2.5 font-mono text-slate-700 dark:text-neutral-300 whitespace-nowrap">{inst.mcVersion}</td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">{loaderDisplayName(inst.loader)}</span>
+                    {inst.loader !== 'vanilla' && inst.loaderVersion && (
+                      <span className="ml-1 font-mono text-[10px] text-slate-500 dark:text-neutral-400">{inst.loaderVersion}</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5 whitespace-nowrap text-slate-600 dark:text-neutral-300">{inst.partition}</td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    <span className={state === 'failed' || state === 'damaged' || state === 'incomplete' ? 'text-rose-500' : 'text-slate-600 dark:text-neutral-300'}>
+                      {inst.id === activeLaunchInstanceId
+                        ? '启动/运行中'
+                        : locallyLaunching
+                          ? '正在准备启动…'
+                          : state === 'installing'
+                            ? `正在安装 ${Math.round((inst.installationProgress ?? 0) * 100)}%`
+                            : state === 'failed'
+                              ? '安装失败'
+                              : state === 'damaged'
+                                ? '核心文件损坏'
+                                : state === 'incomplete'
+                                  ? '核心文件不完整'
+                                  : state === 'installed'
+                                    ? '游戏资源已安装'
+                                    : '尚未安装'}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 whitespace-nowrap text-slate-600 dark:text-neutral-300">
+                    {formatMemoryDisplay(memoryDisplay)}
+                    {memoryDisplay.followsGlobal && memoryDisplay.known && <span className="ml-1 text-slate-400">（全局）</span>}
+                  </td>
+                  <td className="px-3 py-2.5 whitespace-nowrap text-slate-600 dark:text-neutral-300">
+                    {inst.javaVersion.split(' ')[0]} {inst.javaVersion.split(' ')[1]}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onOpenManageInstance(inst)}
+                        className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-200 whitespace-nowrap cursor-pointer"
+                        title={`管理实例 ${inst.name}`}
+                      >
+                        管理
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenFolder(inst.id)}
+                        className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-neutral-800 text-slate-500 dark:text-neutral-400 cursor-pointer"
+                        title={`打开实例 ${inst.name} 的文件夹`}
+                        aria-label={`打开实例 ${inst.name} 的文件夹`}
+                      >
+                        <FolderOpen className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => state === 'installed' ? onLaunchInstance(inst) : onRetryInstall(inst)}
+                        disabled={state === 'installing' || locallyLaunching || busy}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-neutral-950 font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        title={`${launchLabel}：${inst.name}`}
+                      >
+                        {launchLabel}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     );
   }
