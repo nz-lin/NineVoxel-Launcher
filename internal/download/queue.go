@@ -80,16 +80,23 @@ type PlanSource func(ctx context.Context, req StartDownloadPlanRequest) (Transfe
 // 队列默认参数与动态调度边界。
 const (
 	// defaultGlobalConcurrency 为全局并发硬上限。
-	defaultGlobalConcurrency = 8
+	defaultGlobalConcurrency = 16
 
 	// initialGlobalConcurrency 为队列启动时的保守并发数。
-	initialGlobalConcurrency = 2
+	initialGlobalConcurrency = 4
 
 	// defaultPerHostConcurrency 为同一主机并发硬上限。
-	defaultPerHostConcurrency = 4
+	defaultPerHostConcurrency = 8
 
 	// initialPerHostConcurrency 为新主机的保守并发数。
-	initialPerHostConcurrency = 2
+	initialPerHostConcurrency = 4
+
+	// progressRampIntervalMs 是传输持续有进展时每次提升并发的最小间隔。
+	//
+	// 不能只等整个文件完成才升并发：如果最先调度的是两个大 JAR，窗口会一直
+	// 停在初始值，后续小文件只能排队。成功落盘的数据达到阈值后逐步加一，
+	// 仍受全局与同主机硬上限约束；可重试失败仍按原有逻辑减半。
+	progressRampIntervalMs = 750
 
 	// defaultMaxRetries 为失败后的最大重试次数。
 	defaultMaxRetries = 3
@@ -125,10 +132,10 @@ const hostUnknownBucket = "unknown"
 
 // QueueOptions 是队列构造参数，测试通过它注入更小的退避基准与假接缝。
 type QueueOptions struct {
-	// GlobalConcurrency 为全局并发硬上限，≤0 时取默认值 8，最大不超过 8。
+	// GlobalConcurrency 为全局并发硬上限，≤0 时取默认值 16，最大不超过 16。
 	GlobalConcurrency int
 
-	// PerHostConcurrency 为同主机并发硬上限，≤0 时取默认值 4，且不超过 4。
+	// PerHostConcurrency 为同主机并发硬上限，≤0 时取默认值 8，且不超过 8。
 	PerHostConcurrency int
 
 	// MaxRetries 为最大重试次数；0 表示禁用重试，<0 时取默认值 3。
@@ -207,6 +214,9 @@ type Queue struct {
 	store   TaskStore
 	// storageDegraded 表示存储不可用、已降级为内存模式。
 	storageDegraded bool
+
+	// lastProgressRampAtMs 是传输进展扩窗的上次时间；0 表示当前传输周期尚未记录。
+	lastProgressRampAtMs int64
 }
 
 // NewQueue 构造队列（尚未启动调度循环）。
@@ -423,6 +433,54 @@ func (q *Queue) dispatch() {
 	}
 }
 
+// observeTransferProgress 在单个大文件仍传输时，按周期逐步扩大运行窗口。
+//
+// 仅在确有未调度任务且当前全局/对应主机窗口已占满时扩窗，避免无需求的空增；
+// 每次回调都必须对应新落盘字节，停滞的连接不会获得扩窗。HTTP 传输在每写入
+// 约 1 MiB 以及文件完成时回调，开销远低于逐块加锁。
+func (q *Queue) observeTransferProgress(id, host string, downloaded int64) {
+	now := q.now()
+	q.mu.Lock()
+	task, exists := q.tasks[id]
+	if !exists || IsTerminal(task.State) || downloaded <= task.lastProgressObserved {
+		q.mu.Unlock()
+		return
+	}
+	firstForTask := task.lastProgressObserved == 0
+	task.lastProgressObserved = downloaded
+	if len(q.pending) == 0 {
+		q.mu.Unlock()
+		return
+	}
+	if firstForTask || q.lastProgressRampAtMs == 0 {
+		// 每个任务/每次重试先重新观察一个完整间隔，避免首块字节或失败后
+		// 旧时间戳造成立即扩窗。
+		q.lastProgressRampAtMs = now
+		q.mu.Unlock()
+		return
+	}
+	if now-q.lastProgressRampAtMs < progressRampIntervalMs {
+		q.mu.Unlock()
+		return
+	}
+	raised := false
+	if len(q.running) >= q.adaptiveConcurrency && q.adaptiveConcurrency < q.options.GlobalConcurrency {
+		q.adaptiveConcurrency++
+		raised = true
+	}
+	if window := q.hostConcurrencyLocked(host); q.hostRunning[host] >= window && window < q.options.PerHostConcurrency {
+		q.hostAdaptiveConcurrency[host] = window + 1
+		raised = true
+	}
+	if raised {
+		q.lastProgressRampAtMs = now
+	}
+	q.mu.Unlock()
+	if raised {
+		q.kickLoop()
+	}
+}
+
 // pickLocked 挑出优先级最高且满足并发限制的待调度任务。
 //
 // 排序键：(优先级, 入队序号)。同优先级按入队先后，保证行为可复现。
@@ -588,6 +646,9 @@ func (q *Queue) transferWithRetry(ctx context.Context, id, host string) bool {
 		if !ok {
 			return false
 		}
+		snapshot.onProgress = func(downloaded int64) {
+			q.observeTransferProgress(id, host, downloaded)
+		}
 		result := transfer(ctx, snapshot)
 		if ctx.Err() != nil {
 			return false
@@ -627,6 +688,7 @@ func (q *Queue) observeTransferSuccess(host string) {
 // observeTransferFailure 在可重试传输失败时减半全局与对应主机并发，最低保留一个任务。
 func (q *Queue) observeTransferFailure(host string) {
 	q.mu.Lock()
+	q.lastProgressRampAtMs = q.now()
 	if q.adaptiveConcurrency > 1 {
 		q.adaptiveConcurrency /= 2
 		if q.adaptiveConcurrency < 1 {

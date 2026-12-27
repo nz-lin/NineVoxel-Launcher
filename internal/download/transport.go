@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/httpclient"
@@ -48,7 +49,14 @@ const (
 	transferFlushThreshold = int64(4 << 20)
 
 	// transferCopyBufferSize 是单次读写的缓冲区大小。
-	transferCopyBufferSize = 32 * 1024
+	transferCopyBufferSize = 128 * 1024
+
+	// transferProgressReportInterval 是向队列报告累计进度的字节间隔。
+	// 用于大文件传输期间的安全扩窗，不触发高频落库或界面事件。
+	transferProgressReportInterval = int64(1 << 20)
+
+	// mirrorFailureCooldown 表示镜像连接/服务失败后暂时优先官方的时长。
+	mirrorFailureCooldown = 2 * time.Minute
 
 	// maxTransferSize 是单文件大小上限：1 GiB（卡面遗留第 6 条）。
 	maxTransferSize = int64(1 << 30)
@@ -142,6 +150,11 @@ type HTTPTransportOptions struct {
 
 // HTTPTransport 是 TransferFunc 的真实实现。
 type HTTPTransport struct {
+	// healthMu 保护镜像候选的短期健康状态；它只影响顺序，不跳过任何来源。
+	healthMu sync.Mutex
+	// mirrorCooldownUntil 记录各镜像 host 在何时之前降为后备候选。
+	mirrorCooldownUntil map[string]time.Time
+
 	// client 为底层 HTTP 客户端。
 	client *http.Client
 
@@ -198,7 +211,7 @@ func NewHTTPTransport(opts HTTPTransportOptions) *HTTPTransport {
 				TLSHandshakeTimeout:   transferConnectTimeout,
 				ResponseHeaderTimeout: transferIdleTimeout,
 				IdleConnTimeout:       60 * time.Second,
-				MaxIdleConnsPerHost:   4,
+				MaxIdleConnsPerHost:   defaultPerHostConcurrency,
 			}),
 		}
 	}
@@ -272,6 +285,7 @@ func (t *HTTPTransport) Transfer(ctx context.Context, task Task) TransferResult 
 	if candidateErr != nil {
 		return failResult(candidateErr)
 	}
+	candidates = t.preferHealthyCandidates(candidates, HostOf(source), t.now())
 
 	var lastFailure *Error
 	for index, candidate := range candidates {
@@ -281,7 +295,13 @@ func (t *HTTPTransport) Transfer(ctx context.Context, task Task) TransferResult 
 		}
 		result, retryable := t.attempt(ctx, registry, task, plan, part, candidate, label, startedAt)
 		if result.Err == nil {
+			if label == sourceLabelMirror {
+				t.markMirrorHealthy(HostOf(candidate))
+			}
 			return result
+		}
+		if label == sourceLabelMirror && retryable == retryableFallback {
+			t.markMirrorUnhealthy(HostOf(candidate), t.now())
 		}
 		lastFailure = toDownloadError(result)
 		// 还有候选就回退到下一个来源；否则返回本轮最终失败。
@@ -299,6 +319,47 @@ func (t *HTTPTransport) Transfer(ctx context.Context, task Task) TransferResult 
 		lastFailure = newInputError(ErrorCodeSource, messageSourceRejected)
 	}
 	return failResult(lastFailure)
+}
+
+// preferHealthyCandidates 把处于失败冷却期的镜像排到候选末尾。
+//
+// 默认仍先走用户启用的镜像；只有该镜像近期确实连接/服务失败时才暂时先走官方，
+// 同时保留冷却后再试及官方失败时再次回退的能力。官方地址的位置与其它健康镜像
+// 的相对顺序均不变。
+func (t *HTTPTransport) preferHealthyCandidates(candidates []string, sourceHost string, now time.Time) []string {
+	ordered := make([]string, 0, len(candidates))
+	deferred := make([]string, 0, len(candidates))
+	t.healthMu.Lock()
+	defer t.healthMu.Unlock()
+	for _, candidate := range candidates {
+		host := HostOf(candidate)
+		if host != sourceHost {
+			if until, exists := t.mirrorCooldownUntil[host]; exists {
+				if now.Before(until) {
+					deferred = append(deferred, candidate)
+					continue
+				}
+				delete(t.mirrorCooldownUntil, host)
+			}
+		}
+		ordered = append(ordered, candidate)
+	}
+	return append(ordered, deferred...)
+}
+
+func (t *HTTPTransport) markMirrorUnhealthy(host string, now time.Time) {
+	t.healthMu.Lock()
+	if t.mirrorCooldownUntil == nil {
+		t.mirrorCooldownUntil = make(map[string]time.Time)
+	}
+	t.mirrorCooldownUntil[host] = now.Add(mirrorFailureCooldown)
+	t.healthMu.Unlock()
+}
+
+func (t *HTTPTransport) markMirrorHealthy(host string) {
+	t.healthMu.Lock()
+	delete(t.mirrorCooldownUntil, host)
+	t.healthMu.Unlock()
 }
 
 // fallbackPolicy 表示一次失败是否值得换源重试。
@@ -423,8 +484,15 @@ func (t *HTTPTransport) writeBody(
 	// 则取消本次 attempt，避免响应体永久阻塞直到整体大小超时（最长 30 分钟）。
 	idleTimer := time.AfterFunc(transferIdleTimeout, cancelAttempt)
 	defer idleTimer.Stop()
+	var lastReported int64
 	written, copyErr := t.copyBody(ctx, writer, response.Body, task.ExpectedSize, offset, func() {
 		idleTimer.Reset(transferIdleTimeout)
+	}, func(copied int64) {
+		if copied-lastReported < transferProgressReportInterval && copied < task.ExpectedSize-offset {
+			return
+		}
+		lastReported = copied
+		task.reportProgress(offset + copied)
 	})
 	flushErr := writer.Flush()
 	closeErr := writer.Close()
@@ -472,6 +540,7 @@ func (t *HTTPTransport) copyBody(
 	expectedSize int64,
 	offset int64,
 	onProgress func(),
+	onBytes func(int64),
 ) (int64, error) {
 	remaining := expectedSize - offset
 	if remaining <= 0 {
@@ -510,6 +579,9 @@ func (t *HTTPTransport) copyBody(
 				return written, writeErr
 			}
 			written += int64(len(chunk))
+			if onBytes != nil {
+				onBytes(written)
+			}
 			sinceFlush += int64(len(chunk))
 			if sinceFlush >= transferFlushThreshold {
 				if flushErr := writer.Flush(); flushErr != nil {

@@ -158,7 +158,7 @@ func (c *concurrencyTracker) Peak() int {
 	return c.peak
 }
 
-// TestPerHostConcurrencyLimit 投 10 个同主机任务，动态窗口可升高但不超过 4。
+// TestPerHostConcurrencyLimit 投 10 个同主机任务，动态窗口可升高但不超过上限。
 func TestPerHostConcurrencyLimit(t *testing.T) {
 	tracker := &concurrencyTracker{}
 	items := make([]PlanItem, 0, 10)
@@ -195,7 +195,7 @@ func TestPerHostConcurrencyLimit(t *testing.T) {
 	}
 }
 
-// TestGlobalConcurrencyLimit 投 10 个不同主机任务，同时运行数不得超过 8。
+// TestGlobalConcurrencyLimit 投 10 个不同主机任务，同时运行数不得超过全局上限。
 func TestGlobalConcurrencyLimit(t *testing.T) {
 	tracker := &concurrencyTracker{}
 	items := make([]PlanItem, 0, 10)

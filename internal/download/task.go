@@ -350,6 +350,18 @@ type Task struct {
 	// lastSampleAtMs / lastSampleBytes 是速度采样的内部基线。
 	lastSampleAtMs  int64
 	lastSampleBytes int64
+
+	// onProgress 只用于运行中的传输向队列报告累计已写入字节，不持久化。
+	onProgress func(downloaded int64)
+	// lastProgressObserved 是并发调度上次看到的进度，仅内存使用。
+	lastProgressObserved int64
+}
+
+// reportProgress 把传输层已落盘的累计字节通知给运行中的队列。
+func (t Task) reportProgress(downloaded int64) {
+	if t.onProgress != nil {
+		t.onProgress(downloaded)
+	}
 }
 
 // Priority 返回任务的调度优先级。
