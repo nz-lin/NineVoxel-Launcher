@@ -124,7 +124,7 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
               onClick={onClearCompleted}
               className="text-[11px] text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
-              清除已结束的下载记录
+              清理已结束的任务
             </button>
             <button
               onClick={onClose} aria-label="关闭任务中心"

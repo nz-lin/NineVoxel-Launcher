@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   batchUpdate: vi.fn(),
   batchDelete: vi.fn(),
+  clearEndedInstallationTasks: vi.fn(),
 }))
 const { batchUpdate, batchDelete } = mocks
 
@@ -11,6 +12,7 @@ vi.mock('../../bindings/example.com/ninevoxel/launcher/internal/instance', () =>
   InstanceService: {
     BatchUpdateInstances: (...args: unknown[]) => mocks.batchUpdate(...args),
     BatchDeleteInstances: (...args: unknown[]) => mocks.batchDelete(...args),
+    ClearEndedInstallationTasks: (...args: unknown[]) => mocks.clearEndedInstallationTasks(...args),
   },
 }))
 
@@ -79,5 +81,11 @@ describe('实例服务批量接口映射', () => {
     expect(batchDelete).toHaveBeenCalledWith({ instanceIds: ['a'] })
     expect(result.items).toEqual([{ instanceId: 'a', status: 'failed', message: '实例不存在' }])
     expect(result.list.items).toEqual([])
+  })
+
+  it('清理已结束任务调用实例服务收起安装记录并返回数量', async () => {
+    mocks.clearEndedInstallationTasks.mockResolvedValue(3)
+    await expect(instanceService.clearEndedInstallationTasks()).resolves.toBe(3)
+    expect(mocks.clearEndedInstallationTasks).toHaveBeenCalledOnce()
   })
 })

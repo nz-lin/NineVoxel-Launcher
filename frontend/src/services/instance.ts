@@ -236,6 +236,10 @@ export const instanceService = {
   async listTrash() {
     return toTrashItems(await call(() => InstanceService.ListInstanceTrash()))
   },
+  /** 收起任务中心里已结束的实例安装记录；不卸载实例，也不清除 failed 的重试信息。 */
+  async clearEndedInstallationTasks(): Promise<number> {
+    return call(() => InstanceService.ClearEndedInstallationTasks())
+  },
   async restoreTrash(trashId: string) {
     const result = await call(() => InstanceService.RestoreInstanceFromTrash({ trashId }))
     return { items: (result.items ?? []).map(toInstance), selectedInstanceId: result.selectedInstanceId }

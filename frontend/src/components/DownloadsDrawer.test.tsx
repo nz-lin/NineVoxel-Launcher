@@ -183,4 +183,31 @@ describe('DownloadsDrawer', () => {
     expect(java.getByText('下载 Java 运行时')).toBeTruthy()
     expect(java.queryByRole('button')).toBeNull()
   })
+
+  it('按钮统一为清理已结束的任务，可收起安装完成记录而不卸载实例', () => {
+    const completed: Instance = {
+      ...installing, installationState: 'installed', installationProgress: 1,
+      installationStage: { phase: 'completed', startedAtMs: 100 },
+    }
+    const { rerender } = render(<DownloadsDrawer {...baseProps} instances={[completed]} tasks={[]} />)
+    expect(screen.getByRole('button', { name: '清理已结束的任务' })).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: '实例安装' })).getByText('安装完成')).toBeTruthy()
+    rerender(<DownloadsDrawer {...baseProps} instances={[{ ...completed, installationStage: undefined }]} tasks={[]} />)
+    expect(screen.queryByRole('region', { name: '实例安装' })).toBeNull()
+    expect(completed.installationState).toBe('installed')
+  })
+
+  it('清理终态显示后不再展示已失败记录，但仍保留实例自身失败状态', () => {
+    const failed = {
+      ...installing, installationState: 'failed' as const, installationError: '网络中断，可重试',
+      installationStage: { phase: 'failed', startedAtMs: 100 },
+    }
+    const { rerender } = render(<DownloadsDrawer {...baseProps} instances={[failed]} tasks={[]} />)
+    expect(within(screen.getByRole('region', { name: '实例安装' })).getByText('安装失败')).toBeTruthy()
+    const cleared = { ...failed, installationStage: undefined }
+    rerender(<DownloadsDrawer {...baseProps} instances={[cleared]} tasks={[]} />)
+    expect(screen.queryByRole('region', { name: '实例安装' })).toBeNull()
+    expect(cleared.installationState).toBe('failed')
+    expect(cleared.installationError).toBe('网络中断，可重试')
+  })
 })

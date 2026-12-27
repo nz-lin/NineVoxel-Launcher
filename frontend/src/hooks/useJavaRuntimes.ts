@@ -89,6 +89,8 @@ export interface JavaRuntimesState {
    * 由调用方决定如何提示。
    */
   cancelInstall: (taskId: string) => Promise<void>;
+  /** 收起任务中心已结束的运行时安装显示；进行中的安装不受影响。 */
+  clearEndedInstallRecord: () => void;
 }
 
 /**
@@ -200,6 +202,16 @@ export function useJavaRuntimes(): JavaRuntimesState {
     await runtimeService.cancelInstall(taskId);
   }, []);
 
+  const clearEndedInstallRecord = useCallback(() => {
+    clearInstallAutoClear();
+    setInstallProgress((current) => {
+      if (current === null || current.phase === 'downloading' || current.phase === 'committing' || current.phase === 'idle') {
+        return current;
+      }
+      return null;
+    });
+  }, [clearInstallAutoClear]);
+
   useEffect(() => {
     cancelledRef.current = false;
     void reload(false);
@@ -250,5 +262,6 @@ export function useJavaRuntimes(): JavaRuntimesState {
     selectRuntime,
     installProgress,
     cancelInstall,
+    clearEndedInstallRecord,
   };
 }

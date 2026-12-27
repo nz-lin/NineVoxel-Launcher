@@ -9,6 +9,8 @@ interface TitleBarProps {
   currentInstance?: Instance;
   currentAccount: Account;
   downloadTasks: DownloadTask[];
+  /** 顶栏“任务”徽标：文件下载、实例安装与 Java 安装的进行中条目总数。 */
+  activeTaskCount?: number;
   onOpenDownloads: () => void;
   onOpenConsole: () => void;
   onOpenJavaManager?: () => void;
@@ -26,6 +28,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   currentInstance,
   currentAccount,
   downloadTasks,
+  activeTaskCount,
   onOpenDownloads,
   onOpenConsole,
   onOpenJavaManager,
@@ -114,13 +117,13 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 animate-pulse'
               : 'bg-slate-100 dark:bg-neutral-900/60 border-slate-200 dark:border-neutral-800/60 text-slate-700 dark:text-neutral-300 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100'
           }`}
-          title="下载任务中心"
+          title="任务中心（下载与安装）"
         >
           <Download className="w-3.5 h-3.5" />
-          <span>下载</span>
-          {activeDownloads.length > 0 && (
+          <span>任务</span>
+          {(activeTaskCount ?? activeDownloads.length) > 0 && (
             <span className="font-mono text-[10px] bg-emerald-500 text-neutral-950 font-bold px-1 rounded-full">
-              {activeDownloads.length}
+              {activeTaskCount ?? activeDownloads.length}
             </span>
           )}
         </button>

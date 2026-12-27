@@ -46,6 +46,9 @@ export function instanceInstallStatus(instance: Instance) {
     case 'installed':
       return stage?.phase === 'completed' ? { label: '安装完成', running: false, canCancel: false } : null;
     case 'failed':
+      // 终态阶段是任务中心的历史记录；用户清理记录后为 nil，不再生成展示条目。
+      // 实例自身的失败状态与错误文案仍保留，用于实例详情/启动页重试。
+      if (!stage) return null;
       if (stage?.phase === 'cancelled') return { label: '安装已取消', running: false, canCancel: false };
       return { label: '安装失败', running: false, canCancel: false };
     default:

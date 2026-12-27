@@ -53,7 +53,12 @@ export function useInstanceTrash(enabled: boolean): InstanceTrashState {
     setBusy(`restore:${trashId}`)
     try {
       await instanceService.restoreTrash(trashId)
-      await reload()
+      // 还原成功后该条目已不属于回收站。局部移除即可，不能调用 reload：
+      // 那会把整窗切回“正在读取回收站”，还会递归统计全部剩余目录的大小。
+      if (mounted.current) {
+        setItems((previous) => previous.filter((item) => item.trashId !== trashId))
+        setError(null)
+      }
     } catch (cause) {
       const message = errorMessage(cause)
       if (mounted.current) setError(message)
@@ -61,7 +66,7 @@ export function useInstanceTrash(enabled: boolean): InstanceTrashState {
     } finally {
       if (mounted.current) setBusy('')
     }
-  }, [reload])
+  }, [])
 
   const remove = useCallback(async (trashId: string) => {
     setBusy(`delete:${trashId}`)
@@ -99,4 +104,3 @@ export function useInstanceTrash(enabled: boolean): InstanceTrashState {
 
   return { items, loading, error, busy, reload, restore, remove, empty }
 }
-

@@ -120,6 +120,12 @@ export default function App() {
   // 下载任务改为真实数据：列表来自后端 DownloadService，进度由事件驱动刷新。
   const downloadTasksState = useDownloadTasks();
   const downloadTasks = downloadTasksState.tasks;
+  // 顶栏徽标按任务中心实际展示的进行中条目计数；安装父任务与其文件下载子任务
+  // 是不同记录，分别计入，避免已安装完成的任务仍被误当成下载中。
+  const activeTaskCount =
+    downloadTasks.filter((task) => !['completed', 'failed', 'cancelled'].includes(task.rawState ?? '')).length
+    + instances.filter((item) => item.installationState === 'installing').length
+    + (javaRuntimesState.installProgress?.phase === 'downloading' || javaRuntimesState.installProgress?.phase === 'committing' ? 1 : 0);
 
   const [isMaximized, setIsMaximized] = useState(false);
 
@@ -634,11 +640,20 @@ export default function App() {
     })();
   };
 
-  // Downloads drawer：操作全部走后端，不再本地改状态。
-  const handleClearCompletedDownloads = () => {
-    void downloadTasksState.clearCompleted()
-      .then(() => showToast('已清除已结束的下载任务记录'))
-      .catch(reportError);
+  // 任务中心：清理范围是下载、实例安装和 Java 运行时三类已结束记录。
+  // 只收起历史显示，不卸载实例、不删除已下载文件，也不影响进行中的任务。
+  const handleClearEndedTasks = () => {
+    void (async () => {
+      try {
+        await instanceService.clearEndedInstallationTasks();
+        await downloadTasksState.clearCompleted();
+        javaRuntimesState.clearEndedInstallRecord();
+        await instancesState.reload();
+        showToast('已清理已结束的任务记录');
+      } catch (cause) {
+        reportError(cause);
+      }
+    })();
   };
 
   const handlePauseDownloadTask = (id: string) => {
@@ -660,6 +675,7 @@ export default function App() {
         currentInstance={currentInstance}
         currentAccount={currentAccount}
         downloadTasks={downloadTasks}
+        activeTaskCount={activeTaskCount}
         onOpenDownloads={() => setDownloadsOpen(true)}
         onOpenConsole={() => setCurrentTab('console')}
         onOpenJavaManager={() => openJavaManager()}
@@ -947,7 +963,7 @@ export default function App() {
         tasks={downloadTasks}
         instances={instances}
         runtimeInstallProgress={javaRuntimesState.installProgress}
-        onClearCompleted={handleClearCompletedDownloads}
+        onClearCompleted={handleClearEndedTasks}
         onPauseTask={handlePauseDownloadTask}
         onResumeTask={handleResumeDownloadTask}
         onCancelTask={handleCancelDownloadTask}

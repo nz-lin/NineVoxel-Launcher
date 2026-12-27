@@ -124,4 +124,27 @@ describe('useJavaRuntimes 取消安装与 cancelled 进度', () => {
       vi.useRealTimers()
     }
   })
+
+  it('清理已结束任务可收起失败的 Java 安装记录，不影响实例中的运行时', async () => {
+    const { result } = renderHook(() => useJavaRuntimes())
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1))
+    act(() => {
+      progressHandler?.({ taskId: 'runtime-install-21', phase: 'failed', progress: 0.3, errorCode: 'DOWNLOAD_NETWORK_001' })
+    })
+    expect(result.current.installProgress?.phase).toBe('failed')
+    act(() => result.current.clearEndedInstallRecord())
+    expect(result.current.installProgress).toBeNull()
+  })
+
+  it('清理已结束任务不会收起仍在下载或提交的 Java 安装', async () => {
+    const { result } = renderHook(() => useJavaRuntimes())
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1))
+    for (const phase of ['downloading', 'committing'] as const) {
+      act(() => {
+        progressHandler?.({ taskId: 'runtime-install-21', phase, progress: 0.5, errorCode: '' })
+      })
+      act(() => result.current.clearEndedInstallRecord())
+      expect(result.current.installProgress?.phase).toBe(phase)
+    }
+  })
 })
