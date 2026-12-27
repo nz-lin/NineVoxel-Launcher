@@ -57,6 +57,8 @@ var (
 //
 // 第三个参数是 MC 版本：没有显式配置时按该版本声明的 Java 要求自动匹配。
 // 安装器对 Java 版本同样敏感——用 Java 25 跑 1.7.10 的 Forge installer 会直接失败。
+// Java 16 的安装器要求由 runtime.ResolveRuntimeExecutableForInstaller 允许
+// 使用更高的兼容 Java；游戏启动仍按版本声明严格匹配。
 func SetInstallJavaResolver(resolver func(customPath, customRuntimeID, mcVersion string) (string, error)) {
 	if resolver != nil {
 		resolveInstallerJava = resolver
@@ -161,10 +163,11 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 		"processors": fmt.Sprintf("%d", len(plan.Processors)), "processorJars": fmt.Sprintf("%d", len(plan.ProcessorJars)),
 		"libraries": fmt.Sprintf("%d", len(plan.Libraries)),
 	})
-	// 旧版 Forge（install + versionInfo）没有 processor，不需要 Java，也不运行
-	// 任何安装器 JVM；只有带 processors 的新格式才解析 Java。
+	// 旧版 Forge（install + versionInfo）与 1.12.2 内嵌 Maven 格式都没有
+	// processor，不需要 Java，也不运行任何安装器 JVM；只有带 processors 的
+	// 格式才解析 Java。
 	javaPath := ""
-	if !plan.Legacy {
+	if !plan.Legacy && len(plan.Processors) > 0 {
 		javaPath, err = resolveInstallerJava(item.CustomJavaPath, item.CustomJavaRuntimeID, item.MCVersion)
 		if err != nil {
 			return fmt.Errorf("无法为 %s 安装器准备 Java：%w", strings.ToUpper(string(kind)), err)
@@ -235,8 +238,8 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	loaderLog("instance.loader.processor_plan.version_json_written", "加载器版本 JSON 已写入缓存", map[string]string{
 		"instanceId": item.ID, "versionId": plan.VersionID,
 	})
-	if plan.Legacy {
-		// 旧版安装器只依赖解出的 universal jar 与官方库，不执行任何 processor。
+	if plan.Legacy || len(plan.Processors) == 0 {
+		// 旧版/内嵌库安装器只依赖解出的加载器 jar 与官方库，不执行 processor。
 		if err := s.progress(item.ID, "", 0.90, 0); err != nil {
 			return err
 		}
@@ -527,7 +530,7 @@ func (s *InstanceService) UpdateLoader(req ChangeLoaderRequest) (Instance, error
 	if err := s.saveLocked(item); err != nil {
 		return Instance{}, err
 	}
-	return s.startInstallLocked(item)
+	return s.startInstallLocked(item, true)
 }
 
 // UninstallLoader returns an instance to the vanilla core. Loader-only version

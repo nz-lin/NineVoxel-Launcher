@@ -62,6 +62,11 @@ func forgeLoaderVersionFromVersionID(kind Kind, mc, versionID string) (string, b
 	switch kind {
 	case KindForge:
 		prefix = mc + "-forge-"
+		// 部分官方安装器（如 1.20.3-49.0.2）的 version.json 使用无连字符的
+		// "1.20.3-forge49.0.2"；启动器写入磁盘时仍统一为规范目录名。
+		if strings.HasPrefix(versionID, mc+"-forge") && !strings.HasPrefix(versionID, prefix) {
+			prefix = mc + "-forge"
+		}
 	case KindNeoForge:
 		if mc == "1.20.1" {
 			prefix = mc + "-forge-"
@@ -79,7 +84,10 @@ func forgeLoaderVersionFromVersionID(kind Kind, mc, versionID string) (string, b
 		return "", false
 	}
 	computed, err := VersionID(kind, mc, version)
-	if err != nil || computed != versionID {
+	if err != nil {
+		return "", false
+	}
+	if computed != versionID && versionID != mc+"-forge"+version {
 		return "", false
 	}
 	return version, true
@@ -140,10 +148,18 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 		return ForgeInstallPlan{}, installerError("旧版加载器安装器的加载器坐标无效。", false)
 	}
 	_, _, coordinateVersion, partsOK := legacyMavenCoordinateParts(installPath)
-	if !partsOK || !strings.HasPrefix(coordinateVersion, mc+"-") {
+	if !partsOK {
 		return ForgeInstallPlan{}, installerError("旧版加载器安装器的加载器版本与 Minecraft 版本不一致，文件可能已损坏。", false)
 	}
-	loaderVersion, versionErr := validateLoaderVersion(strings.TrimPrefix(coordinateVersion, mc+"-"))
+	rawLoaderVersion := coordinateVersion
+	if strings.HasPrefix(coordinateVersion, mc+"-") {
+		rawLoaderVersion = strings.TrimPrefix(coordinateVersion, mc+"-")
+	} else if strings.Contains(coordinateVersion, "-") {
+		// 带连字符的版本段属于现代 "<mc>-<loader>" 坐标；若前缀不是当前 MC，
+		// 仍是版本不匹配，不能把别的游戏版本的 Forge 安装器当成旧短坐标。
+		return ForgeInstallPlan{}, installerError("旧版加载器安装器的加载器版本与 Minecraft 版本不一致，文件可能已损坏。", false)
+	}
+	loaderVersion, versionErr := validateLoaderVersion(rawLoaderVersion)
 	if versionErr != nil {
 		return ForgeInstallPlan{}, installerError("旧版加载器安装器的加载器版本无效，文件可能已损坏。", false)
 	}
@@ -160,7 +176,16 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 	if jsonErr := json.Unmarshal(profile.VersionInfo, &document); jsonErr != nil {
 		return ForgeInstallPlan{}, installerError("旧版加载器的版本描述格式不正确。", false)
 	}
-	if strings.TrimSpace(document.ID) == "" || strings.TrimSpace(document.InheritsFrom) != mc {
+	documentID := strings.TrimSpace(document.ID)
+	inheritsFrom := strings.TrimSpace(document.InheritsFrom)
+	// 1.6.1 的旧版 versionInfo.id 是 "Forge8.9.0.775"（不含 MC 前缀），
+	// 但它与 install.target 完全一致；用安装目标绑定版本，避免误放行其它版本。
+	matchesInstallTarget := strings.TrimSpace(install.Target) != "" &&
+		strings.EqualFold(documentID, strings.TrimSpace(install.Target))
+	matchesMinecraft := strings.HasPrefix(documentID, mc)
+	if documentID == "" ||
+		(inheritsFrom == "" && !matchesMinecraft && !matchesInstallTarget) ||
+		(inheritsFrom != "" && inheritsFrom != mc) {
 		return ForgeInstallPlan{}, installerError("旧版加载器的版本描述与 Minecraft 版本不一致，文件可能已损坏。", false)
 	}
 	if len(document.Libraries) == 0 {
@@ -193,39 +218,22 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 	if len(universalURLs) == 0 {
 		return ForgeInstallPlan{}, installerError("旧版加载器安装器的加载器下载地址无效，文件可能已损坏。", false)
 	}
-	universalFallback := legacyChecksumSHA1(universalLibrary.Checksums)
-	if universalLibrary.Downloads != nil && universalLibrary.Downloads.Artifact != nil {
-		if existing := strings.ToLower(strings.TrimSpace(universalLibrary.Downloads.Artifact.SHA1)); validProfileSHA1(existing) {
-			universalFallback = existing
-		}
-	}
-	// universal jar 的官方 SHA-1：安装器配置自带 checksums 时直接采用；否则向
-	// Maven 的 `-universal.jar.sha1` 请求（旧版主 artifact 只有带 universal
-	// classifier 的那份，裸 `.jar.sha1` 在官方仓库是 404）。不会仅凭
-	// 「文件存在且非空」放行。部分旧版本以裸 jar 发布，因此保留第二个候选源。
-	preferRemote := !validProfileSHA1(universalFallback)
-	var universalSHA1, universalDownloadURL string
+	// 安装器 ZIP 本身已经过官方 SHA-1 校验。其内嵌 universal 是权威输入，
+	// 不能要求它与另一个 Maven classifier 的哈希一致：1.8/1.8.8 的官方文件
+	// 恰好不同封装。这里不请求远程 universal.sha1，直接计算内嵌文件的实际
+	// SHA-1 写回版本描述；下载计划已排除该文件，不会把远程不同哈希用于落盘。
+	universalSHA1, universalDownloadURL := "", universalURLs[0]
 	var universalSHAErr *Error
-	for _, candidateURL := range universalURLs {
-		value, err := legacyArtifactSHA1(ctx, root, mc, installPath, universalFallback, candidateURL, preferRemote)
-		if err == nil {
-			universalSHA1, universalDownloadURL, universalSHAErr = value, candidateURL, nil
-			break
-		}
-		universalSHAErr = err
-	}
-	if universalDownloadURL == "" {
-		return ForgeInstallPlan{}, universalSHAErr
-	}
 	targetRel := artifact.DirLibraries + "/" + universalRelative
 	targetAbsolute, targetErr := artifact.ResolveInsideRoot(root, targetRel)
 	if targetErr != nil {
 		return ForgeInstallPlan{}, installerError("加载器缓存路径无效。", false)
 	}
-	universalSize, extractErr := extractLegacyUniversalJar(files, entryName, targetAbsolute, universalSHA1)
+	universalSize, extractedSHA1, extractErr := extractLegacyUniversalJar(files, entryName, targetAbsolute, "")
 	if extractErr != nil {
 		return ForgeInstallPlan{}, extractErr
 	}
+	universalSHA1 = extractedSHA1
 
 	plan := ForgeInstallPlan{
 		Root:               root,
@@ -551,10 +559,11 @@ func probeLegacyArtifactSize(ctx context.Context, artifactURL string) (int64, *E
 	return size, nil
 }
 
-// extractLegacyUniversalJar 流式解出安装器内嵌的 universal jar 到缓存，并在落盘前
-// 对比官方 SHA-1。目标路径由已校验的 install.path 推导，不使用安装器内的文件名
-// 拼目标路径，避免 zip slip。
-func extractLegacyUniversalJar(files []*zip.File, entryName, targetAbsolute, expectedSHA1 string) (int64, *Error) {
+// extractLegacyUniversalJar 流式解出安装器内嵌的 jar 到缓存并返回实际 SHA-1。
+// expectedSHA1 非空时必须在提交前匹配（spec 0 内嵌 Maven 库的声明值）；旧版
+// universal 不传声明哈希，因为远程 classifier 与安装器内嵌文件并不总是相同。
+// 目标路径由已校验的 Maven 坐标推导，不使用安装器内的文件名拼目标路径。
+func extractLegacyUniversalJar(files []*zip.File, entryName, targetAbsolute, expectedSHA1 string) (int64, string, *Error) {
 	var entry *zip.File
 	for _, file := range files {
 		if file.Name == entryName {
@@ -563,22 +572,22 @@ func extractLegacyUniversalJar(files []*zip.File, entryName, targetAbsolute, exp
 		}
 	}
 	if entry == nil || entry.FileInfo().IsDir() || entry.UncompressedSize64 == 0 {
-		return 0, installerError("官方安装器缺少内嵌的加载器文件，文件可能已损坏。", false)
+		return 0, "", installerError("官方安装器缺少内嵌的加载器文件，文件可能已损坏。", false)
 	}
 	if entry.UncompressedSize64 > forgeLegacyUniversalMaxBytes {
-		return 0, installerError("官方安装器内的加载器文件超出允许大小，文件可能已损坏。", false)
+		return 0, "", installerError("官方安装器内的加载器文件超出允许大小，文件可能已损坏。", false)
 	}
 	if mkErr := os.MkdirAll(filepath.Dir(targetAbsolute), 0o755); mkErr != nil {
-		return 0, installerError("无法创建加载器缓存目录。", false)
+		return 0, "", installerError("无法创建加载器缓存目录。", false)
 	}
 	reader, openErr := entry.Open()
 	if openErr != nil {
-		return 0, installerError("无法读取官方安装器内的加载器文件。", false)
+		return 0, "", installerError("无法读取官方安装器内的加载器文件。", false)
 	}
 	defer reader.Close()
 	temp, createErr := os.CreateTemp(filepath.Dir(targetAbsolute), ".forge-universal-*")
 	if createErr != nil {
-		return 0, installerError("无法写入加载器缓存文件。", false)
+		return 0, "", installerError("无法写入加载器缓存文件。", false)
 	}
 	tempPath := temp.Name()
 	committed := false
@@ -592,21 +601,21 @@ func extractLegacyUniversalJar(files []*zip.File, entryName, targetAbsolute, exp
 	syncErr := temp.Sync()
 	closeErr := temp.Close()
 	if copyErr != nil || syncErr != nil || closeErr != nil {
-		return 0, installerError("写入加载器缓存文件失败，请检查磁盘空间后重试。", true)
+		return 0, "", installerError("写入加载器缓存文件失败，请检查磁盘空间后重试。", true)
 	}
 	if written == 0 || written > forgeLegacyUniversalMaxBytes {
-		return 0, installerError("官方安装器内的加载器文件大小异常，文件可能已损坏。", false)
+		return 0, "", installerError("官方安装器内的加载器文件大小异常，文件可能已损坏。", false)
 	}
 	actualSHA1 := hex.EncodeToString(hasher.Sum(nil))
-	if !strings.EqualFold(actualSHA1, strings.TrimSpace(expectedSHA1)) {
-		return 0, installerError("官方安装器内的加载器文件校验失败，文件可能已损坏。", false)
+	if expectedSHA1 != "" && !strings.EqualFold(actualSHA1, expectedSHA1) {
+		return 0, "", installerError("官方安装器内的加载器文件校验失败，文件可能已损坏。", false)
 	}
 	if chmodErr := os.Chmod(tempPath, 0o644); chmodErr != nil {
-		return 0, installerError("设置加载器缓存文件权限失败。", false)
+		return 0, "", installerError("设置加载器缓存文件权限失败。", false)
 	}
 	if renameErr := os.Rename(tempPath, targetAbsolute); renameErr != nil {
-		return 0, installerError("无法提交加载器缓存文件。", false)
+		return 0, "", installerError("无法提交加载器缓存文件。", false)
 	}
 	committed = true
-	return written, nil
+	return written, actualSHA1, nil
 }

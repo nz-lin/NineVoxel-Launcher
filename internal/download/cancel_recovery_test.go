@@ -102,6 +102,69 @@ func TestStartCancelsPersistedQueuedTasks(t *testing.T) {
 	}
 }
 
+// TestStartRepairsCompletedPlanWithQueuedChild 复现旧版本留下的真实不一致：
+// 父计划已 completed，而同一计划仍有 queued 子任务。启动收敛子任务时还必须
+// 把父任务改为 cancelled，更新要同步落库，避免界面继续显示「已完成」。
+func TestStartRepairsCompletedPlanWithQueuedChild(t *testing.T) {
+	ctx := context.Background()
+	store := newMemoryTaskStore()
+	tasks := []Task{
+		{ID: "old-plan", TaskType: TaskTypePlan, State: StateCompleted, ExpectedSize: 2, DownloadedSize: 2},
+		{ID: "old-child-done", ParentTaskID: "old-plan", TaskType: TaskTypeLibrary, State: StateCompleted},
+		{ID: "old-child-queued", ParentTaskID: "old-plan", TaskType: TaskTypeLibrary, State: StateQueued},
+	}
+	for _, task := range tasks {
+		if err := store.Save(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue := NewQueue(QueueOptions{Store: store})
+	if err := queue.Start(ctx); err != nil {
+		t.Fatalf("队列启动失败：%s", err.Code)
+	}
+	defer queue.Close()
+
+	loaded, err := store.LoadAll(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := make(map[string]Task, len(loaded))
+	for _, task := range loaded {
+		byID[task.ID] = task
+	}
+	if byID["old-plan"].State != StateCancelled {
+		t.Fatalf("父计划应随 queued 子任务降为 cancelled，实际 %s", byID["old-plan"].State)
+	}
+	if byID["old-child-queued"].State != StateCancelled {
+		t.Fatalf("历史 queued 子任务应为 cancelled，实际 %s", byID["old-child-queued"].State)
+	}
+	if active := queue.List(DownloadTaskFilter{States: activeTransferStates, Limit: 100}); active.Total != 0 {
+		t.Fatalf("启动后不应残留活跃任务：%+v", active.Tasks)
+	}
+}
+
+// TestLateChildCancellationRepairsCompletedParent 覆盖运行中修复：父任务曾经
+// completed，随后清理取消尚未结束的子任务时，父任务必须同步降级。
+func TestLateChildCancellationRepairsCompletedParent(t *testing.T) {
+	queue := newTestQueue(t, QueueOptions{})
+	queue.mu.Lock()
+	queue.tasks["parent"] = &Task{ID: "parent", TaskType: TaskTypePlan, State: StateCompleted, ExpectedSize: 2, DownloadedSize: 2}
+	queue.tasks["completed"] = &Task{ID: "completed", ParentTaskID: "parent", TaskType: TaskTypeLibrary, State: StateCompleted}
+	queue.tasks["queued"] = &Task{ID: "queued", ParentTaskID: "parent", TaskType: TaskTypeLibrary, State: StateQueued}
+	queue.mu.Unlock()
+
+	if _, err := queue.Cancel("queued"); err != nil {
+		t.Fatalf("取消失败：%s", err.Code)
+	}
+	parent, _ := queue.snapshotOf("parent")
+	if parent.State != StateCancelled {
+		t.Fatalf("迟到的子任务取消应把 completed 父任务修正为 cancelled，实际 %s", parent.State)
+	}
+	if active := queue.List(DownloadTaskFilter{States: activeTransferStates, Limit: 100}); active.Total != 0 {
+		t.Fatalf("清理后有余留活跃任务：%+v", active.Tasks)
+	}
+}
+
 // TestCancelOperationClearsQueuedAndRetryAfterRestart 复现真实验收场景：
 // 安装计划一部分在下载、一部分还在 queued；取消后所有任务进入 cancelled，
 // 重启后计数归零，重试创建全新的计划并完成。

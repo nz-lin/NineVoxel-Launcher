@@ -72,6 +72,8 @@ type ProcessorFailure struct {
 	Reason string `json:"reason"`
 	// DiagnosticFile 是完整诊断落盘的相对路径（相对数据根）；写入失败时为空。
 	DiagnosticFile string `json:"diagnosticFile,omitempty"`
+	// RelatedFiles 是从将被清理的临时目录抢救出的 hs_err/replay 等关联文件。
+	RelatedFiles []string `json:"relatedFiles,omitempty"`
 }
 
 // processorAttempt 是单次 Java 进程执行的原始结果。
@@ -339,6 +341,9 @@ func formatProcessorFailureReport(diagnostic ProcessorFailure) string {
 	fmt.Fprintf(&builder, "reason: %s\n", diagnostic.Reason)
 	if diagnostic.DiagnosticFile != "" {
 		fmt.Fprintf(&builder, "diagnosticFile: %s\n", diagnostic.DiagnosticFile)
+	}
+	for _, related := range diagnostic.RelatedFiles {
+		fmt.Fprintf(&builder, "relatedFile: %s\n", related)
 	}
 	builder.WriteString("\n[processor args]\n")
 	for _, arg := range diagnostic.ProcessorArgs {

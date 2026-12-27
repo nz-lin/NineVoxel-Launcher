@@ -161,6 +161,8 @@ type InstanceService struct {
 	// installCancels / installDone 用于在删除实例时停止正在进行的安装。
 	installCancels map[string]context.CancelFunc
 	installDone    map[string]chan struct{}
+	// installLimiter 是跨所有新建/重试/批量入口的全局安装闸门；重试优先于批量等待者。
+	installLimiter *installLimiter
 	// reconciledNames 记录最近一次完整对账时的活跃实例目录名集合。
 	reconciledNames string
 	// verificationCache 是核心完整性核验的持久化缓存（见 verification.go）。
@@ -173,6 +175,24 @@ type InstanceService struct {
 	verificationGates map[string]chan struct{}
 	// verificationLaunchActive 阻止列表轮询在正式启动核验期间排入第二次扫描。
 	verificationLaunchActive map[string]int
+	// verificationPriority 标记用户刚触发重试/安装的实例，使其核验排在普通刷新之前。
+	verificationPriority map[string]bool
+	// verificationMu 保护全局核验调度队列与运行计数，不阻塞 s.mu。
+	verificationMu     sync.Mutex
+	verificationActive int
+	verificationBatch  int
+	verificationHigh   []*coreVerificationTask
+	verificationLow    []*coreVerificationTask
+	// verificationCacheFlushTimer 是合并后台核验缓存的延迟落盘定时器（受 s.mu 保护）。
+	verificationCacheFlushTimer *time.Timer
+	// verificationCacheFlushToken 标识当前有效的计时器回调。已触发但尚未取得
+	// s.mu 的旧回调会因 token 不匹配直接退出，避免重复 Done 或写入过期快照。
+	verificationCacheFlushToken uint64
+	// verificationPersistMu 串行化缓存文件提交；避免延迟快照与主动失效互相覆盖。
+	verificationPersistMu sync.Mutex
+	// verificationCacheRevision 在每次缓存内容变化时递增，后台快照提交前据此
+	// 判断是否已过期，过期则放弃写入。
+	verificationCacheRevision uint64
 }
 
 var openInstanceDirectory = func(target string) error { return platform.Current.Directory.OpenDirectory(target) }
@@ -333,8 +353,8 @@ func validConfig(c Config) (Config, error) {
 	c.LoaderVersion = strings.TrimSpace(c.LoaderVersion)
 	if kind == loader.KindVanilla {
 		c.LoaderVersion = ""
-	} else if _, versionErr := loader.VersionID(kind, c.MCVersion, c.LoaderVersion); versionErr != nil {
-		return c, versionErr
+	} else if supportErr := loader.CheckInstallTarget(kind, c.MCVersion, c.LoaderVersion); supportErr != nil {
+		return c, errors.New(supportErr.Message)
 	}
 	// 三种覆盖模式的校验与归一化：模式决定取值是否参与启动，
 	// 非当前模式的字段会被清空，避免存储里出现误导性的组合。
@@ -383,6 +403,10 @@ func (s *InstanceService) listLocked() (List, error) {
 	//
 	// 只改返回值、不回写存储：列表是只读操作，回写会让一次查询变成写事务，
 	// 也会把「核心暂时不可访问」误记成「实例未安装」。
+	// 一次列表可能同时发现数百个过期缓存。先收集完整批次再按优先级派发，
+	// 否则数据库排序靠前的普通任务会先占满 worker，刚重试的目标反而排后。
+	s.beginCoreVerificationBatch()
+	defer s.endCoreVerificationBatch()
 	for index := range result.Items {
 		result.Items[index] = s.withActualInstallState(result.Items[index])
 		result.Items[index] = s.fillContentStats(result.Items[index])
@@ -1140,6 +1164,10 @@ func (s *InstanceService) deleteInstanceLocked(item Instance) (List, error) {
 }
 
 func (s *InstanceService) InstallInstance(req IDRequest) (Instance, error) {
+	return s.installInstance(req, true)
+}
+
+func (s *InstanceService) installInstance(req IDRequest, highPriority bool) (Instance, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
@@ -1149,12 +1177,12 @@ func (s *InstanceService) InstallInstance(req IDRequest) (Instance, error) {
 	if err != nil {
 		return Instance{}, err
 	}
-	return s.startInstallLocked(item)
+	return s.startInstallLocked(item, highPriority)
 }
 
 // startInstallLocked marks an instance as installing and starts its worker.
 // The caller must hold s.mu and must have completed path validation.
-func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
+func (s *InstanceService) startInstallLocked(item Instance, highPriority bool) (Instance, error) {
 	if item.InstallationState == "installing" {
 		return item, nil
 	}
@@ -1164,11 +1192,22 @@ func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 	if _, err := s.gameDir(item); err != nil {
 		return Instance{}, err
 	}
+	if kind, parseErr := loader.ParseKind(item.Loader); parseErr == nil {
+		if kind != loader.KindVanilla {
+			if supportErr := loader.CheckInstallTarget(kind, item.MCVersion, item.LoaderVersion); supportErr != nil {
+				return Instance{}, errors.New(supportErr.Message)
+			}
+		}
+	} else {
+		return Instance{}, errors.New("请选择有效的游戏核心或模组加载器")
+	}
 	item.InstallationState = "installing"
 	item.InstallationError = ""
 	item.InstallationProgress = 0
 	item.InstallTaskID = ""
 	item.InstallationStage = &InstallationStage{Phase: installQueued, StartedAtMS: time.Now().UnixMilli()}
+	s.ensureVerificationMapsLocked()
+	s.verificationPriority[item.ID] = true
 	if err := s.saveLocked(item); err != nil {
 		return Instance{}, err
 	}
@@ -1180,6 +1219,9 @@ func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 	done := make(chan struct{})
 	s.installCancels[item.ID] = cancelInstall
 	s.installDone[item.ID] = done
+	if s.installLimiter == nil {
+		s.installLimiter = newInstallLimiter(batchInstallConcurrency)
+	}
 	s.workers.Add(1)
 	go func() {
 		defer s.workers.Done()
@@ -1195,11 +1237,21 @@ func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 			}
 			s.mu.Unlock()
 		}()
-		install := s.installer
-		if install == nil {
-			install = s.install
+		var err error
+		if s.installLimiter.acquire(installCtx, highPriority) {
+			defer s.installLimiter.release()
+			install := s.installer
+			if install == nil {
+				install = s.install
+			}
+			err = install(installCtx, item)
+		} else {
+			err = context.Canceled
 		}
-		err := install(installCtx, item)
+		// 安装失败或取消时，安装器可能已经排入了后续下载计划。必须在 worker
+		// 结束前取消整个操作组，否则父任务已失败、子任务却仍 queued，重试还会
+		// 叠加旧任务。CancelOperation 幂等，删除实例路径重复取消是安全的。
+		_ = download.CancelDownloadOperation(item.ID)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		latest, readErr := s.getLocked(item.ID)

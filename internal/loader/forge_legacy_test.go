@@ -248,6 +248,35 @@ func TestPlanForgeInstallLegacyExtractsUniversalAndNormalizesLibraries(t *testin
 	}
 }
 
+// TestPlanForgeInstallLegacyAcceptsVersionInfoIDMatchingInstallTarget 覆盖
+// 1.6.1 官方安装器：versionInfo.id 为 Forge8.9.0.775，既无 MC 前缀也没有
+// inheritsFrom，但与 install.target 一致，必须按安装目标确认而不是误判损坏。
+func TestPlanForgeInstallLegacyAcceptsVersionInfoIDMatchingInstallTarget(t *testing.T) {
+	const mc = "1.6.1"
+	const loaderVersion = "8.9.0.775"
+	const legacyID = "Forge8.9.0.775"
+	universalBytes := []byte("forge-1.6.1-universal")
+	installPath := "net.minecraftforge:minecraftforge:" + loaderVersion
+	profile, entry, _, _ := legacyProfile(mc, loaderVersion, legacyID, []map[string]any{
+		{"name": installPath},
+	})
+	profile["install"].(map[string]any)["path"] = installPath
+	delete(profile["versionInfo"].(map[string]any), "inheritsFrom")
+	installer := buildLegacyForgeInstaller(t, profile, entry, universalBytes)
+	root, vanillaJar := prepareRoot(t, mc)
+	legacyMockMetadata(t, "", universalBytes)
+
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	if planErr != nil {
+		t.Fatalf("1.6.1 官方旧格式应可规划：%s", planErr.Message)
+	}
+	defer CleanupTempDir(plan)
+	if !plan.Legacy || plan.LoaderVersion != loaderVersion ||
+		plan.VersionID != "1.6.1-forge-8.9.0.775" || len(plan.ExtractedArtifacts) != 1 {
+		t.Fatalf("旧 Forge 计划异常：%+v", plan)
+	}
+}
+
 func nativesMap(natives map[string]any) map[string]string {
 	result := make(map[string]string, len(natives))
 	for key, value := range natives {
@@ -257,7 +286,7 @@ func nativesMap(natives map[string]any) map[string]string {
 	return result
 }
 
-func TestPlanForgeInstallLegacyRejectsEmbeddedHashMismatch(t *testing.T) {
+func TestPlanForgeInstallLegacyUsesEmbeddedUniversalInsteadOfRemoteClassifierHash(t *testing.T) {
 	const mc = "1.7.10"
 	const loaderVersion = "10.13.4.1614-1.7.10"
 	universalBytes := []byte("legacy-universal-jar-payload")
@@ -268,16 +297,16 @@ func TestPlanForgeInstallLegacyRejectsEmbeddedHashMismatch(t *testing.T) {
 	root, vanillaJar := prepareRoot(t, mc)
 
 	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
-	if planErr == nil || !strings.Contains(planErr.Message, "校验失败") {
-		t.Fatalf("内嵌 jar 哈希不符必须拒绝，实际 %v", planErr)
+	if planErr != nil {
+		t.Fatalf("官方安装器内嵌 universal 不应再与远程 classifier 哈希比较: %v", planErr)
 	}
 	target := filepath.Join(root, "libraries", "net", "minecraftforge", "forge", mc+"-"+loaderVersion, "forge-"+mc+"-"+loaderVersion+".jar")
-	if _, statErr := os.Stat(target); !os.IsNotExist(statErr) {
-		t.Fatalf("校验失败后不应落下 universal jar：%v", statErr)
+	if info, statErr := os.Stat(target); statErr != nil || info.Size() != int64(len(universalBytes)) {
+		t.Fatalf("应从已校验的官方安装器提取内嵌 universal：%v", statErr)
 	}
 	matches, _ := filepath.Glob(filepath.Join(filepath.Dir(target), ".forge-universal-*"))
 	if len(matches) != 0 {
-		t.Fatalf("校验失败后残留临时文件：%v", matches)
+		t.Fatalf("提取后残留临时文件：%v", matches)
 	}
 }
 

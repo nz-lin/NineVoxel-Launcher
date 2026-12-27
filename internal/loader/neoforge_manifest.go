@@ -35,6 +35,14 @@ func EnsureNeoForgePatchedManifest(root, loaderVersion string) (bool, error) {
 	if resolveErr != nil {
 		return false, errors.New("NeoForge 补丁客户端路径无效")
 	}
+	// 只有新布局（processor 产出 minecraft-client-patched）才使用该修复。
+	// 1.20.1–1.21.8 等旧 NeoForge 安装器产出的是 neoforge-<版本>-client.jar，
+	// 不存在此路径是正常的旧布局，不能当成文件损坏让安装失败。
+	if _, statErr := os.Stat(absolute); os.IsNotExist(statErr) {
+		return false, nil
+	} else if statErr != nil {
+		return false, errors.New("无法访问 NeoForge 补丁客户端")
+	}
 	return ensureZipMainManifestAttribute(absolute, neoForgeDistsAttribute, "client")
 }
 

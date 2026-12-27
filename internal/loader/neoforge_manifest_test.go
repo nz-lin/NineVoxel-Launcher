@@ -108,3 +108,17 @@ func TestEnsureNeoForgePatchedManifestRejectsJarWithoutManifest(t *testing.T) {
 		t.Fatal("没有 MANIFEST.MF 的损坏 jar 应明确失败")
 	}
 }
+
+func TestEnsureNeoForgePatchedManifestIgnoresLegacyLayout(t *testing.T) {
+	root := t.TempDir()
+	// 旧布局只有 neoforge-<版本>-client.jar；不存在新布局的 patched 文件。
+	legacyPath := filepath.Join(root, "libraries", "net", "neoforged", "neoforge", "21.8.57", "neoforge-21.8.57-client.jar")
+	writeTestJar(t, legacyPath, map[string][]byte{"META-INF/MANIFEST.MF": []byte("Manifest-Version: 1.0\r\n\r\n")})
+	changed, err := EnsureNeoForgePatchedManifest(root, "21.8.57")
+	if err != nil || changed {
+		t.Fatalf("旧布局缺少新文件应直接跳过，changed=%v err=%v", changed, err)
+	}
+	if _, statErr := os.Stat(legacyPath); statErr != nil {
+		t.Fatalf("旧布局产物不应被移动或删除: %v", statErr)
+	}
+}

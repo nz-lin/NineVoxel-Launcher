@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
@@ -42,6 +43,9 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 	loaderVersion, err = validateLoaderVersion(loaderVersion)
 	if err != nil {
 		return Installer{}, inputError(err.Error())
+	}
+	if kind == KindForge && forgeCatalogUnavailable(mc) {
+		return Installer{}, unavailableError("该 Forge 版本没有可用的官方安装器，暂不支持自动安装。")
 	}
 	root, rootErr := installerDataRoot()
 	if rootErr != nil {
@@ -87,6 +91,14 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 		}
 	}
 	if checksumErr != nil {
+		if kind == KindForge {
+			var statusErr *metadataHTTPStatusError
+			if errors.As(checksumErr, &statusErr) && statusErr.status == http.StatusNotFound {
+				// 官方 Maven 对不存在安装器的旧 coordinate 返回 404；这是
+				// 版本能力缺失，不应标成可重试网络错误诱导反复重试。
+				return Installer{}, unavailableError("该 Forge 版本没有可用的官方安装器，暂不支持自动安装。")
+			}
+		}
 		return Installer{}, installerError("无法获取官方安装器校验和，请检查网络后重试。", true)
 	}
 	checksum, err := parseSHA1(checksumBody)
@@ -124,6 +136,30 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 		VersionID:     expectedID,
 		LoaderVersion: resolvedVersion,
 	}, nil
+}
+
+// forgeCatalogUnavailable 返回官方 Maven 不提供可安装 installer 的旧 Forge
+// 区间。1.1–1.5.1 的版本目录只有运行库/旧构建，没有可下载的官方安装器；
+// 1.5.2 起官方 installer 可用。此判定用于统一预检与目录过滤，避免创建后才
+// 在下载阶段反复得到 404。
+func forgeCatalogUnavailable(minecraftVersion string) bool {
+	parts := strings.Split(strings.TrimSpace(minecraftVersion), ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return false
+	}
+	numbers := make([]int, len(parts))
+	for index, part := range parts {
+		value, err := strconv.Atoi(part)
+		if err != nil || value < 0 {
+			return false
+		}
+		numbers[index] = value
+	}
+	patch := 0
+	if len(numbers) == 3 {
+		patch = numbers[2]
+	}
+	return numbers[0] == 1 && (numbers[1] < 5 || numbers[1] == 5 && patch <= 1)
 }
 
 func installerCoordinates(kind Kind, minecraftVersion, loaderVersion string) (groupPath, coordinate, fileName, versionID string, err error) {

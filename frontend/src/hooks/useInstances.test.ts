@@ -15,6 +15,7 @@ vi.mock('../services/instance', () => ({
 import {
   INSTANCE_LIST_TIMEOUT_MESSAGE,
   INSTANCE_POLL_INTERVAL_MS,
+  VERIFICATION_POLL_INTERVAL_MS,
   useInstances,
 } from './useInstances'
 
@@ -130,7 +131,7 @@ describe('useInstances 加载、错误、超时与轮询', () => {
     expect(result.current.error).toBeNull()
   })
 
-  it('后台核验进行中触发低保真轮询，核验完成后停止；installing 同样轮询', async () => {
+  it('纯后台核验只做低频轮询，安装中保持高频轮询', async () => {
     vi.useFakeTimers()
     list
       .mockResolvedValueOnce({
@@ -146,9 +147,14 @@ describe('useInstances 加载、错误、超时与轮询', () => {
     expect(result.current.instances[0].verificationInProgress).toBe(true)
     expect(list).toHaveBeenCalledTimes(1)
 
-    // 正在核验：一个轮询间隔后重新读取并更新为 ok。
+    // 纯后台核验不再使用安装的 800ms 高频轮询。
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(INSTANCE_POLL_INTERVAL_MS)
+      await vi.advanceTimersByTimeAsync(INSTANCE_POLL_INTERVAL_MS * 2)
+    })
+    expect(list).toHaveBeenCalledTimes(1)
+    // 到达低频间隔后重新读取并更新为 ok。
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(VERIFICATION_POLL_INTERVAL_MS - INSTANCE_POLL_INTERVAL_MS * 2)
     })
     await flush()
     expect(result.current.instances[0].verificationStatus).toBe('ok')
@@ -157,7 +163,7 @@ describe('useInstances 加载、错误、超时与轮询', () => {
 
     // 核验结束后不再轮询。
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(INSTANCE_POLL_INTERVAL_MS * 4)
+      await vi.advanceTimersByTimeAsync(VERIFICATION_POLL_INTERVAL_MS * 2)
     })
     expect(list).toHaveBeenCalledTimes(2)
 

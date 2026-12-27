@@ -198,7 +198,7 @@ func (s *InstanceService) queueBatchInstallationsLocked(ids []string) {
 					if s.ctx.Err() != nil {
 						continue
 					}
-					if _, err := s.InstallInstance(IDRequest{InstanceID: id}); err != nil {
+					if _, err := s.installInstance(IDRequest{InstanceID: id}, false); err != nil {
 						continue
 					}
 					s.mu.Lock()

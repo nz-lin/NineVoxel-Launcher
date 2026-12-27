@@ -330,6 +330,9 @@ func resolveForgeLoaderVersionAlias(ctx context.Context, root, minecraftVersion,
 }
 
 func listForgeVersions(ctx context.Context, root string, minecraftVersion string) ([]Version, bool, error) {
+	if forgeCatalogUnavailable(minecraftVersion) {
+		return []Version{}, false, nil
+	}
 	promotionsBody, promotionsStale, promotionsErr := fetchMetadataDocument(
 		ctx, root, KindForge, minecraftVersion, "promotions",
 		"https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json",
@@ -418,6 +421,11 @@ func listNeoForgeVersions(ctx context.Context, root string, minecraftVersion str
 		if !strings.HasPrefix(coordinate, prefix) {
 			continue
 		}
+		// 前缀之后只允许一个构建号段（可带 -beta）。防止更细的 Minecraft
+		// 补丁版本加载器被更宽泛的基础版本误选，例如 26.4.1.7-beta 配给 26.4。
+		if suffix := strings.TrimPrefix(coordinate, prefix); suffix == "" || strings.Contains(suffix, ".") {
+			continue
+		}
 		version, err := validateLoaderVersion(strings.TrimPrefix(coordinate, displayPrefix))
 		if err != nil {
 			continue
@@ -457,9 +465,10 @@ func neoForgeCatalog(minecraftVersion string) (groupPath, prefix, displayPrefix 
 	}
 
 	// Minecraft 1.x used NeoForge's minor.patch line (1.21.1 -> 21.1.x).
-	// Newer year-based releases use the complete Minecraft version as the
-	// NeoForge prefix (26.3 -> 26.3.x), while the loader version itself keeps
-	// the full coordinate used by the installer artifact.
+	// Newer year-based releases encode the complete Minecraft version with a
+	// zero-padded missing patch: 26.3 -> 26.3.0.<build>, 26.4.1 -> 26.4.1.<build>.
+	// The final component after this prefix is the NeoForge build number only;
+	// browsing 26.4 must never offer 26.4.1.x (a patch-specific loader).
 	if numbers[0] == 1 {
 		minor := numbers[1]
 		if minor < 20 {
@@ -479,6 +488,9 @@ func neoForgeCatalog(minecraftVersion string) (groupPath, prefix, displayPrefix 
 		}
 	} else {
 		prefix = minecraftVersion + "."
+		if len(parts) == 2 {
+			prefix = minecraftVersion + ".0."
+		}
 	}
 	return "neoforge", prefix, "", true
 }

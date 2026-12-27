@@ -35,6 +35,43 @@ func TestInstallerCoordinates(t *testing.T) {
 	}
 }
 
+func TestForgeCatalogUnavailableRange(t *testing.T) {
+	for _, mc := range []string{"1.1", "1.2.5", "1.4.7", "1.5", "1.5.1"} {
+		if !forgeCatalogUnavailable(mc) {
+			t.Errorf("Forge %s 没有官方安装器，应标记为不可用", mc)
+		}
+	}
+	for _, mc := range []string{"1.5.2", "1.6.1", "1.10.2", "1.21.4", "26.1.2"} {
+		if forgeCatalogUnavailable(mc) {
+			t.Errorf("Forge %s 不应被静态预检拦截", mc)
+		}
+	}
+}
+
+func TestPrepareInstallerStopsUnavailableForgeBeforeNetwork(t *testing.T) {
+	appErr := func() *Error {
+		_, result := PrepareInstaller(context.Background(), KindForge, "1.5.1", "7.7.2.682")
+		return result
+	}()
+	if appErr == nil || appErr.Code != ErrorCodeUnavailable || appErr.Retryable {
+		t.Fatalf("旧 Forge 预检应为不可重试的不可用错误，实际 %+v", appErr)
+	}
+}
+
+func TestPrepareInstallerMapsOfficial404ToUnavailable(t *testing.T) {
+	root := t.TempDir()
+	originalRoot := installerDataRoot
+	installerDataRoot = func() (string, *artifact.Error) { return root, nil }
+	t.Cleanup(func() { installerDataRoot = originalRoot })
+	metadataTestStatusClient(t, map[string]metadataReply{
+		forgeMavenMetadataURL: {status: http.StatusOK, body: `<metadata><versioning><versions></versions></versioning></metadata>`},
+	})
+	_, appErr := PrepareInstaller(context.Background(), KindForge, "1.5.2", "7.8.1.738")
+	if appErr == nil || appErr.Code != ErrorCodeUnavailable || appErr.Retryable {
+		t.Fatalf("官方 Maven 404 应标为不可用而非网络重试，实际 %+v", appErr)
+	}
+}
+
 func TestParseSHA1(t *testing.T) {
 	want := strings.Repeat("a", 40)
 	for _, body := range []string{want, "  " + strings.ToUpper(want) + "  archive.jar\n", "sha1=" + want} {

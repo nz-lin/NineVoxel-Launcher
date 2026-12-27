@@ -220,6 +220,38 @@ func TestListNeoForgeVersionsKeepsModernInstallerCoordinate(t *testing.T) {
 	}
 }
 
+func TestListNeoForgeYearVersionsRequireExactMinecraftVersion(t *testing.T) {
+	metadataTestClient(t, map[string]string{
+		"https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml": `<metadata><versioning><versions>` +
+			`<version>26.4.1.7-beta</version><version>26.4.0.55</version>` +
+			`<version>26.1.2.130</version><version>26.1.1.15-beta</version><version>26.1.0.42</version>` +
+			`<version>21.11.48</version></versions></versioning></metadata>`,
+	})
+	for _, tc := range []struct {
+		mc   string
+		want []string
+	}{
+		{"26.4", []string{"26.4.0.55"}},
+		{"26.4.1", []string{"26.4.1.7-beta"}},
+		{"26.1", []string{"26.1.0.42"}},
+		{"26.1.1", []string{"26.1.1.15-beta"}},
+		{"26.1.2", []string{"26.1.2.130"}},
+		{"26.1.3", nil},
+	} {
+		versions, _, err := listNeoForgeVersions(context.Background(), t.TempDir(), tc.mc)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.mc, err)
+		}
+		got := make([]string, 0, len(versions))
+		for _, version := range versions {
+			got = append(got, version.Version)
+		}
+		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+			t.Fatalf("%s 得到 %v，期望 %v", tc.mc, got, tc.want)
+		}
+	}
+}
+
 // ===== 加载器不支持版本的归一化 =====
 
 func profileLoaderCatalogEndpoint(kind Kind, minecraftVersion string) string {
@@ -483,6 +515,16 @@ func TestListForgeVersionsDoesNotInventMissingPromotionWithMetadata(t *testing.T
 	}
 	if len(versions) != 1 || versions[0].Version != "47.3.12" || !versions[0].Recommended {
 		t.Fatalf("元数据可用时不应添加不存在的 promotion：%+v", versions)
+	}
+}
+
+func TestListForgeVersionsOmitsVersionsWithoutOfficialInstaller(t *testing.T) {
+	metadataTestStatusClient(t, map[string]metadataReply{})
+	for _, mc := range []string{"1.1", "1.4.7", "1.5.1"} {
+		versions, stale, err := listForgeVersions(context.Background(), t.TempDir(), mc)
+		if err != nil || stale || len(versions) != 0 {
+			t.Fatalf("Forge %s 不应出现在可选目录：versions=%+v stale=%v err=%v", mc, versions, stale, err)
+		}
 	}
 }
 

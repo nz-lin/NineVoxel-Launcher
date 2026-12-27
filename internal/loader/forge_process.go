@@ -126,8 +126,24 @@ func RunForgeProcessors(ctx context.Context, javaPath string, plan ForgeInstallP
 		outcome.Timeout = deadlineExceeded
 		outcome.Canceled = errors.Is(ctx.Err(), context.Canceled)
 		cancelStep()
+		// 本地内存不足是瞬时资源问题，最多自动重试一次；其它 processor 失败
+		// 仍原样报告，避免重复执行有副作用的步骤。
+		if outcome.Err != nil && !outcome.Timeout && !outcome.Canceled && isNativeMemoryFailure(outcome) && ctx.Err() == nil {
+			loaderLog.Warn("加载器 processor 本地内存不足，有限重试一次", logging.Fields{
+				Event: "loader.processor.memory_retry", Attributes: map[string]string{"index": strconv.Itoa(index + 1), "processor": step.JarCoordinate},
+			})
+			retryCtx, retryCancel := context.WithTimeout(ctx, processorTimeout)
+			retryOutcome := runProcessor(retryCtx, javaPath, workDir, mainClass, classpath, step.Args)
+			retryOutcome.Timeout = errors.Is(retryCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
+			retryOutcome.Canceled = errors.Is(ctx.Err(), context.Canceled)
+			retryCancel()
+			outcome = retryOutcome
+		}
 		if outcome.Err != nil {
 			diagnostic := buildProcessorFailure(plan, step, index, total, javaPath, javaMajor, workDir, classpath, outcome)
+			if isNativeMemoryFailure(outcome) {
+				diagnostic.RelatedFiles = preserveNativeMemoryReports(plan, index+1)
+			}
 			diagnostic = resolveAndWriteProcessorFailure(plan, diagnostic)
 			recordProcessorFailureLog(diagnostic)
 			return processorFailureError(plan, diagnostic, true)

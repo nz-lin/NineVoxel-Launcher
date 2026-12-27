@@ -226,13 +226,17 @@ func Options(in Bootstrap) application.Options {
 		if globalPath := settings.StringSetting(settings.KeyLaunchJavaPath, ""); globalPath != "" {
 			return globalPath, nil
 		}
-		// 没有显式配置时按版本要求自动匹配：安装器对 Java 版本同样敏感。
+		// 没有显式配置时按版本要求自动匹配：安装器对 Java 版本同样敏感，
+		// Java 16 可由更高的兼容版本运行安装器，游戏启动仍单独严格匹配。
 		if major := launch.RequiredJavaMajorForVersion(mcVersion); major > 0 {
-			if path, majorErr := runtime.ResolveRuntimeExecutableExactMajor(major); majorErr == nil {
+			if path, majorErr := runtime.ResolveRuntimeExecutableForInstaller(major); majorErr == nil {
 				return path, nil
 			}
-			// 严格匹配：缺少要求的大版本时不得静默用更高版本运行安装器
-			// （processor 行为与版本声明不一致时失败原因会被掩盖）。
+			// 除 Java 16 会优先使用兼容的更高版本外，其它要求仍严格匹配；
+			// 不允许低于要求的大版本，以免掩盖 processor 的版本要求。
+			if major == 16 {
+				return "", fmt.Errorf("该版本需要 Java 16 或更高的兼容运行时，请先安装 Java 16 或 Java 17")
+			}
 			return "", fmt.Errorf("该版本需要 Java %d 才能运行加载器安装器，请先安装或指定 Java %d", major, major)
 		}
 		return runtime.ResolveSelectedRuntimeExecutable()

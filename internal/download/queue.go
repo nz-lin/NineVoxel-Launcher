@@ -339,8 +339,16 @@ func (q *Queue) Start(ctx context.Context) *Error {
 			q.tasks[task.ID] = &copied
 			q.seq[task.ID] = int64(index)
 		}
+		// 历史数据中可能存在「父已完成、子仍 queued」的旧不一致。上面把 queued
+		// 收敛为 cancelled 后，已完成父任务也必须按全部子任务重新聚合，不能继续
+		// 以 completed 展示一个还有取消/未完成子项的计划。
+		repaired := q.repairCompletedParentsLocked(nowMs)
 		q.mu.Unlock()
 		for _, task := range cancelled {
+			q.persist(task)
+			q.emit(task)
+		}
+		for _, task := range repaired {
 			q.persist(task)
 			q.emit(task)
 		}
@@ -354,6 +362,56 @@ func (q *Queue) Start(ctx context.Context) *Error {
 		q.loop()
 	}()
 	return nil
+}
+
+// repairCompletedParentsLocked 修正载入历史中停在 completed 的不一致父计划。
+// 仅在至少一个子任务非 completed 时改成 cancelled 或 failed，并保留失败原因。
+func (q *Queue) repairCompletedParentsLocked(nowMs int64) []Task {
+	repaired := make([]Task, 0)
+	for _, parent := range q.tasks {
+		if parent.TaskType != TaskTypePlan || parent.State != StateCompleted {
+			continue
+		}
+		total, completed, failed, cancelled := 0, 0, 0, 0
+		failureCode, failureMessage := "", ""
+		for _, child := range q.tasks {
+			if child.ParentTaskID != parent.ID {
+				continue
+			}
+			total++
+			switch child.State {
+			case StateCompleted:
+				completed++
+			case StateFailed:
+				failed++
+				if failureCode == "" {
+					failureCode = child.ErrorCode
+					failureMessage = child.ErrorMessageSafe
+				}
+			case StateCancelled:
+				cancelled++
+			}
+		}
+		// 只修正所有子任务都已终态的旧记录；仍有历史运行中任务时留给
+		// 正常的恢复流程处理，不能提前把父任务改成 cancelled 造成新不一致。
+		if total == 0 || completed == total || completed+failed+cancelled < total {
+			continue
+		}
+		if failed > 0 {
+			parent.State = StateFailed
+			parent.ErrorCode = failureCode
+			parent.ErrorMessageSafe = failureMessage
+		} else {
+			parent.State = StateCancelled
+			parent.ErrorCode = ""
+			parent.ErrorMessageSafe = ""
+		}
+		parent.UpdatedAtMs = nowMs
+		parent.CompletedAtMs = nowMs
+		parent.SpeedBytesPerSecond = 0
+		repaired = append(repaired, *parent)
+	}
+	return repaired
 }
 
 // Close 停止调度循环并等待退出。
@@ -1022,22 +1080,32 @@ func (q *Queue) bumpParent(id string) {
 	)
 	parent.DownloadedSize = int64(completed)
 	parent.ExpectedSize = int64(total)
-	if total > 0 && completed+failed+cancelled >= total && !IsTerminal(parent.State) {
+	if total > 0 && completed+failed+cancelled >= total {
 		// 父任务的终态按子任务结果聚合：有失败则 failed，全被取消则 cancelled，
 		// 否则 completed。这样界面只需看父任务就能判断整批的结局。
+		desired := StateCompleted
 		switch {
 		case failed > 0:
-			parent.State = StateFailed
-			parent.ErrorCode = failureCode
-			parent.ErrorMessageSafe = failureMessage
+			desired = StateFailed
 		case cancelled > 0:
-			parent.State = StateCancelled
-		default:
-			parent.State = StateCompleted
+			desired = StateCancelled
 		}
-		parent.UpdatedAtMs = q.now()
-		parent.CompletedAtMs = parent.UpdatedAtMs
-		parent.SpeedBytesPerSecond = 0
+		// 已完成计划在收尾时可能被后来的清理取消子任务。若父任务此时仍是
+		// completed，应允许按真实子任务结果降为 failed/cancelled；其它终态
+		// 不回退（尤其失败原因不能被后来的取消抹掉）。
+		if !IsTerminal(parent.State) || (parent.State == StateCompleted && desired != StateCompleted) {
+			parent.State = desired
+			if desired == StateFailed {
+				parent.ErrorCode = failureCode
+				parent.ErrorMessageSafe = failureMessage
+			} else {
+				parent.ErrorCode = ""
+				parent.ErrorMessageSafe = ""
+			}
+			parent.UpdatedAtMs = q.now()
+			parent.CompletedAtMs = parent.UpdatedAtMs
+			parent.SpeedBytesPerSecond = 0
+		}
 	}
 	parent.UpdatedAtMs = q.now()
 	snapshot := *parent

@@ -279,8 +279,18 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 		return ForgeInstallPlan{}, installerError("官方安装器的版本描述格式不正确。", false)
 	}
 
-	// spec 1 才是 processor 机制；其他 spec 值属于未知/不受支持的格式。
-	if *profile.Spec != 1 {
+	// 官方 1.13–1.16.5 安装器的 spec 为 0，但仍提供相同布局的 data 与
+	// processors；spec 1 是后续版本。两者都走同一套 processor 编排。只有
+	// 带处理器声明的 spec 0/1 可以继续；其它值或空旧格式仍明确拒绝。
+	if *profile.Spec != 0 && *profile.Spec != 1 {
+		return ForgeInstallPlan{}, installerError("该加载器版本使用旧的安装格式，暂不支持。", false)
+	}
+	if *profile.Spec == 0 && len(profile.Processors) == 0 {
+		// 1.12.2 的官方 spec 0 安装器没有 processors，但包含 version.json 与
+		// 内嵌 maven/ 加载器库；有库声明时走内嵌库适配，其余格式仍拒绝。
+		if len(versionDocument.Libraries) > 0 {
+			return planEmbeddedMavenForgeInstall(kind, root, profile, versionBody, archive.File)
+		}
 		return ForgeInstallPlan{}, installerError("该加载器版本使用旧的安装格式，暂不支持。", false)
 	}
 	if !safeVersionID(profile.Version) || !safeVersionID(versionDocument.ID) {
@@ -300,11 +310,15 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 	if !loaderOK {
 		return ForgeInstallPlan{}, installerError("官方安装器的版本标识与加载器版本不一致，文件可能已损坏。", false)
 	}
+	canonicalVersionID, canonicalErr := VersionID(kind, profile.Minecraft, loaderVersion)
+	if canonicalErr != nil {
+		return ForgeInstallPlan{}, installerError("官方安装器的版本标识无法规范化。", false)
+	}
 
 	plan := ForgeInstallPlan{
 		Kind:               kind,
 		Root:               root,
-		VersionID:          versionDocument.ID,
+		VersionID:          canonicalVersionID,
 		MCVersion:          profile.Minecraft,
 		LoaderVersion:      loaderVersion,
 		VersionJSON:        versionBody,

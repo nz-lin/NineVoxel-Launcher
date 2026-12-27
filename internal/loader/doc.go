@@ -10,6 +10,8 @@
 //   - 旧版 Forge（install_profile.json 只有 install + versionInfo、没有 spec/processors）
 //     不使用 processor：从安装器解出官方 universal jar 并按官方 SHA-1 校验，再把
 //     versionInfo 的 Maven 库补全下载信息后写入版本目录，无需运行安装器 Java。
+//     1.12.2 的 spec 0 无 processors 安装器则解出内嵌 maven/ 目录中声明的加载器库，
+//     并保留官方 version.json，同样不运行 Java。
 //
 // # 与官方安装器的关系
 //
@@ -37,7 +39,7 @@
 //     processor 完成）；
 //   - 不维护加载器元数据服务：不缓存「加载器 × 版本 × MC 版本」的成品描述，
 //     也不预生成产物；
-//   - 只支持旧版 Forge 的 install + versionInfo 格式；其他旧式 `spec != 1`
-//     或第三方中间格式（例如只带内嵌 Maven 仓库而不含 versionInfo 的安装器）
-//     仍不在支持范围内。
+//   - 旧式 Forge 支持无 spec 的 install + versionInfo、1.12.2 的内嵌 maven/ 格式，
+//     以及 1.13–1.16.5 带 processors 的 `spec: 0`。其它未知 spec 或缺少 version.json
+//     与内嵌库声明的中间格式仍不在支持范围内。
 package loader

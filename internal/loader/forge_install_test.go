@@ -22,6 +22,9 @@ import (
 
 // forgeFixture 描述一个合成的 Forge 安装器。
 type forgeFixture struct {
+	// spec 覆盖 install_profile 的格式版本；nil 默认 1。官方 1.13–1.16.5
+	// 使用 spec 0，但 data、processors 与 version.json 的布局相同。
+	spec *int
 	// processors 覆盖 install_profile 的 processors 数组。
 	processors []map[string]any
 	// data 覆盖 install_profile 的 data 对象。
@@ -35,8 +38,12 @@ type forgeFixture struct {
 // buildInstaller 按夹具生成一个可解析的安装器 zip。
 func buildInstaller(t *testing.T, versionID, mcVersion string, fixture forgeFixture) string {
 	t.Helper()
+	spec := 1
+	if fixture.spec != nil {
+		spec = *fixture.spec
+	}
 	profile := map[string]any{
-		"spec":       1,
+		"spec":       spec,
 		"profile":    "forge",
 		"version":    versionID,
 		"path":       "net.minecraftforge:forge:" + mcVersion + "-1.0:shim",
@@ -265,6 +272,39 @@ func TestPlanForgeInstallRejectsNonProcessorSpec(t *testing.T) {
 	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, path, vanillaJar)
 	if planErr == nil || !strings.Contains(planErr.Message, "旧的安装格式") {
 		t.Fatalf("应拒绝旧格式，实际 %v", planErr)
+	}
+}
+
+// TestPlanForgeInstallAcceptsSpecZeroWithProcessors 覆盖官方 1.13–1.16.5
+// 安装器：它们的 spec 为 0，但同样声明 data 与 processors，必须走现有编排。
+func TestPlanForgeInstallAcceptsSpecZeroWithProcessors(t *testing.T) {
+	stubProcessorJar(t)
+	root, vanillaJar := prepareRoot(t, "1.16.5")
+	specZero := 0
+	installer := buildInstaller(t, "1.16.5-forge-36.2.42", "1.16.5", forgeFixture{
+		spec: &specZero,
+		data: map[string]any{
+			"PATCHED":     map[string]string{"client": "[com.example:patched:1.0:client]"},
+			"PATCHED_SHA": map[string]string{"client": "'0123456789abcdef0123456789abcdef01234567'"},
+		},
+		processors: []map[string]any{{
+			"sides":   []string{"client"},
+			"jar":     "com.example:patcher:1.0",
+			"outputs": map[string]string{"{PATCHED}": "{PATCHED_SHA}"},
+			"args":    []string{"--output", "{PATCHED}"},
+		}},
+	})
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	if planErr != nil {
+		t.Fatalf("spec 0 且带 processors 的官方布局应可安装: %s", planErr.Message)
+	}
+	defer CleanupTempDir(plan)
+	if plan.VersionID != "1.16.5-forge-36.2.42" || len(plan.Processors) != 1 {
+		t.Fatalf("规划结果异常: version=%q processors=%d", plan.VersionID, len(plan.Processors))
+	}
+	if len(plan.Processors[0].Outputs) != 1 ||
+		!strings.HasSuffix(plan.Processors[0].Outputs[0].AbsolutePath, filepath.Join("com", "example", "patched", "1.0", "patched-1.0-client.jar")) {
+		t.Fatalf("processor 输出未解析: %+v", plan.Processors[0].Outputs)
 	}
 }
 

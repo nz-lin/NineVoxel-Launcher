@@ -15,6 +15,8 @@ export const INSTANCE_LIST_TIMEOUT_MS = 8000
 
 /** 安装/后台核验进行时的轮询间隔。 */
 export const INSTANCE_POLL_INTERVAL_MS = 800
+/** 纯后台核验没有用户等待的安装进度，只做低频刷新，避免放大服务器与本机扫描压力。 */
+export const VERIFICATION_POLL_INTERVAL_MS = 5000
 
 /** 读取实例列表时超时的用户可读错误文案。 */
 export const INSTANCE_LIST_TIMEOUT_MESSAGE = '读取实例列表超时，请稍后重试。'
@@ -99,14 +101,15 @@ export function useInstances(options: UseInstancesOptions = {}) {
     return () => { mounted.current = false }
   }, [reload])
 
-  const busy = instances.some(item => item.installationState === 'installing' || item.verificationInProgress === true)
+  const installing = instances.some(item => item.installationState === 'installing')
+  const verifying = !installing && instances.some(item => item.verificationInProgress === true)
   useEffect(() => {
-    if (!busy) return
+    if (!installing && !verifying) return
     const timer = window.setInterval(() => {
       if (!reloadInFlight.current) void reload()
-    }, INSTANCE_POLL_INTERVAL_MS)
+    }, installing ? INSTANCE_POLL_INTERVAL_MS : VERIFICATION_POLL_INTERVAL_MS)
     return () => window.clearInterval(timer)
-  }, [busy, reload])
+  }, [installing, verifying, reload])
 
   return { instances, selectedId, loading, error, reload, select }
 }

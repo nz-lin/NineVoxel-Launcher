@@ -148,6 +148,42 @@ func ResolveRuntimeExecutableExactMajor(major int) (string, error) {
 	return ResolveRuntimeExecutable(picked)
 }
 
+// ResolveRuntimeExecutableForInstaller 为加载器安装器选择 Java。
+//
+// Java 16 不是 LTS，官方下载列表默认不提供且用户常只有 17/21。Java 16 的
+// class 文件可由更高版本运行，因此仅对 16 允许“16 优先，否则取不低于 16 的
+// 最小兼容版本”。其它大版本保持精确匹配，避免掩盖 processor 的版本要求。
+// 该宽松策略只用于安装器，不改变游戏启动的严格 Java 要求。
+func ResolveRuntimeExecutableForInstaller(major int) (string, error) {
+	if major != 16 {
+		return ResolveRuntimeExecutableExactMajor(major)
+	}
+	rows, appErr := installedRuntimeRows(context.Background())
+	if appErr != nil {
+		return "", errors.New("无法读取已安装的 Java 运行时")
+	}
+	selectedID, _ := selectedRuntimeID(context.Background())
+	candidates := make([]runtimeCandidate, 0, len(rows))
+	for _, row := range rows {
+		candidates = append(candidates, runtimeCandidate{
+			id: row.ID, major: row.MajorVersion, full: row.FullVersion,
+		})
+	}
+	picked := pickInstallerRuntimeForMajor(candidates, strings.TrimSpace(selectedID), major)
+	if picked == "" {
+		return "", fmt.Errorf("未找到 Java 16 或更高的兼容运行时，请安装 Java 16 或 Java 17")
+	}
+	return ResolveRuntimeExecutable(picked)
+}
+
+// pickInstallerRuntimeForMajor 是安装器 Java 选型的纯函数部分，便于测试。
+func pickInstallerRuntimeForMajor(candidates []runtimeCandidate, selectedID string, major int) string {
+	if major == 16 {
+		return pickRuntimeForMajor(candidates, selectedID, major)
+	}
+	return pickExactRuntimeForMajor(candidates, selectedID, major)
+}
+
 // pickExactRuntimeForMajor 只接受大版本完全相等的候选；没有时返回空串。
 // 同大版本多个候选时优先当前已选，其次版本号更高的。
 func pickExactRuntimeForMajor(candidates []runtimeCandidate, selectedID string, major int) string {

@@ -2,6 +2,7 @@ package instance
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -259,6 +260,18 @@ func TestListInstancesCacheHitSkipsFileTraversal(t *testing.T) {
 	}
 
 	// 模拟重启：新服务实例从 <root>/cache 载入持久化缓存，仍应直接命中。
+	// 后台缓存写盘是合并延迟的；等待本轮合并落盘后再模拟另一个进程打开。
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		raw, readErr := os.ReadFile(filepath.Join(s.root, "cache", "core-verification.json"))
+		if readErr == nil && strings.Contains(string(raw), item.ID) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("等待合并后的核验缓存落盘超时")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	reopened := &InstanceService{root: s.root}
 	t.Cleanup(func() { _ = reopened.ServiceShutdown() })
 	list, err := reopened.ListInstances()
@@ -270,6 +283,69 @@ func TestListInstancesCacheHitSkipsFileTraversal(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&calls); got != 1 {
 		t.Fatalf("重启后缓存命中仍触发了核验：调用次数 = %d", got)
+	}
+}
+
+// TestStaleVerificationSnapshotDoesNotResurrectInvalidatedEntry 验证延迟落盘
+// 与主动失效并发时，较早捕获的快照不能覆盖已删除的缓存条目。
+func TestStaleVerificationSnapshotDoesNotResurrectInvalidatedEntry(t *testing.T) {
+	s := testService(t)
+	const staleID = "inst-stale-snapshot"
+	s.mu.Lock()
+	s.ensureVerificationMapsLocked()
+	staleEntry := CoreVerificationCache{InstanceID: staleID, Status: coreVerificationOK, VerifiedAtMs: 1}
+	s.verificationCache[staleID] = staleEntry
+	s.persistCoreVerificationCacheLocked()
+	staleRevision := atomic.LoadUint64(&s.verificationCacheRevision)
+	staleDisk := coreVerificationDiskFile{
+		SchemaVersion: coreVerificationDiskSchema,
+		Entries:       map[string]CoreVerificationCache{staleID: staleEntry},
+	}
+	delete(s.verificationCache, staleID)
+	s.persistCoreVerificationCacheLocked()
+	s.mu.Unlock()
+
+	// 模拟一个已捕获旧快照的后台计时器，在新一轮持久化完成之后才提交。
+	s.persistVerificationSnapshot(s.root, staleDisk, staleRevision)
+	raw, err := os.ReadFile(filepath.Join(s.root, "cache", "core-verification.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), staleID) {
+		t.Fatalf("过期快照复活了已失效的核验缓存：%s", raw)
+	}
+}
+
+// TestDebouncedCacheFlushHandlesFiredCallbackRestart 复现计时器已触发但回调
+// 尚在等待全局锁时再次登记的情况：旧回调只能退出，不能与新回调重复 Done
+// 或共同写盘。最终文件必须是新快照。
+func TestDebouncedCacheFlushHandlesFiredCallbackRestart(t *testing.T) {
+	s := testService(t)
+	const id = "inst-debounce"
+	s.mu.Lock()
+	s.ensureVerificationMapsLocked()
+	oldEntry := CoreVerificationCache{InstanceID: id, VersionID: "old", Status: coreVerificationOK, VerifiedAtMs: 1}
+	s.verificationCache[id] = oldEntry
+	s.scheduleCoreVerificationPersistLocked()
+	// 持有 s.mu 直到第一个计时器触发并卡在回调入口。
+	time.Sleep(verificationCacheDebounce + 80*time.Millisecond)
+	latest := oldEntry
+	latest.VersionID, latest.VerifiedAtMs = "new", 2
+	s.verificationCache[id] = latest
+	s.scheduleCoreVerificationPersistLocked()
+	s.mu.Unlock()
+
+	s.workers.Wait()
+	raw, err := os.ReadFile(filepath.Join(s.root, "cache", "core-verification.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var disk coreVerificationDiskFile
+	if err := json.Unmarshal(raw, &disk); err != nil {
+		t.Fatal(err)
+	}
+	if entry := disk.Entries[id]; entry.VersionID != "new" || entry.VerifiedAtMs != 2 {
+		t.Fatalf("延迟落盘不是最新快照：%+v", entry)
 	}
 }
 
