@@ -150,6 +150,12 @@ func RunForgeProcessors(ctx context.Context, javaPath string, plan ForgeInstallP
 		})
 	}
 
+	if plan.Kind == KindNeoForge {
+		if _, manifestErr := EnsureNeoForgePatchedManifest(plan.Root, plan.LoaderVersion); manifestErr != nil {
+			return installerError("NeoForge 补丁客户端无法补全发行版清单："+manifestErr.Error(), false)
+		}
+	}
+
 	// 隔离副本用完即删：它只服务于本次安装。
 	_ = os.Remove(minecraftJar)
 	return nil

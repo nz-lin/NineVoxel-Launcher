@@ -90,6 +90,11 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 	if coreErr != nil {
 		return report, coreErr
 	}
+	if migrated, migrateErr := upgradeLegacyNeoForgeRuntime(s.root, instanceID, versionID); migrateErr != nil {
+		return report, migrateErr
+	} else if migrated {
+		report.Repaired++
+	}
 
 	manifest, found, readErr := core.ReadManifest(coreRoot, versionID)
 	if readErr != nil || !found {

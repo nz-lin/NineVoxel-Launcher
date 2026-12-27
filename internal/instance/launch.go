@@ -134,6 +134,13 @@ func resolveLaunchConfig(instanceID string, mode launchConfigMode) (LaunchConfig
 		_ = migrateLegacyInstanceCore(root, id, launchVersionID)
 	}
 	installed := manifest.InstallationState == "installed"
+	// 旧清单漏记 NeoForge universal，升级应用后首次启动先做一次幂等补记，
+	// 避免要求用户重新下载几十 MB 的加载器。只在正式启动路径写盘。
+	if installed && mode == prioritizeLaunchConfig {
+		if _, upgradeErr := upgradeLegacyNeoForgeRuntime(root, id, launchVersionID); upgradeErr != nil {
+			return LaunchConfig{}, upgradeErr
+		}
+	}
 	if installed && mode == verifyLaunchConfig {
 		installed = instanceCoreVersionInstalled(root, id, launchVersionID)
 	}

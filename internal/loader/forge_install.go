@@ -111,6 +111,8 @@ type ProcessorStep struct {
 
 // ForgeInstallPlan 是一次 Forge / NeoForge 安装的完整计划。
 type ForgeInstallPlan struct {
+	// Kind 是加载器种类；NeoForge 的生成 jar 需要额外的运行期元数据修复。
+	Kind Kind
 	// Root 是本次安装使用的核心根目录（数据根）。
 	//
 	// processor 失败时的完整诊断（stdout/stderr 尾部、完整参数等）会写到
@@ -300,6 +302,7 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 	}
 
 	plan := ForgeInstallPlan{
+		Kind:               kind,
 		Root:               root,
 		VersionID:          versionDocument.ID,
 		MCVersion:          profile.Minecraft,

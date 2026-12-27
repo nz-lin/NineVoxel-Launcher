@@ -1494,21 +1494,17 @@ func TestBuildPlanReplacesLoaderWindowArguments(t *testing.T) {
 	}
 }
 
-func TestWithoutResolutionArgumentsDoesNotDropLoaderOptionWhenValueMissing(t *testing.T) {
-	parts := []ArgumentPart{
-		{Value: "--width"},
-		{Value: "--launchTarget"},
-		{Value: "forge_client"},
-		{Value: "--height"},
-		{Value: "480"},
-	}
-	got := withoutResolutionArguments(parts)
-	values := make([]string, 0, len(got))
-	for _, part := range got {
-		values = append(values, part.Value)
-	}
-	if strings.Join(values, " ") != "--launchTarget forge_client" {
-		t.Fatalf("缺少宽度值时不得吞掉加载器参数，实际 %v", values)
+func TestWithoutResolutionSizeOverridesDoesNotDropLoaderOptionWhenValueMissing(t *testing.T) {
+	got := withoutResolutionSizeOverrides([]string{
+		"--width",
+		"--launchTarget",
+		"forge_client",
+		"--height",
+		"480",
+		"--fullscreen",
+	})
+	if strings.Join(got, " ") != "--launchTarget forge_client --fullscreen" {
+		t.Fatalf("缺少宽度值时不得吞掉加载器参数或全屏开关，实际 %v", got)
 	}
 }
 

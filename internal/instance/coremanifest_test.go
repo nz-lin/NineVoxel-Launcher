@@ -1,7 +1,9 @@
 package instance
 
 import (
+	"archive/zip"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +28,59 @@ func writeLoaderVersionJSONAt(t *testing.T, root, versionID, body string) string
 	rel := "loaders/" + versionID + "/" + versionID + ".json"
 	fixtureWrite(t, filepath.Join(root, filepath.FromSlash(rel)), []byte(body))
 	return rel
+}
+
+func writePatchedJarWithoutDists(t *testing.T, root, relative string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(relative))
+	fixtureWrite(t, path, nil)
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := zip.NewWriter(file)
+	manifest, err := writer.Create("META-INF/MANIFEST.MF")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = manifest.Write([]byte("Manifest-Version: 1.0\r\nMain-Class: net.minecraft.client.Main\r\n\r\n"))
+	classFile, err := writer.Create("net/minecraft/client/Main.class")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = classFile.Write([]byte("patched-class-placeholder"))
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func patchedJarManifest(t *testing.T, path string) string {
+	t.Helper()
+	reader, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	for _, entry := range reader.File {
+		if entry.Name != "META-INF/MANIFEST.MF" {
+			continue
+		}
+		stream, openErr := entry.Open()
+		if openErr != nil {
+			t.Fatal(openErr)
+		}
+		content, readErr := io.ReadAll(stream)
+		_ = stream.Close()
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		return string(content)
+	}
+	t.Fatal("补丁 jar 缺少 MANIFEST.MF")
+	return ""
 }
 
 // ===== 配方指纹 =====
@@ -210,7 +265,7 @@ func TestNeoForgeUniversalIsManifestedAndMaterializedAsRuntimeLibrary(t *testing
 	}
 }
 
-func TestLegacyNeoForgeManifestMissingUniversalIsNotReusable(t *testing.T) {
+func TestLegacyNeoForgeManifestMissingUniversalIsUpgradedOnRepair(t *testing.T) {
 	s := testService(t)
 	restoreLaunchRoot := launchDataRoot
 	launchDataRoot = func() (string, *artifact.Error) { return s.root, nil }
@@ -225,11 +280,13 @@ func TestLegacyNeoForgeManifestMissingUniversalIsNotReusable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeVersionJSONAt(t, s.root, mcVersion, `{"id":"26.4.1"}`)
+	parentJSONRel := writeVersionJSONAt(t, s.root, mcVersion, `{"id":"26.4.1"}`)
 	// Mimic the pre-fix NeoForge version JSON: it omits the universal jar even
 	// though the file exists in the shared cache and the old manifest is valid.
 	loaderJSONRel := writeLoaderVersionJSONAt(t, s.root, versionID, `{"id":"`+versionID+`","inheritsFrom":"26.4.1","libraries":[]}`)
 	writeLibrary(t, s.root, "net/neoforged/neoforge/26.4.1.7-beta/neoforge-26.4.1.7-beta-universal.jar", "cached but absent from old manifest")
+	const patchedRel = "libraries/net/neoforged/minecraft-client-patched/26.4.1.7-beta/minecraft-client-patched-26.4.1.7-beta.jar"
+	writePatchedJarWithoutDists(t, s.root, patchedRel)
 	identity, err := core.NewIdentity(core.Kind(loader.KindNeoForge), mcVersion, loaderVersion)
 	if err != nil {
 		t.Fatal(err)
@@ -246,11 +303,16 @@ func TestLegacyNeoForgeManifestMissingUniversalIsNotReusable(t *testing.T) {
 		LoaderVersion:     loaderVersion,
 		MCVersion:         mcVersion,
 		RecipeFingerprint: s.recipeFingerprint(loader.KindNeoForge, mcVersion, loaderVersion),
-		VersionJSON:       []string{loaderJSONRel},
+		VersionJSON:       []string{loaderJSONRel, parentJSONRel},
 	})
 	if err != nil {
 		t.Fatalf("构建旧格式清单失败：%v", err)
 	}
+	patchedEntry, err := core.NewManifestFile(s.root, patchedRel, core.GroupProcessor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyManifest.Files = append(legacyManifest.Files, patchedEntry)
 	if err := core.WriteManifest(s.root, legacyManifest); err != nil {
 		t.Fatalf("写入旧格式清单失败：%v", err)
 	}
@@ -291,8 +353,30 @@ func TestLegacyNeoForgeManifestMissingUniversalIsNotReusable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !repair.NeedsReinstall || called {
-		t.Fatalf("旧 NeoForge 清单应拒绝普通修复并要求重装：report=%+v repairCalled=%t", repair, called)
+	if repair.NeedsReinstall || called || repair.Repaired == 0 {
+		updatedManifest, _, _ := core.ReadManifest(instanceCoreRootPackage(s.root, item.ID), versionID)
+		t.Fatalf("旧 NeoForge 清单应从下载缓存补记 universal 完成迁移，无需重装：report=%+v repairCalled=%t oldFiles=%+v newFiles=%+v covers=%t", repair, called, manifest.Files, updatedManifest.Files, manifestCoversRuntimeLibraries(instanceCoreRootPackage(s.root, item.ID), updatedManifest))
+	}
+	if !instanceCoreVersionInstalled(s.root, item.ID, versionID) {
+		t.Fatal("迁移后旧 NeoForge 实例应通过启动完整性检查")
+	}
+	instanceCore, coreErr := s.instanceCoreRootFor(item.ID)
+	if coreErr != nil {
+		t.Fatal(coreErr)
+	}
+	universalAbs := filepath.Join(instanceCore, filepath.FromSlash("libraries/net/neoforged/neoforge/26.4.1.7-beta/neoforge-26.4.1.7-beta-universal.jar"))
+	if info, statErr := os.Stat(universalAbs); statErr != nil || info.Size() == 0 {
+		t.Fatalf("迁移后实例 core 应包含 universal：%v", statErr)
+	}
+	if manifestText := patchedJarManifest(t, filepath.Join(instanceCore, filepath.FromSlash(patchedRel))); !strings.Contains(manifestText, "Minecraft-Dists: client") {
+		t.Fatalf("迁移后补丁客户端应带发行版属性: %q", manifestText)
+	}
+	migratedManifest, found, readErr := core.ReadManifest(instanceCore, versionID)
+	if readErr != nil || !found {
+		t.Fatalf("读取迁移后清单失败: %v", readErr)
+	}
+	if report, verifyErr := core.VerifyManifest(instanceCore, migratedManifest, core.VerifyFull); verifyErr != nil || !report.Complete() {
+		t.Fatalf("迁移后补丁 jar 的清单哈希必须同步更新: report=%+v err=%v", report, verifyErr)
 	}
 }
 

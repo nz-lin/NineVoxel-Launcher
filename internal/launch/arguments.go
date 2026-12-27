@@ -237,6 +237,13 @@ type buildContext struct {
 	// classPathEntries 为已解析出、且确认存在的 classpath 条目绝对路径。
 	classPathEntries []string
 
+	// resolutionWidth / resolutionHeight 是本次启动生效的窗口宽高文本。
+	//
+	// 非空时替换版本模板的 ${resolution_width}/${resolution_height}；空值由
+	// buildPlaceholderTable 回落到官方默认 854×480。
+	resolutionWidth  string
+	resolutionHeight string
+
 	// nativesDirectory 为 natives 目录绝对路径；不存在时为空。
 	nativesDirectory string
 
@@ -342,9 +349,19 @@ func buildPlaceholderTable(ctx *buildContext) map[string]placeholderValue {
 	//
 	// 取值 854×480 是 Minecraft 官方默认窗口尺寸；`features.has_custom_resolution`
 	// 同步视为 `true`（见 `featureEnabled`），因为规则里引用分辨率的前提就是该特性成立。
-	// 用户可通过 `additionalGameArgs` 的 `--width` / `--height` 覆盖（不列入保护参数）。
-	table["resolution_width"] = placeholderValue{value: strconv.Itoa(defaultResolutionWidth)}
-	table["resolution_height"] = placeholderValue{value: strconv.Itoa(defaultResolutionHeight)}
+	// 用户可通过 `additionalGameArgs` 的 `--width` / `--height` 覆盖（不列入保护参数）；
+	// 正式启动会把全局设置写入 buildContext，使版本模板里带规则的窗口参数直接取
+	// 用户值。这样与 HMCL/PCL 一样，新式版本不依赖额外追加的位置。
+	width := ctx.resolutionWidth
+	if width == "" {
+		width = strconv.Itoa(defaultResolutionWidth)
+	}
+	height := ctx.resolutionHeight
+	if height == "" {
+		height = strconv.Itoa(defaultResolutionHeight)
+	}
+	table["resolution_width"] = placeholderValue{value: width}
+	table["resolution_height"] = placeholderValue{value: height}
 
 	return table
 }
@@ -1134,19 +1151,25 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	warnings := make([]ArgumentWarning, 0, 6)
 	unresolved := make([]UnresolvedPlaceholder, 0, 4)
 
-	// 1. classpath：客户端 JAR 在前，其后按 libraries 声明顺序追加**已存在**的库。
+	// 1. classpath：普通版本以客户端 JAR 开头，再按 libraries 声明顺序追加已存在的库。
 	//
-	// 顺序理由（卡面第 4 条）：Minecraft 的客户端 JAR 含主类与游戏核心代码，
-	// 而库文件是它的依赖；把客户端 JAR 放在最前可以让 JVM 优先解析主类，
-	// 同时与官方启动器行为一致（官方同样把 client jar 放在首位）。
-	// 另一层原因：部分库与客户端 JAR 有同名类，客户端 JAR 优先可避免被旧库覆盖。
+	// 加载器例外：Forge 26.1+ 的补丁客户端放在 libraries 中，必须先于原版客户端，
+	// 否则 JVM 会先加载未打补丁的原版类导致 Forge 转换器报错。NeoForge 的补丁
+	// 客户端放在原版之后，由 FML 识别生产环境并屏蔽原版；universal 补在库末尾。
 	classPathEntries := make([]string, 0, len(merged.Libraries)+2)
+	libraryEntries := make([]string, 0, len(merged.Libraries))
 	missingLibraries := make([]string, 0, 8)
 
-	// 客户端 JAR：自身目录优先，缺失时按 inheritsFrom 回退父版本目录。
+	runtimeClasspath := resolveLoaderRuntimeClasspath(resourceRoot, merged)
 	clientJarPath := resolveClientJarPath(resourceRoot, merged)
-	if clientJarPath != "" {
+	if runtimeClasspath.PatchedClient != "" && !runtimeClasspath.PatchedAfterVanilla {
+		classPathEntries = append(classPathEntries, runtimeClasspath.PatchedClient)
+	}
+	if clientJarPath != "" && clientJarPath != runtimeClasspath.PatchedClient {
 		classPathEntries = append(classPathEntries, clientJarPath)
+	}
+	if runtimeClasspath.PatchedClient != "" && runtimeClasspath.PatchedAfterVanilla {
+		classPathEntries = append(classPathEntries, runtimeClasspath.PatchedClient)
 	}
 
 	// 依赖库：只加入已存在的文件；缺失的记入 warning（相对路径摘要，不含绝对路径）。
@@ -1171,11 +1194,17 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 			continue
 		}
 		if isRegularNonEmptyFile(absolute) {
-			classPathEntries = append(classPathEntries, absolute)
+			if absolute == runtimeClasspath.PatchedClient {
+				// 已在普通库之前按补丁客户端处理，不能再作为普通库追加一次。
+				continue
+			}
+			libraryEntries = append(libraryEntries, absolute)
 			continue
 		}
 		missingLibraries = append(missingLibraries, relative)
 	}
+	classPathEntries = append(classPathEntries, libraryEntries...)
+	classPathEntries = append(classPathEntries, runtimeClasspath.ExtraLibraries...)
 
 	// classpath 为空即无法启动（连客户端 JAR 都没有）。
 	if len(classPathEntries) == 0 {
@@ -1227,6 +1256,9 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	//
 	// identity 放进上下文而不是作为参数层层传递：替换表是**唯一**的取值来源，
 	// 让表构造时就能拿到身份，避免在展开参数时再写一套「身份覆盖」逻辑。
+	// 窗口宽高采用与 HMCL/PCL 相同的流向：新式版本的规则参数直接从占位符取
+	// 本次生效值，而不是先展开成默认 854×480、删除后再从末尾追加。
+	overrideWidth, overrideHeight := resolutionOverrideValues(additionalGameArgs)
 	ctx := &buildContext{
 		gameRoot:         gameRoot,
 		resourceRoot:     resourceRoot,
@@ -1238,6 +1270,8 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 		nativesDirectory: nativesDir,
 		nativesPresent:   nativesDir != "",
 		identity:         identity,
+		resolutionWidth:  overrideWidth,
+		resolutionHeight: overrideHeight,
 	}
 	table := buildPlaceholderTable(ctx)
 
@@ -1274,11 +1308,11 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	if err := validateResolutionOverrides(additionalGameArgs); err != nil {
 		return nil, err
 	}
-	// 26.1+ 部分加载器版本描述也含有 --width/--height；启动器又会按设置追加
-	// 一组窗口参数。实例启动配置在 additionalGameArgs 中提供了规范值，此时
-	// 版本元数据里的副本必须先移除，否则 jopt-simple 会因重复选项直接退出。
-	if hasResolutionArguments(additionalGameArgs) {
-		gameParts = withoutResolutionArguments(gameParts)
+	// 版本模板已经展开了宽高时，模板本身就是唯一来源（其值已在替换表中换成
+	// 本次生效值）；仅从附加参数中剔除重复的宽高，保留 fullscreen 等其它项。
+	// 旧式 minecraftArguments 没有窗口占位符，仍保留启动器追加的完整宽高。
+	if hasResolutionArgumentParts(gameParts) {
+		additionalGameArgs = withoutResolutionSizeOverrides(additionalGameArgs)
 	}
 	// 旧式版本（如 1.4.7–1.12.2 及 Forge 1.7.10）只有 minecraftArguments，
 	// 版本 JSON 不提供任何 JVM 参数。HMCL/PCL 在这种情况下使用默认 JVM 基线，
@@ -1349,46 +1383,80 @@ func hasJavaLibraryPathArgument(parts []ArgumentPart) bool {
 	return false
 }
 
-// hasResolutionArguments 判断启动器附加参数是否提供了完整的宽高值。
-func hasResolutionArguments(args []string) bool {
-	width, height := false, false
+// resolutionOverrideValues 提取附加参数中最后生效的宽高文本。
+//
+// 支持 `--width 1440` 与 `--width=1440`；同一键出现多次时后值覆盖前值，
+// 与 HMCL/PCL 的“后出现值覆盖旧值”去重语义一致。合法性由
+// validateResolutionOverrides 负责，本函数只读值。
+func resolutionOverrideValues(args []string) (width string, height string) {
 	for index := 0; index < len(args); index++ {
-		arg := args[index]
-		switch {
-		case arg == "--width" && index+1 < len(args):
-			width = true
+		item := strings.TrimSpace(args[index])
+		key, inlineValue, hasInline := splitKeyValue(item)
+		if !resolutionArgKeys[key] {
+			continue
+		}
+		value := inlineValue
+		if !hasInline {
+			if index+1 >= len(args) {
+				continue
+			}
+			value = strings.TrimSpace(args[index+1])
 			index++
-		case arg == "--height" && index+1 < len(args):
-			height = true
+		}
+		if key == "--width" {
+			width = value
+		} else {
+			height = value
+		}
+	}
+	return width, height
+}
+
+// hasResolutionArgumentParts 判断已展开的版本参数是否自带完整宽高对。
+func hasResolutionArgumentParts(parts []ArgumentPart) bool {
+	width, height := false, false
+	for index := 0; index < len(parts); index++ {
+		key, inlineValue, hasInline := splitKeyValue(parts[index].Value)
+		if !resolutionArgKeys[key] {
+			continue
+		}
+		value := inlineValue
+		if !hasInline {
+			if index+1 >= len(parts) {
+				continue
+			}
+			value = strings.TrimSpace(parts[index+1].Value)
 			index++
-		case strings.HasPrefix(arg, "--width="):
+		}
+		if value == "" {
+			continue
+		}
+		if key == "--width" {
 			width = true
-		case strings.HasPrefix(arg, "--height="):
+		} else {
 			height = true
 		}
 	}
 	return width && height
 }
 
-// withoutResolutionArguments 移除版本元数据里的分辨率/全屏选项及其独立取值。
-func withoutResolutionArguments(parts []ArgumentPart) []ArgumentPart {
-	filtered := make([]ArgumentPart, 0, len(parts))
-	for index := 0; index < len(parts); index++ {
-		part := parts[index]
-		switch {
-		case part.Value == "--width" || part.Value == "--height":
-			// 只消费看起来像值的下一个元素；坏元数据中若紧跟另一个选项，
-			// 不能因为删分辨率而顺手吞掉 --launchTarget 等加载器参数。
-			if index+1 < len(parts) && !strings.HasPrefix(parts[index+1].Value, "-") {
-				index++
-			}
-		case part.Value == "--fullscreen" || strings.HasPrefix(part.Value, "--width=") || strings.HasPrefix(part.Value, "--height="):
+// withoutResolutionSizeOverrides 只移除附加参数中的宽高及其取值，保留其它参数。
+//
+// 用于版本模板已承担宽高注入的情况；不能复用 withoutResolutionArguments，
+// 因为后者还会删掉 --fullscreen，而模板不负责表达用户的全局全屏开关。
+func withoutResolutionSizeOverrides(args []string) []string {
+	result := make([]string, 0, len(args))
+	for index := 0; index < len(args); index++ {
+		key, _, hasInline := splitKeyValue(args[index])
+		if !resolutionArgKeys[key] {
+			result = append(result, args[index])
 			continue
-		default:
-			filtered = append(filtered, part)
+		}
+		if !hasInline && index+1 < len(args) && !strings.HasPrefix(strings.TrimSpace(args[index+1]), "-") {
+			index++
 		}
 	}
-	return filtered
+	return result
 }
 
 // hasBlockingWarning 判断警告列表中是否存在 blocking 级警告。
