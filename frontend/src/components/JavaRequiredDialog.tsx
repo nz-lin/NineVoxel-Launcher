@@ -1,6 +1,6 @@
 import { errorMessage } from '../services/errors'
-import React, { useEffect, useState } from 'react';
-import { Coffee, Download, FolderOpen, AlertTriangle, X, CheckCircle2, AlertCircle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Coffee, Download, FolderOpen, AlertTriangle, X, CheckCircle2, AlertCircle, CircleX } from 'lucide-react';
 import type { RuntimeInstallProgress } from '../types/runtime';
 
 /**
@@ -26,6 +26,8 @@ export interface JavaRequiredDialogProps {
   installProgress: RuntimeInstallProgress | null;
   /** 请求下载指定大版本（已由调用方确认许可）。 */
   onDownload: (major: number) => void;
+  /** 取消进行中的 Java 运行时下载；只传 taskId，阶段以后端事件为准。 */
+  onCancelDownload?: (taskId: string) => void;
   /** 选择本机 Java 可执行文件；成功后由调用方重新尝试启动。 */
   onChooseLocal: () => Promise<{ ok: boolean; message: string }>;
   /** 打开 Java 运行时管理器（大版本未知时的兜底入口）。 */
@@ -35,7 +37,31 @@ export interface JavaRequiredDialogProps {
 }
 
 /** 下载进度视图：只展示后端事件真实携带的阶段与比例。 */
-const InstallProgressView: React.FC<{ progress: RuntimeInstallProgress }> = ({ progress }) => {
+const InstallProgressView: React.FC<{
+  progress: RuntimeInstallProgress;
+  onCancel?: (taskId: string) => void;
+}> = ({ progress, onCancel }) => {
+  // 取消请求防重复：阶段或任务变化后自动解除，组件卸载时清掉解锁定时器。
+  const cancellingRef = useRef<string | null>(null);
+  const cancelResetTimerRef = useRef<number | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+
+  useEffect(() => {
+    cancellingRef.current = null;
+    setCancelling(false);
+    if (cancelResetTimerRef.current !== null) {
+      window.clearTimeout(cancelResetTimerRef.current);
+      cancelResetTimerRef.current = null;
+    }
+  }, [progress.taskId, progress.phase]);
+
+  useEffect(() => () => {
+    if (cancelResetTimerRef.current !== null) {
+      window.clearTimeout(cancelResetTimerRef.current);
+      cancelResetTimerRef.current = null;
+    }
+  }, []);
+
   if (progress.phase === 'failed') {
     return (
       <div className="flex items-center gap-1.5 text-[11px] text-rose-600 dark:text-rose-400">
@@ -44,6 +70,31 @@ const InstallProgressView: React.FC<{ progress: RuntimeInstallProgress }> = ({ p
       </div>
     );
   }
+  if (progress.phase === 'cancelled') {
+    return (
+      <div className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+        <CircleX className="w-3.5 h-3.5 shrink-0" />
+        <span>已取消下载 Java 运行时</span>
+      </div>
+    );
+  }
+
+  const handleCancel = () => {
+    if (!onCancel || progress.taskId.trim() === '') return;
+    if (cancellingRef.current === progress.taskId) return;
+    cancellingRef.current = progress.taskId;
+    setCancelling(true);
+    if (cancelResetTimerRef.current !== null) {
+      window.clearTimeout(cancelResetTimerRef.current);
+    }
+    cancelResetTimerRef.current = window.setTimeout(() => {
+      cancelResetTimerRef.current = null;
+      cancellingRef.current = null;
+      setCancelling(false);
+    }, 2000);
+    onCancel(progress.taskId);
+  };
+
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between text-[11px]">
@@ -64,6 +115,20 @@ const InstallProgressView: React.FC<{ progress: RuntimeInstallProgress }> = ({ p
           style={{ width: `${Math.min(100, Math.max(2, Math.round(progress.progress * 100)))}%` }}
         />
       </div>
+      {progress.phase === 'committing' ? (
+        <div className="text-[11px] text-slate-500 dark:text-neutral-400">正在完成，无法取消</div>
+      ) : progress.phase === 'downloading' && onCancel ? (
+        <div className="flex items-center justify-end">
+          <button
+            type="button"
+            disabled={cancelling || progress.taskId.trim() === ''}
+            onClick={handleCancel}
+            className="px-2.5 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {cancelling ? '正在取消…' : '取消下载'}
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 };
@@ -75,6 +140,7 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
   reason,
   installProgress,
   onDownload,
+  onCancelDownload,
   onChooseLocal,
   onOpenManager,
   onClose,
@@ -97,7 +163,9 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
     return null;
   }
 
-  const downloading = installProgress !== null && installProgress.phase !== 'failed' && installProgress.phase !== 'completed';
+  // 只有真正进行中的下载/提交才禁用许可与下载按钮；cancelled / failed / completed 都是终态。
+  const downloading = installProgress !== null
+    && (installProgress.phase === 'downloading' || installProgress.phase === 'committing');
   const canDownload = requiredMajor > 0 && licenseAccepted && !downloading;
 
   const handleChooseLocal = () => {
@@ -176,9 +244,15 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
                 disabled={!canDownload}
                 className="w-full px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer"
               >
-                {downloading ? '正在下载…' : `下载并安装 Java ${requiredMajor}`}
+                {downloading
+                  ? installProgress.phase === 'committing'
+                    ? '正在校验并解压…'
+                    : '正在下载…'
+                  : `下载并安装 Java ${requiredMajor}`}
               </button>
-              {installProgress && <InstallProgressView progress={installProgress} />}
+              {installProgress && (
+                <InstallProgressView progress={installProgress} onCancel={onCancelDownload} />
+              )}
             </div>
           )}
 
@@ -220,4 +294,3 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
     </div>
   );
 };
-

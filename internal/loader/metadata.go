@@ -35,6 +35,7 @@ const (
 var (
 	metadataHTTPClientFactory = newMetadataHTTPClient
 	metadataNow               = time.Now
+	metadataDataRoot          = artifact.DataRoot
 )
 
 var metadataAllowedHosts = map[string]bool{
@@ -45,6 +46,9 @@ var metadataAllowedHosts = map[string]bool{
 	"files.minecraftforge.net": true,
 	"maven.minecraftforge.net": true,
 	"maven.neoforged.net":      true,
+	// 旧版 Forge 的 versionInfo 只给出 Maven 坐标，缺省库源是 Mojang 的
+	// libraries.minecraft.net；归一化时需要从同一官方源读取 .sha1 与大小。
+	"libraries.minecraft.net": true,
 }
 
 func newMetadataHTTPClient() *http.Client {
@@ -101,7 +105,7 @@ func ListVersions(ctx context.Context, req VersionListRequest) (VersionList, *Er
 	if kind == KindVanilla {
 		return result, nil
 	}
-	root, rootErr := artifact.DataRoot()
+	root, rootErr := metadataDataRoot()
 	if rootErr != nil {
 		// The cache is optional for catalog reads. Keep the official request
 		// usable even when the launcher cannot resolve a writable data root.
@@ -151,6 +155,19 @@ func listProfileLoaderVersions(ctx context.Context, root string, kind Kind, mine
 	endpoint := base + url.PathEscape(minecraftVersion)
 	body, stale, err := fetchMetadataDocument(ctx, root, kind, minecraftVersion, "catalog", endpoint, metadataMaxListBytes)
 	if err != nil {
+		// Fabric 对不支持的旧 MC 版本返回 400（响应体可能是 `[]`），Quilt 返回 404。
+		// 这类结果是「该 Minecraft 版本没有可用构建」，不是服务故障：归一化为
+		// 成功返回空列表。缓存回退已在 fetchMetadataDocument 内完成，因此这里
+		// 只处理无缓存可用的状态；5xx、超时仍按可重试错误上抛。
+		var statusErr *metadataHTTPStatusError
+		if errors.As(err, &statusErr) {
+			unsupported := kind == KindFabric &&
+				(statusErr.status == http.StatusBadRequest || statusErr.status == http.StatusNotFound) ||
+				kind == KindQuilt && statusErr.status == http.StatusNotFound
+			if unsupported {
+				return []Version{}, false, nil
+			}
+		}
 		return nil, false, err
 	}
 	var entries []profileLoaderEntry
@@ -213,6 +230,105 @@ type mavenMetadata struct {
 	Versions []string `xml:"versioning>versions>version"`
 }
 
+const (
+	forgeMavenMetadataURL = "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml"
+)
+
+// parseForgeMavenMetadata 解析 Forge 官方 Maven 元数据中的全部 coordinate。
+func parseForgeMavenMetadata(body []byte) ([]string, error) {
+	var metadata mavenMetadata
+	if err := xml.Unmarshal(body, &metadata); err != nil {
+		return nil, errors.New("Forge 官方版本列表格式不正确。")
+	}
+	return metadata.Versions, nil
+}
+
+// matchForgeLoaderVersion 把 Forge promotions 的短版本名映射到 Maven 元数据中
+// 真实存在、可安装的版本值。
+//
+// 1.7.10/1.8.9/1.9.4 等旧版 Forge 的 Maven 坐标形如
+// `<mc>-<version>-<mc>`，promotions 却只给出 `<version>`；直接用短名拼安装器
+// 与 .sha1 地址都会 404。这里只返回官方元数据里真实出现的 coordinate 版本，
+// 找不到时返回空串，绝不合成一个无法安装的短名。
+func matchForgeLoaderVersion(coordinates []string, minecraftVersion, value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	mcPrefix := minecraftVersion + "-"
+	// 兼容调用方直接传入完整 coordinate 的情况，例如
+	// `1.7.10-10.13.4.1614-1.7.10`；loaders API 的版本值本身不带 mc 前缀。
+	if strings.HasPrefix(value, mcPrefix) {
+		value = strings.TrimPrefix(value, mcPrefix)
+	}
+	if _, err := validateLoaderVersion(value); err != nil {
+		return ""
+	}
+	exactCoordinate := mcPrefix + value
+	exact := false
+	candidates := make([]string, 0, 2)
+	for _, coordinate := range coordinates {
+		if coordinate == exactCoordinate {
+			exact = true
+			continue
+		}
+		if !strings.HasPrefix(coordinate, exactCoordinate+"-") {
+			continue
+		}
+		candidate, err := validateLoaderVersion(strings.TrimPrefix(coordinate, mcPrefix))
+		if err != nil || candidate == "" {
+			continue
+		}
+		candidates = append(candidates, candidate)
+	}
+	if exact {
+		return value
+	}
+	if len(candidates) == 0 {
+		return ""
+	}
+	// 旧版坐标通常带 `-<mc>` 后缀；优先选它，其次在多个近似项中取最短、
+	// 再按字典序取最小，保证结果稳定可预期。
+	suffix := "-" + minecraftVersion
+	best := ""
+	for _, candidate := range candidates {
+		if !strings.HasSuffix(candidate, suffix) {
+			continue
+		}
+		if best == "" || len(candidate) < len(best) || len(candidate) == len(best) && candidate < best {
+			best = candidate
+		}
+	}
+	if best != "" {
+		return best
+	}
+	for _, candidate := range candidates {
+		if best == "" || len(candidate) < len(best) || len(candidate) == len(best) && candidate < best {
+			best = candidate
+		}
+	}
+	return best
+}
+
+// resolveForgeLoaderVersionAlias 用 Forge 官方 Maven 元数据把短别名解析成真实
+// 版本值。元数据不可用时原样返回，让调用方按原有错误路径处理。
+func resolveForgeLoaderVersionAlias(ctx context.Context, root, minecraftVersion, loaderVersion string) string {
+	body, _, err := fetchMetadataDocument(
+		ctx, root, KindForge, minecraftVersion, "maven-metadata", forgeMavenMetadataURL, metadataMaxListBytes,
+	)
+	if err != nil {
+		return loaderVersion
+	}
+	coordinates, err := parseForgeMavenMetadata(body)
+	if err != nil {
+		return loaderVersion
+	}
+	if resolved := matchForgeLoaderVersion(coordinates, minecraftVersion, loaderVersion); resolved != "" {
+		return resolved
+	}
+	return loaderVersion
+}
+
 func listForgeVersions(ctx context.Context, root string, minecraftVersion string) ([]Version, bool, error) {
 	promotionsBody, promotionsStale, promotionsErr := fetchMetadataDocument(
 		ctx, root, KindForge, minecraftVersion, "promotions",
@@ -225,20 +341,22 @@ func listForgeVersions(ctx context.Context, root string, minecraftVersion string
 	}
 	metadataBody, metadataStale, metadataErr := fetchMetadataDocument(
 		ctx, root, KindForge, minecraftVersion, "maven-metadata",
-		"https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml",
+		forgeMavenMetadataURL,
 		metadataMaxListBytes,
 	)
 	if metadataErr != nil && promotionsErr != nil {
 		return nil, false, errors.New("无法获取 Forge 官方版本列表，请检查网络后重试。")
 	}
 	versionsByValue := make(map[string]Version)
+	var coordinates []string
 	if metadataErr == nil {
-		var metadata mavenMetadata
-		if err := xml.Unmarshal(metadataBody, &metadata); err != nil {
-			return nil, false, errors.New("Forge 官方版本列表格式不正确。")
+		parsed, parseErr := parseForgeMavenMetadata(metadataBody)
+		if parseErr != nil {
+			return nil, false, parseErr
 		}
+		coordinates = parsed
 		prefix := minecraftVersion + "-"
-		for _, coordinate := range metadata.Versions {
+		for _, coordinate := range coordinates {
 			if !strings.HasPrefix(coordinate, prefix) {
 				continue
 			}
@@ -251,6 +369,13 @@ func listForgeVersions(ctx context.Context, root string, minecraftVersion string
 	}
 	recommended := promotions[minecraftVersion+"-recommended"]
 	latest := promotions[minecraftVersion+"-latest"]
+	if metadataErr == nil {
+		// Maven 元数据可用时，只接受其中的真实 coordinate；promotions 的短名
+		// 仅作为解析线索（例如 10.13.4.1614 → 10.13.4.1614-1.7.10）。
+		// 元数据获取失败时才保留 promotions-only 的旧兜底行为。
+		recommended = matchForgeLoaderVersion(coordinates, minecraftVersion, recommended)
+		latest = matchForgeLoaderVersion(coordinates, minecraftVersion, latest)
+	}
 	for _, version := range []string{recommended, latest} {
 		if version == "" {
 			continue
@@ -260,14 +385,15 @@ func listForgeVersions(ctx context.Context, root string, minecraftVersion string
 		}
 	}
 	versions := make([]Version, 0, len(versionsByValue))
+	_, recommendedExists := versionsByValue[recommended]
 	for _, version := range versionsByValue {
-		if version.Version == recommended {
+		if recommended != "" && version.Version == recommended {
 			version.Recommended = true
 		}
 		versions = append(versions, version)
 	}
 	sortVersions(versions)
-	if len(versions) > 0 && recommended == "" {
+	if len(versions) > 0 && (recommended == "" || !recommendedExists) {
 		markRecommended(versions)
 	}
 	return versions, promotionsStale || metadataStale, nil

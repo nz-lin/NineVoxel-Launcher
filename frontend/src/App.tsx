@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { errorMessage } from './services/errors'
+import { errorMessage, toAppError } from './services/errors'
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar, NavTab } from './components/Sidebar';
@@ -137,6 +137,8 @@ export default function App() {
   const [locallyPreparingInstanceId, setLocallyPreparingInstanceId] = useState('');
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [javaManagerOpen, setJavaManagerOpen] = useState(false);
+  /** 从缺少 Java 的入口打开 Java 管理时，要自动展开并预选的大版本；null 表示普通打开。 */
+  const [javaManagerDownloadMajor, setJavaManagerDownloadMajor] = useState<number | null>(null);
   /** 启动被「缺少 Java」拦下时记录待重试的实例与版本要求。 */
   const [javaRequired, setJavaRequired] = useState<{
     instance: Instance;
@@ -528,12 +530,35 @@ export default function App() {
         // InstallRuntimeSource 在完成校验、解包及落库后才返回。
         void javaRuntimesState.reload(false);
       } catch (cause) {
+        if (toAppError(cause).code === 'RUNTIME_INSTALL_CANCELLED_001') {
+          showToast('已取消下载 Java 运行时');
+          void javaRuntimesState.reload(false);
+          return;
+        }
         const message = errorMessage(cause);
         showToast(`下载失败：${message}`);
       }
     })();
   };
   downloadRuntimeRef.current = handleDownloadRuntime
+
+  /** 打开 Java 管理；传入大版本时自动展开下载面板并预选该版本。 */
+  const openJavaManager = (initialMajor: number | null = null) => {
+    setJavaManagerDownloadMajor(initialMajor && initialMajor > 0 ? initialMajor : null);
+    setJavaManagerOpen(true);
+  };
+
+  /** 关闭 Java 管理并清空一次性预选，避免下次从普通入口打开时仍自动展开下载。 */
+  const closeJavaManager = () => {
+    setJavaManagerOpen(false);
+    setJavaManagerDownloadMajor(null);
+  };
+
+  /** 请求取消当前 Java 运行时安装；阶段切换与终态由后端进度事件驱动。 */
+  const handleCancelRuntimeInstall = (taskId: string) => {
+    if (!taskId) return;
+    void javaRuntimesState.cancelInstall(taskId).catch(reportError);
+  };
 
   // 卸载启动器自己安装的运行时：后端先删目录再删记录，返回最新列表。
   // 本机探测到的 Java 会被后端明确拒绝（不属于启动器管理）。
@@ -578,7 +603,7 @@ export default function App() {
         downloadTasks={downloadTasks}
         onOpenDownloads={() => setDownloadsOpen(true)}
         onOpenConsole={() => setCurrentTab('console')}
-        onOpenJavaManager={() => setJavaManagerOpen(true)}
+        onOpenJavaManager={() => openJavaManager()}
         onToggleMaximize={() => setIsMaximized(!isMaximized)}
         isMaximized={isMaximized}
         theme={settings.theme}
@@ -716,7 +741,7 @@ export default function App() {
           lastSavedAt={launcherSettings.lastSavedAt}
           unsupportedFields={launcherSettings.unsupportedFields}
               javaRuntimes={javaRuntimes}
-              onOpenJavaManager={() => setJavaManagerOpen(true)}
+              onOpenJavaManager={() => openJavaManager()}
               onOpenFolder={handleOpenFolder}
               totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
               selectedInstanceId={currentInstanceId}
@@ -735,6 +760,7 @@ export default function App() {
           groups={groupsState.groups}
           defaultGroup={groupsState.defaultGroup}
           globalMemoryMb={settings.maxMemoryMb}
+          onOpenJavaManager={(major) => openJavaManager(major)}
         />
       )}
 
@@ -762,7 +788,7 @@ export default function App() {
 
       <JavaRuntimeManagerModal
         isOpen={javaManagerOpen}
-        onClose={() => setJavaManagerOpen(false)}
+        onClose={closeJavaManager}
         runtimes={javaRuntimes}
         onDownloadRuntime={handleDownloadRuntime}
         onDeleteRuntime={handleDeleteRuntime}
@@ -774,6 +800,8 @@ export default function App() {
         onChooseJavaPath={handleChooseJavaPath}
         onClearJavaPath={handleClearJavaPath}
         installProgress={javaRuntimesState.installProgress}
+        onCancelInstall={handleCancelRuntimeInstall}
+        initialDownloadMajor={javaManagerDownloadMajor}
       />
 
       {javaRequired && (
@@ -788,8 +816,9 @@ export default function App() {
           onOpenManager={() => {
             // 大版本未知时无法预选下载项，只能把用户带到管理器里自己判断。
             dismissJavaRequired();
-            setJavaManagerOpen(true);
+            openJavaManager();
           }}
+          onCancelDownload={handleCancelRuntimeInstall}
           onClose={dismissJavaRequired}
         />
       )}
@@ -846,6 +875,7 @@ export default function App() {
         onResumeTask={handleResumeDownloadTask}
         onCancelTask={handleCancelDownloadTask}
         onCancelInstall={handleCancelInstall}
+        onCancelRuntimeInstall={handleCancelRuntimeInstall}
         operationError={downloadTasksState.error}
       />
 

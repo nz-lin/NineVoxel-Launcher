@@ -1,5 +1,5 @@
 /** 任务中心分别呈现实例安装与后端文件下载记录，不把后者当作整体进度。 */
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, Download, Play, Pause, CircleX } from 'lucide-react';
 import type { DownloadTask, Instance } from '../types/launcher';
 import type { RuntimeInstallProgress } from '../types/runtime';
@@ -41,6 +41,8 @@ interface DownloadsDrawerProps {
   onResumeTask: (id: string) => void;
   onCancelTask: (id: string) => void;
   onCancelInstall: (instance: Instance) => void;
+  /** 取消进行中的 Java 运行时安装；与普通下载任务的 onCancelTask 分开。 */
+  onCancelRuntimeInstall?: (taskId: string) => void;
   operationError?: string | null;
 }
 
@@ -55,8 +57,47 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
   onResumeTask,
   onCancelTask,
   onCancelInstall,
+  onCancelRuntimeInstall,
   operationError
 }) => {
+  // 取消请求防重复：阶段或任务变化后解除；组件卸载时清掉解锁定时器。
+  const cancellingRuntimeTaskIdRef = useRef<string | null>(null);
+  const runtimeCancelResetTimerRef = useRef<number | null>(null);
+  const [cancellingRuntimeTaskId, setCancellingRuntimeTaskId] = useState<string | null>(null);
+
+  useEffect(() => {
+    cancellingRuntimeTaskIdRef.current = null;
+    setCancellingRuntimeTaskId(null);
+    if (runtimeCancelResetTimerRef.current !== null) {
+      window.clearTimeout(runtimeCancelResetTimerRef.current);
+      runtimeCancelResetTimerRef.current = null;
+    }
+  }, [runtimeInstallProgress?.taskId, runtimeInstallProgress?.phase]);
+
+  useEffect(() => () => {
+    if (runtimeCancelResetTimerRef.current !== null) {
+      window.clearTimeout(runtimeCancelResetTimerRef.current);
+      runtimeCancelResetTimerRef.current = null;
+    }
+  }, []);
+
+  /** 转发 Java 安装取消请求；空 taskId 与重复点击均忽略。 */
+  const handleCancelRuntimeInstall = (taskId: string) => {
+    if (!onCancelRuntimeInstall || taskId.trim() === '') return;
+    if (cancellingRuntimeTaskIdRef.current === taskId) return;
+    cancellingRuntimeTaskIdRef.current = taskId;
+    setCancellingRuntimeTaskId(taskId);
+    if (runtimeCancelResetTimerRef.current !== null) {
+      window.clearTimeout(runtimeCancelResetTimerRef.current);
+    }
+    runtimeCancelResetTimerRef.current = window.setTimeout(() => {
+      runtimeCancelResetTimerRef.current = null;
+      cancellingRuntimeTaskIdRef.current = null;
+      setCancellingRuntimeTaskId(null);
+    }, 2000);
+    onCancelRuntimeInstall(taskId);
+  };
+
   const totalSpeed = tasks
     .filter((task) => task.rawState === 'downloading')
     .reduce((sum, task) => sum + (task.speedBytesPerSecond ?? 0), 0);
@@ -105,12 +146,31 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
                 <p className="text-xs text-slate-700 dark:text-neutral-300">
                   {runtimeInstallProgress.phase === 'downloading' ? '下载 Java 运行时'
                     : runtimeInstallProgress.phase === 'committing' ? '校验并解压 Java 运行时'
-                      : runtimeInstallProgress.phase === 'completed' ? 'Java 运行时安装完成' : 'Java 运行时安装失败'}
+                      : runtimeInstallProgress.phase === 'completed' ? 'Java 运行时安装完成'
+                        : runtimeInstallProgress.phase === 'cancelled' ? '已取消下载 Java 运行时'
+                          : 'Java 运行时安装失败'}
                 </p>
                 {runtimeInstallProgress.phase === 'downloading' && (
                   <progress aria-label="Java 归档下载进度" className="block w-full h-1.5 accent-emerald-500" max={100} value={Math.max(0, Math.min(100, Math.floor(runtimeInstallProgress.progress * 100)))} />
                 )}
-                {runtimeInstallProgress.errorCode && <p className="text-[11px] break-words text-rose-700 dark:text-rose-300">错误码：{runtimeInstallProgress.errorCode}</p>}
+                {runtimeInstallProgress.phase === 'committing' && (
+                  <p className="text-[11px] text-slate-500 dark:text-neutral-400">正在完成，无法取消</p>
+                )}
+                {runtimeInstallProgress.phase === 'downloading' && onCancelRuntimeInstall && (
+                  <div className="flex items-center justify-end">
+                    <button
+                      type="button"
+                      disabled={cancellingRuntimeTaskId === runtimeInstallProgress.taskId || runtimeInstallProgress.taskId.trim() === ''}
+                      onClick={() => handleCancelRuntimeInstall(runtimeInstallProgress.taskId)}
+                      className="px-2.5 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {cancellingRuntimeTaskId === runtimeInstallProgress.taskId ? '正在取消…' : '取消下载'}
+                    </button>
+                  </div>
+                )}
+                {runtimeInstallProgress.phase === 'failed' && runtimeInstallProgress.errorCode && (
+                  <p className="text-[11px] break-words text-rose-700 dark:text-rose-300">错误码：{runtimeInstallProgress.errorCode}</p>
+                )}
               </article>
             </section>
           )}

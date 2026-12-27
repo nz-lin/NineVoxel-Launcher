@@ -74,7 +74,7 @@ describe('useLauncherSettings 持久化字段', () => {
     expect(result.current.settings.closeOnLaunch).toBe(true)
   })
 
-  it('Java 来源独立回显并写入 TUNA 偏好', async () => {
+  it('Java 动态镜像源独立回显并写入既有 javaMirrorEnabled 持久化字段', async () => {
     snapshot = buildSnapshot({ downloadMirrorEnabled: true, javaMirrorEnabled: false })
     const { result } = renderHook(() => useLauncherSettings())
     await waitFor(() => expect(result.current.loaded).toBe(true))

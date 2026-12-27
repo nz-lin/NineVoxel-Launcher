@@ -214,6 +214,7 @@ func newAdoptiumTestFixture(t *testing.T, server *adoptiumTestServer) *adoptiumT
 	}
 
 	resetRuntimeDatabaseForTest(t)
+	resetAdoptiumMirrorProbeCacheForTest()
 
 	runtimeDataRoot = func() (string, *AppError) { return dataRoot, nil }
 	dbPath := filepath.Join(root, "app.db")
@@ -246,6 +247,7 @@ func newAdoptiumTestFixture(t *testing.T, server *adoptiumTestServer) *adoptiumT
 		runtimeProgressSink = fixture.oldProgress
 		adoptiumHTTPClientFactory = fixture.oldClient
 		SetJavaMirrorEnabledProvider(nil)
+		resetAdoptiumMirrorProbeCacheForTest()
 		resetRuntimeDatabaseForTest(t)
 	})
 
@@ -509,14 +511,20 @@ func TestAdoptiumDownloadCandidates(t *testing.T) {
 	}
 
 	withMirror := adoptiumDownloadCandidates(release, true)
-	if len(withMirror) != 2 {
-		t.Fatalf("镜像开启时候选数量 = %d，期望 2", len(withMirror))
+	wantMirrorHosts := []string{"mirrors.tuna.tsinghua.edu.cn", "mirrors.nju.edu.cn", "mirrors.ustc.edu.cn"}
+	if len(withMirror) != len(wantMirrorHosts)+1 {
+		t.Fatalf("镜像开启时候选数量 = %d，期望 %d（3 个镜像 + 官方）", len(withMirror), len(wantMirrorHosts)+1)
 	}
 	if withMirror[0] != "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/windows/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_9.zip" {
 		t.Errorf("镜像开启时首个候选 = %q", withMirror[0])
 	}
-	if withMirror[1] != release.OfficialURL {
-		t.Errorf("镜像开启时次个候选 = %q，期望官方地址", withMirror[1])
+	for index, host := range wantMirrorHosts {
+		if got := downloadHostOfURL(withMirror[index]); got != host {
+			t.Errorf("镜像开启时候选[%d] host = %q，期望 %q", index, got, host)
+		}
+	}
+	if withMirror[len(withMirror)-1] != release.OfficialURL {
+		t.Errorf("镜像开启时末个候选 = %q，期望官方地址", withMirror[len(withMirror)-1])
 	}
 }
 
@@ -804,10 +812,18 @@ func TestInstallRuntimeFromSourceUsesIndependentMirrorWithOfficialFallback(t *te
 					if host == adoptiumAPIHost {
 						return adoptiumTestResponse(req, http.StatusOK, metadata), nil
 					}
+					if req.Header.Get("Range") != "" {
+						// 探测：只让清华镜像通过，且要求它的大小与官方一致。
+						if tc.javaMirror && host == adoptiumMirrorHost {
+							return adoptiumTestResponse(req, http.StatusOK, archive), nil
+						}
+						return adoptiumTestResponse(req, http.StatusNotFound, nil), nil
+					}
 					hosts = append(hosts, host)
 					if host == adoptiumOfficialHost {
 						return adoptiumTestResponse(req, http.StatusOK, archive), nil
 					}
+					// 镜像实际下载返回 404，验证会回退到官方源。
 					return adoptiumTestResponse(req, http.StatusNotFound, nil), nil
 				},
 			})
@@ -816,7 +832,7 @@ func TestInstallRuntimeFromSourceUsesIndependentMirrorWithOfficialFallback(t *te
 				t.Fatal(appErr)
 			}
 			if strings.Join(hosts, ",") != strings.Join(tc.want, ",") {
-				t.Fatalf("归档请求顺序 %v，期望 %v", hosts, tc.want)
+				t.Fatalf("归档实际下载顺序 %v，期望 %v", hosts, tc.want)
 			}
 		})
 	}
@@ -1075,8 +1091,20 @@ func TestGetRuntimeSourceInfo(t *testing.T) {
 	if appErr != nil {
 		t.Fatalf("镜像开启时获取来源信息失败: %v", appErr)
 	}
-	if len(mirrored.DownloadHosts) != 2 || mirrored.DownloadHosts[0] != adoptiumMirrorHost || mirrored.DownloadHosts[1] != adoptiumOfficialHost {
-		t.Errorf("镜像开启时来源 host = %v，期望镜像优先、官方回退", mirrored.DownloadHosts)
+	wantHosts := []string{
+		adoptiumMirrorHost,
+		adoptiumMirrorNJUHost,
+		adoptiumMirrorUSTCHost,
+		adoptiumOfficialHost,
+	}
+	if len(mirrored.DownloadHosts) != len(wantHosts) {
+		t.Errorf("镜像开启时来源 host = %v，期望全部已启用镜像 + 官方 %v", mirrored.DownloadHosts, wantHosts)
+	} else {
+		for index, host := range wantHosts {
+			if mirrored.DownloadHosts[index] != host {
+				t.Errorf("镜像开启时来源 host[%d] = %q，期望 %q", index, mirrored.DownloadHosts[index], host)
+			}
+		}
 	}
 
 	_, appErr = GetRuntimeSourceInfo(0)

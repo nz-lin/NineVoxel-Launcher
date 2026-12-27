@@ -48,22 +48,44 @@ describe('VersionSelectorModal Java requirement prompt', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
-  it('没有兼容 Java 时仍提示所需大版本，确认后才选中', async () => {
+  it('没有兼容 Java 时提示所需大版本，可前往 Java 管理下载并保留已选版本', async () => {
     const onSelect = vi.fn()
     const onClose = vi.fn()
+    const onOpenJavaManager = vi.fn()
     mockResolveRequirement.mockResolvedValue({ major: 21, source: 'metadata' })
     mockRuntimeList.mockResolvedValue({ items: [{ runtimeId: 'java-17', majorVersion: 17, compatible: true }], selectedRuntimeId: 'java-17' })
-    render(<VersionSelectorModal selectedVersion="" onSelect={onSelect} onClose={onClose} />)
+    render(<VersionSelectorModal selectedVersion="" onSelect={onSelect} onClose={onClose} onOpenJavaManager={onOpenJavaManager} />)
 
     fireEvent.click(screen.getByText('26.1').closest('button')!)
     fireEvent.click(screen.getByRole('button', { name: '使用此版本' }))
     expect(await screen.findByRole('alertdialog', { name: 'Minecraft 26.1 需要 Java 21' })).toBeTruthy()
     expect(screen.getByText(/当前没有检测到 Java 21/)).toBeTruthy()
     expect(onSelect).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: '继续使用此版本' })).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: '继续使用此版本' }))
+    fireEvent.click(screen.getByRole('button', { name: '前往 Java 管理下载' }))
     expect(onSelect).toHaveBeenCalledWith('26.1')
+    expect(onOpenJavaManager).toHaveBeenCalledWith(21)
     expect(onClose).toHaveBeenCalledOnce()
+  })
+
+  it('“返回选择”只关闭提示框，不选中版本也不打开 Java 管理', async () => {
+    const onSelect = vi.fn()
+    const onClose = vi.fn()
+    const onOpenJavaManager = vi.fn()
+    mockResolveRequirement.mockResolvedValue({ major: 21, source: 'metadata' })
+    mockRuntimeList.mockResolvedValue({ items: [], selectedRuntimeId: '' })
+    render(<VersionSelectorModal selectedVersion="" onSelect={onSelect} onClose={onClose} onOpenJavaManager={onOpenJavaManager} />)
+
+    fireEvent.click(screen.getByText('26.1').closest('button')!)
+    fireEvent.click(screen.getByRole('button', { name: '使用此版本' }))
+    expect(await screen.findByRole('alertdialog')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '返回选择' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(onOpenJavaManager).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it('元数据无法读取时不弹框，直接允许用户继续', async () => {

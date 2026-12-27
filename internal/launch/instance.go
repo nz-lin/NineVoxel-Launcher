@@ -3,6 +3,7 @@ package launch
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/settings"
@@ -23,6 +24,9 @@ const (
 type InstanceLaunchConfig struct {
 	GameDirectory string
 	MCVersion     string
+	// BaseMCVersion 是实例选择的原版 Minecraft 版本；MCVersion 在加载器实例里
+	// 可能是加载器版本 id，不能拿它单独推断旧版 Java 基线。
+	BaseMCVersion string
 
 	// PatchDirectory 是实例补丁目录（绝对路径）；为空表示没有实例级覆盖。
 	//
@@ -400,7 +404,10 @@ func withWindowArguments(args []string, fullscreen bool, width, height int) []st
 // 供启动器在装配阶段复用同一套判定（安装器选择 Java 时也要用）：
 // 两处各写一份「怎么读版本要求」迟早会漂移。
 func RequiredJavaMajorForVersion(versionID string) int {
-	return requiredJavaMajorVersion(versionID)
+	if major := requiredJavaMajorVersion(versionID); major > 0 {
+		return major
+	}
+	return legacyJavaMajorForRelease(versionID)
 }
 
 // requiredJavaMajorVersion 返回某个版本声明的 Java 大版本要求。
@@ -426,10 +433,47 @@ func requiredJavaMajorVersion(versionID string) int {
 // CoreDirectory 时只读实例自己的 core；没有 CoreDirectory 的旧调用/测试夹具
 // 才退回原有的共享 resource root 兼容路径。
 func requiredJavaMajorForConfig(config InstanceLaunchConfig, versionID string) int {
+	var major int
 	if coreRoot := strings.TrimSpace(config.CoreDirectory); coreRoot != "" {
-		return requiredJavaMajorForCore(coreRoot, versionID)
+		major = requiredJavaMajorForCore(coreRoot, versionID)
+	} else {
+		major = requiredJavaMajorFor(versionID)
 	}
-	return requiredJavaMajorFor(versionID)
+	if major > 0 {
+		return major
+	}
+	// 1.17 之前的版本 JSON 没有 javaVersion 字段；不能因为元数据未声明就
+	// 把 1.7.10/Forge 这类旧实例交给“已选运行时”（通常是较新的 Java）。
+	// 只对确认是 1.16.5 及更早的正式版使用 Java 8 基线；较新版本仍以
+	// 元数据声明为准，未知或无法解析的版本返回 0，不猜测。
+	baseVersion := strings.TrimSpace(config.BaseMCVersion)
+	if baseVersion == "" {
+		baseVersion = versionID
+	}
+	return legacyJavaMajorForRelease(baseVersion)
+}
+
+// legacyMinecraftReleasePattern 匹配仍使用 Java 8 基线的旧式正式版本号。
+// 仅接受 `1.x`、`1.x.y`、`1.x.y.z` 这类完整版本，不把快照/预发布/加载器
+// 版本 id 当成可推断的正式版。
+var legacyMinecraftReleasePattern = regexp.MustCompile(`^1\.([0-9]{1,2})(?:\.[0-9]{1,3}){0,3}$`)
+
+// legacyJavaMajorForRelease 返回旧版 Minecraft 的保守 Java 基线。
+//
+// 1.16.5 及更早的正式版运行在 Java 8 上；1.17 起的需求由版本元数据声明。
+func legacyJavaMajorForRelease(version string) int {
+	matches := legacyMinecraftReleasePattern.FindStringSubmatch(strings.TrimSpace(version))
+	if len(matches) != 2 {
+		return 0
+	}
+	minor := 0
+	for _, char := range matches[1] {
+		minor = minor*10 + int(char-'0')
+	}
+	if minor <= 16 {
+		return 8
+	}
+	return 0
 }
 
 // requiredJavaMajorVersionAt 从指定核心根读取版本声明的 Java 大版本要求。

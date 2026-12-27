@@ -21,6 +21,8 @@ type LaunchConfig struct {
 	// CoreDirectory 是实例自己的核心目录（instances/<id>/core）。
 	CoreDirectory string
 	MCVersion     string
+	// BaseMCVersion 是实例选择的原版 Minecraft 版本（不含加载器）。
+	BaseMCVersion string
 	MemoryMB      int
 	MemoryMode    launch.MemoryMode
 	JVMArgs       string
@@ -175,6 +177,7 @@ func resolveLaunchConfig(instanceID string, mode launchConfigMode) (LaunchConfig
 		GameDirectory:       gameDirectory,
 		CoreDirectory:       coreDirectory,
 		MCVersion:           launchVersionID,
+		BaseMCVersion:       manifest.MCVersion,
 		MemoryMB:            manifest.MemoryMB,
 		MemoryMode:          memoryMode,
 		JVMArgs:             manifest.JVMArgs,

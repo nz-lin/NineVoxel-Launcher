@@ -267,6 +267,7 @@ func instanceToLaunchConfig(config instance.LaunchConfig) launch.InstanceLaunchC
 		GameDirectory:       config.GameDirectory,
 		CoreDirectory:       config.CoreDirectory,
 		MCVersion:           config.MCVersion,
+		BaseMCVersion:       config.BaseMCVersion,
 		PatchDirectory:      config.PatchDirectory,
 		MemoryMB:            config.MemoryMB,
 		MemoryMode:          config.MemoryMode,

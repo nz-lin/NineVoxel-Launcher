@@ -179,6 +179,13 @@ const (
 
 	// ErrorCodeRuntimeRequirement 表示所选 Runtime 不满足当前要求。
 	ErrorCodeRuntimeRequirement = "RUNTIME_REQUIREMENT_001"
+
+	// ErrorCodeRuntimeInstallCancelled 表示用户取消了正在下载的 Runtime 安装。
+	//
+	// 与失败路径区分：取消是主动操作，不可重试，提示文案也不是网络/超时错误。
+	// 只在下载阶段产生；进入校验/解压/提交后不再受理取消。
+	// 值必须保持 `_三位数字` 后缀，否则前端 errors 归一化会把它当作未知错误。
+	ErrorCodeRuntimeInstallCancelled = "RUNTIME_INSTALL_CANCELLED_001"
 )
 
 // P3-09 的中文文案。
@@ -241,6 +248,10 @@ const (
 	messageRuntimeIDInvalid = "无法生成合法的运行时标识（版本名包含不支持的字符）。"
 	// messageRuntimeInstallFailed 用于下载包返回的未归类失败。
 	messageRuntimeInstallFailed = "安装 Java 运行时失败，请重试。"
+	// messageRuntimeInstallCancelled 用于用户取消 Java 运行时安装。
+	messageRuntimeInstallCancelled = "已取消下载 Java 运行时。"
+	// messageRuntimeInstallTaskRequired 用于取消安装时缺少 taskId。
+	messageRuntimeInstallTaskRequired = "请先指定要取消的 Java 运行时安装任务。"
 )
 
 // P3-09 的解压与路径防护文案。

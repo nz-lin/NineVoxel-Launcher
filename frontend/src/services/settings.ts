@@ -31,7 +31,7 @@ export const SETTINGS_KEY = {
   updateChannel: 'update.channel',
   /** Minecraft 文件的 BMCLAPI 镜像开关；没有镜像映射的文件继续走官方源。 */
   downloadMirrorEnabled: 'download.mirrorEnabled',
-  /** Adoptium 归档独立启用清华 TUNA；失败时回退官方发布源。 */
+  /** Adoptium/Temurin 归档启用动态镜像源（自动测速）；失败时自动回退其他镜像与官方发布源。 */
   javaMirrorEnabled: 'download.javaMirrorEnabled',
   /**
    * 用户显式指定的 Java 可执行文件路径。
@@ -100,7 +100,7 @@ export interface SettingsSnapshot {
    * 否则用户会看到「保存成功但永远是关闭」，而下载实际上已走镜像。
    */
   downloadMirrorEnabled: boolean
-  /** Adoptium 归档是否优先尝试清华 TUNA。 */
+  /** Adoptium/Temurin 归档是否启用动态镜像源（自动测速，失败自动回退）。 */
   javaMirrorEnabled: boolean
   /**
    * 用户显式指定的 Java 可执行文件路径（`launch.javaPath`）。

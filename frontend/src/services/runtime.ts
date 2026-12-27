@@ -33,7 +33,7 @@ import {
   RUNTIME_INSTALL_TASK_PREFIX,
 } from '../types/runtime'
 
-/** 后端绑定函数集合，与 RuntimeService 的八个方法一一对应。 */
+/** 后端绑定函数集合，与 RuntimeService 的公开方法一一对应。 */
 export interface RuntimeBindingsApi {
   /** 对应 RuntimeService.DetectRuntimes。 */
   DetectRuntimes: (request: DetectRuntimeRequest) => Promise<unknown>
@@ -70,6 +70,9 @@ export interface RuntimeBindingsApi {
 
   /** 对应 RuntimeService.OpenRuntimeFolder。 */
   OpenRuntimeFolder: () => Promise<unknown>
+
+  /** 对应 RuntimeService.CancelRuntimeInstall（取消进行中的 Java 运行时安装）。 */
+  CancelRuntimeInstall: (request: { taskId: string }) => Promise<unknown>
 }
 
 /** 运行时服务门面。 */
@@ -109,6 +112,14 @@ export interface RuntimeService {
 
   /** 打开数据根下的 runtimes 目录。 */
   openRuntimeFolder: () => Promise<void>
+
+  /**
+   * 取消进行中的 Java 运行时安装。
+   *
+   * 只向后端发送取消请求；阶段变化由 `download.task.changed.v1` 的
+   * `cancelled` 事件驱动，前端不得在本地伪造取消成功。
+   */
+  cancelInstall: (taskId: string) => Promise<void>
 }
 
 /** 字符串兜底：非字符串一律按空串处理。 */
@@ -450,6 +461,18 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       await call(() => api.OpenRuntimeFolder(), () => undefined)
     },
 
+    /** 取消进行中的 Java 运行时安装；失败转成 AppError 交由调用方提示。 */
+    async cancelInstall(taskId: string): Promise<void> {
+      if (taskId.trim() === '') {
+        throw toAppError({
+          code: RUNTIME_ERROR_CODE.installFailed,
+          message: '缺少要取消的 Java 安装任务标识。',
+          retryable: false,
+        })
+      }
+      await call(() => api.CancelRuntimeInstall({ taskId }), () => undefined)
+    },
+
     /** 查询第三方来源上的最新构建（只查元数据，不下载、不安装）。 */
     async getSourceInfo(majorVersion: number): Promise<RuntimeSourceInfo> {
       if (!Number.isFinite(majorVersion) || majorVersion <= 0) {
@@ -586,6 +609,10 @@ const runtimeBindingsApi: RuntimeBindingsApi = {
 
   /** 对应 RuntimeService.OpenRuntimeFolder。 */
   OpenRuntimeFolder: () => RuntimeService.OpenRuntimeFolder(),
+
+  /** 对应 RuntimeService.CancelRuntimeInstall；只搬运 taskId，取消结果由事件驱动。 */
+  CancelRuntimeInstall: (request: { taskId: string }) =>
+    RuntimeService.CancelRuntimeInstall({ taskId: request.taskId }),
 }
 
 /** 已装配的运行时服务实例：页面与 composable 只依赖它，不直接 import bindings。 */
@@ -594,9 +621,10 @@ export const runtimeService: RuntimeService = createRuntimeService(runtimeBindin
 /**
  * 把事件里的 `state` 收敛成前端阶段。
  *
- * 后端只可能发出 `downloading` / `committing` / `completed` / `failed` 四种取值
- * （见 `RUNTIME_INSTALL_STATE`）；出现其它值时按 `failed` 处理并保留原始错误码，
- * 避免把未知状态当成「成功」。
+ * 后端只可能发出 `downloading` / `committing` / `completed` / `failed` / `cancelled`
+ * 五种取值（见 `RUNTIME_INSTALL_STATE`）；出现其它值时按 `failed` 处理并保留原始错误码，
+ * 避免把未知状态当成「成功」。`cancelled` 是用户主动取消的终态，必须保留为
+ * `cancelled` 而不是落到默认的 `failed`。
  *
  * @param state 事件载荷中的 state
  * @returns 前端阶段
@@ -611,6 +639,8 @@ export function toRuntimeInstallPhase(state: string): RuntimeInstallPhase {
       return 'completed'
     case RUNTIME_INSTALL_STATE.failed:
       return 'failed'
+    case RUNTIME_INSTALL_STATE.cancelled:
+      return 'cancelled'
     default:
       return 'failed'
   }

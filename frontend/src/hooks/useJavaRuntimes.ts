@@ -81,6 +81,14 @@ export interface JavaRuntimesState {
   selectRuntime: (runtimeId: string) => Promise<void>;
   /** 正在进行的安装进度；null 表示当前没有安装任务。 */
   installProgress: RuntimeInstallProgress | null;
+  /**
+   * 取消进行中的 Java 运行时安装。
+   *
+   * 只把取消请求交给后端；进度阶段由 `download.task.changed.v1` 的
+   * `cancelled` 事件驱动，不在这里本地伪造取消成功。失败时抛出 AppError，
+   * 由调用方决定如何提示。
+   */
+  cancelInstall: (taskId: string) => Promise<void>;
 }
 
 /**
@@ -99,6 +107,25 @@ export function useJavaRuntimes(): JavaRuntimesState {
 
   // 卸载后不再回写状态，避免 React 严格模式下旧请求覆盖新结果。
   const cancelledRef = useRef(false);
+  // 终止态提示（completed / cancelled）的自动清除定时器；卸载或新任务开始时清掉。
+  const autoClearTimerRef = useRef<number | null>(null);
+
+  /** 清除尚未触发的安装进度自动清除定时器。 */
+  const clearInstallAutoClear = useCallback(() => {
+    if (autoClearTimerRef.current !== null) {
+      window.clearTimeout(autoClearTimerRef.current);
+      autoClearTimerRef.current = null;
+    }
+  }, []);
+
+  /** 4 秒后把终态安装进度恢复为空闲，让用户能看见结果又不长期挂着进度条。 */
+  const scheduleInstallAutoClear = useCallback(() => {
+    clearInstallAutoClear();
+    autoClearTimerRef.current = window.setTimeout(() => {
+      autoClearTimerRef.current = null;
+      if (!cancelledRef.current) setInstallProgress(null);
+    }, 4000);
+  }, [clearInstallAutoClear]);
 
   /**
    * 读取运行时列表。
@@ -161,6 +188,18 @@ export function useJavaRuntimes(): JavaRuntimesState {
     }
   }, []);
 
+  /**
+   * 取消进行中的 Java 安装。
+   *
+   * 不修改 `installProgress`：取消是否成功以后端事件为准。错误原样抛出，
+   * runtimeService 已统一转换为 AppError。
+   *
+   * @param taskId 安装进度事件关联键（`runtime-install-<runtimeId>`）
+   */
+  const cancelInstall = useCallback(async (taskId: string) => {
+    await runtimeService.cancelInstall(taskId);
+  }, []);
+
   useEffect(() => {
     cancelledRef.current = false;
     void reload(false);
@@ -179,18 +218,26 @@ export function useJavaRuntimes(): JavaRuntimesState {
       if (progress.phase === 'completed') {
         void reload(false);
         // 「安装完成」留 4 秒让用户看见，然后回到常态，避免进度条一直挂着。
-        window.setTimeout(() => {
-          if (!cancelledRef.current) setInstallProgress(null);
-        }, 4000);
+        scheduleInstallAutoClear();
+      } else if (progress.phase === 'cancelled') {
+        // 用户取消是终态：刷新列表，并保留几秒可读的已取消状态；
+        // 不在这里把阶段伪造成 failed 或 completed。
+        void reload(false);
+        scheduleInstallAutoClear();
       } else if (progress.phase === 'failed') {
         // 失败态保留在界面上，让用户能看到错误码并决定是否重试。
+        clearInstallAutoClear();
         void reload(false);
+      } else {
+        // 新的下载/提交阶段开始：清掉上一轮终态残留的自动清除任务。
+        clearInstallAutoClear();
       }
     });
     return () => {
       unsubscribe();
+      clearInstallAutoClear();
     };
-  }, [reload]);
+  }, [clearInstallAutoClear, reload, scheduleInstallAutoClear]);
 
   return {
     runtimes,
@@ -202,6 +249,6 @@ export function useJavaRuntimes(): JavaRuntimesState {
     reload,
     selectRuntime,
     installProgress,
+    cancelInstall,
   };
 }
-

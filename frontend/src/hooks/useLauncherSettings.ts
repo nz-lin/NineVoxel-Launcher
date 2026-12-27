@@ -1,7 +1,7 @@
 /**
  * 启动器设置的状态钩子。
  *
- * 设置服务分别持久化 Minecraft 下载源与 Adoptium 归档来源。
+ * 设置服务分别持久化 Minecraft 下载源与 Java 归档来源（动态镜像源开关）。
  * 不支持持久化的字段在 `unsupportedFields` 中列出。
  */
 import { errorMessage } from '../services/errors'
@@ -61,6 +61,7 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     // 实际呈现的主题，避免界面显示与实际观感不一致。
     theme: resolveTheme(snapshot.theme),
     downloadSource: snapshot.downloadMirrorEnabled ? 'bmclapi' : 'official',
+    // 内部沿用既有字面量 'tuna' 以保持旧设置兼容；界面名称为「动态镜像源（自动测速）」。
     javaDownloadSource: snapshot.javaMirrorEnabled ? 'tuna' : 'official',
     // 后端存的是绝对路径；空串表示「未指定」，此时启动器只用自己安装的运行时。
     javaPath: snapshot.launchJavaPath,

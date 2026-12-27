@@ -51,7 +51,7 @@ const (
 	// provider 读取（装配层注入），设置存储本身不感知它的业务含义。
 	KeyDownloadMirrorEnabled = "download.mirrorEnabled"
 
-	// KeyJavaMirrorEnabled 独立控制 Adoptium 归档是否优先尝试清华 TUNA。
+	// KeyJavaMirrorEnabled 独立控制 Adoptium 归档是否启用动态镜像源（自动测速）。
 	// 缺省为 false（官方发布源），不继承 Minecraft 镜像开关。
 	KeyJavaMirrorEnabled = "download.javaMirrorEnabled"
 
@@ -282,7 +282,7 @@ var schemaDefinitions = []Schema{
 		Key:         KeyJavaMirrorEnabled,
 		Kind:        KindBool,
 		Default:     false,
-		Description: "Adoptium Java 归档默认走官方发布源；开启后优先尝试清华 TUNA，失败回退官方源。",
+		Description: "Adoptium Java 归档默认走官方发布源；开启后自动测速国内可用镜像，优先尝试较快的有效镜像，失败自动回退其他镜像与官方源。",
 	},
 	{
 		Key:         KeyLaunchJavaPath,

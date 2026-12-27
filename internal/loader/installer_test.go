@@ -1,8 +1,12 @@
 package loader
 
 import (
+	"context"
+	"net/http"
 	"strings"
 	"testing"
+
+	"example.com/ninevoxel/launcher/internal/artifact"
 )
 
 func TestInstallerCoordinates(t *testing.T) {
@@ -43,5 +47,66 @@ func TestParseSHA1(t *testing.T) {
 		if _, err := parseSHA1([]byte(body)); err == nil {
 			t.Errorf("accepted invalid checksum %q", body)
 		}
+	}
+}
+
+func TestPrepareInstallerResolvesLegacyForgePromotionAliases(t *testing.T) {
+	cases := []struct {
+		mc        string
+		alias     string
+		canonical string
+		checksum  string
+	}{
+		{"1.7.10", "10.13.4.1614", "10.13.4.1614-1.7.10", strings.Repeat("a", 40)},
+		{"1.8.9", "11.15.1.2318", "11.15.1.2318-1.8.9", strings.Repeat("b", 40)},
+		{"1.9.4", "12.17.0.2317", "12.17.0.2317-1.9.4", strings.Repeat("c", 40)},
+	}
+	for _, item := range cases {
+		t.Run(item.mc, func(t *testing.T) {
+			root := t.TempDir()
+			originalRoot := installerDataRoot
+			installerDataRoot = func() (string, *artifact.Error) { return root, nil }
+			t.Cleanup(func() { installerDataRoot = originalRoot })
+
+			coordinate := item.mc + "-" + item.canonical
+			installerURL := "https://maven.minecraftforge.net/net/minecraftforge/forge/" + coordinate +
+				"/forge-" + coordinate + "-installer.jar"
+			metadataTestStatusClient(t, map[string]metadataReply{
+				forgeMavenMetadataURL: {status: http.StatusOK, body: `<metadata><versioning><versions><version>` +
+					coordinate + `</version></versions></versioning></metadata>`},
+				installerURL + ".sha1": {status: http.StatusOK, body: item.checksum},
+				installerURL:           {status: http.StatusOK, size: 1234567},
+			})
+
+			for _, requested := range []string{item.alias, item.canonical} {
+				installer, appErr := PrepareInstaller(context.Background(), KindForge, item.mc, requested)
+				if appErr != nil {
+					t.Fatalf("PrepareInstaller(%q) 失败：%v", requested, appErr)
+				}
+				if installer.LoaderVersion != item.canonical {
+					t.Fatalf("LoaderVersion = %q，期望 %q", installer.LoaderVersion, item.canonical)
+				}
+				expectedVersionID := item.mc + "-forge-" + item.canonical
+				if installer.VersionID != expectedVersionID || installer.Plan.VersionID != expectedVersionID {
+					t.Fatalf("VersionID = %q / plan %q，期望 %q", installer.VersionID, installer.Plan.VersionID, expectedVersionID)
+				}
+				if len(installer.Plan.Items) != 1 {
+					t.Fatalf("安装器下载项数量 = %d", len(installer.Plan.Items))
+				}
+				downloadItem := installer.Plan.Items[0]
+				if downloadItem.SourceURI != installerURL {
+					t.Fatalf("%q 解析后的 URL = %q，期望 %q", requested, downloadItem.SourceURI, installerURL)
+				}
+				if downloadItem.ExpectedSHA1 != item.checksum || downloadItem.ExpectedSize != 1234567 {
+					t.Fatalf("下载校验信息 = %+v", downloadItem)
+				}
+				if downloadItem.ArtifactID != "forge/installer/"+item.canonical {
+					t.Fatalf("ArtifactID = %q", downloadItem.ArtifactID)
+				}
+				if installer.InstallerPath == "" || !strings.HasPrefix(installer.InstallerPath, root) {
+					t.Fatalf("InstallerPath = %q，应位于测试数据根 %q 下", installer.InstallerPath, root)
+				}
+			}
+		})
 	}
 }

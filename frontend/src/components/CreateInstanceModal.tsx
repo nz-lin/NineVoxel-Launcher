@@ -1,10 +1,10 @@
 import { errorMessage } from '../services/errors'
 import React, { useEffect, useState } from 'react';
-import { X, Download, AlertCircle, ListChecks } from 'lucide-react';
+import { X, Download, AlertCircle, ListChecks, RefreshCw } from 'lucide-react';
 import type { InstanceConfig } from '../services/instance';
 import type { InstanceGroup, LoaderType } from '../types/launcher';
 import { MOD_LOADER_OPTIONS, type ModLoaderType } from '../types/loader';
-import { useLoaderVersions } from '../hooks/useLoaderVersions';
+import { useLoaderAvailability, useLoaderVersions } from '../hooks/useLoaderVersions';
 import { AppSelect } from './AppSelect';
 import { VersionSelectorModal } from './VersionSelectorModal';
 
@@ -14,6 +14,8 @@ interface CreateInstanceModalProps {
   groups: InstanceGroup[];
   defaultGroup: string;
   globalMemoryMb: number;
+  /** 版本选择时的 Java 缺失提示可跳转到 Java 管理下载。 */
+  onOpenJavaManager?: (major: number) => void;
 }
 
 export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
@@ -22,6 +24,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   groups,
   defaultGroup,
   globalMemoryMb,
+  onOpenJavaManager,
 }) => {
   const [name, setName] = useState('我的全新世界');
   const [version, setVersion] = useState('');
@@ -37,6 +40,19 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   const field = 'w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-700 text-sm';
   const modLoader = loaderType === 'vanilla' ? '' : loaderType as ModLoaderType;
   const loaderCatalog = useLoaderVersions(modLoader, version);
+  /** 当前 Minecraft 版本下四个加载器的可用性；只用于过滤，不改变版本列表协议。 */
+  const loaderAvailability = useLoaderAvailability(version);
+  const selectedLoaderStatus = modLoader ? loaderAvailability.statuses[modLoader] : null;
+  /** 可用性探测或版本目录查询失败都提示，避免失败被当成“不支持”而隐藏按钮。 */
+  const loaderCatalogError = loaderCatalog.error
+    ?? (selectedLoaderStatus?.status === 'error' ? selectedLoaderStatus.error ?? '加载器可用性查询失败' : null);
+  /** 只有已确认可用且版本仍在当前目录中的加载器才允许提交。 */
+  const selectedLoaderReady = modLoader !== ''
+    && selectedLoaderStatus?.status === 'available'
+    && loaderCatalog.data?.loader === modLoader
+    && loaderCatalog.data?.minecraftVersion === version
+    && loaderCatalog.data.versions.some((item) => item.version === loaderVersion);
+  const canSubmit = name.trim() !== '' && version.trim() !== '' && (loaderType === 'vanilla' || selectedLoaderReady);
 
   useEffect(() => {
     if (loaderType === 'vanilla') {
@@ -53,6 +69,14 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
     setLoaderVersion(recommended || available[0]?.version || '');
   }, [loaderCatalog.data, loaderType, loaderVersion]);
 
+  useEffect(() => {
+    // 仅在官方确认该版本没有此加载器（成功且空列表）时回退；加载中或请求失败保留用户选择。
+    if (!version || !modLoader) return;
+    if (loaderAvailability.statuses[modLoader].status !== 'unsupported') return;
+    setLoaderType('vanilla');
+    setLoaderVersion('');
+  }, [loaderAvailability.statuses, modLoader, version]);
+
   const groupOptions = groups.map((group) => ({
     value: group.name,
     label: group.name,
@@ -61,7 +85,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (saving) return;
+    if (saving || !canSubmit) return;
     setSaving(true);
     setError(null);
     try {
@@ -119,19 +143,47 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
           <div className="space-y-2">
             <span className="text-xs">游戏核心 / 模组加载器</span>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              <button type="button" onClick={() => { setLoaderType('vanilla'); setLoaderVersion(''); }} className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === 'vanilla' ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}>Vanilla</button>
-              {MOD_LOADER_OPTIONS.map((option) => (
-                <button key={option.value} type="button" onClick={() => { setLoaderType(option.value); setLoaderVersion(''); }} className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === option.value ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}>{option.label}</button>
-              ))}
+              <button type="button" aria-pressed={loaderType === 'vanilla'} onClick={() => { setLoaderType('vanilla'); setLoaderVersion(''); }} className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === 'vanilla' ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}>Vanilla</button>
+              {MOD_LOADER_OPTIONS
+                .filter((option) => loaderAvailability.statuses[option.value].status !== 'unsupported')
+                .map((option) => {
+                  const pending = loaderAvailability.statuses[option.value].status === 'loading';
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={loaderType === option.value}
+                      disabled={pending}
+                      onClick={() => { setLoaderType(option.value); setLoaderVersion(''); }}
+                      className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${loaderType === option.value ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}
+                    >{option.label}</button>
+                  );
+                })}
             </div>
+            {version && loaderAvailability.loading && (
+              <p role="status" className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
+                <RefreshCw className="w-3 h-3 animate-spin" />正在检查 Minecraft {version} 可用的加载器…
+              </p>
+            )}
+            {version && !loaderAvailability.loading && MOD_LOADER_OPTIONS.some((option) => loaderAvailability.statuses[option.value].status === 'unsupported') && (
+              <p className="text-[11px] text-slate-500 dark:text-neutral-400">仅显示该 Minecraft 版本有可用构建的加载器；未列出的加载器暂不支持 Minecraft {version}。</p>
+            )}
             {loaderType !== 'vanilla' && (
               <div className="rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 p-3 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold">{MOD_LOADER_OPTIONS.find((item) => item.value === loaderType)?.label} 版本</span>
                   {loaderCatalog.loading && <span className="text-slate-500">正在读取官方版本…</span>}
                 </div>
-                {loaderCatalog.error ? (
-                  <div className="flex items-start gap-2 text-rose-500"><AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" /><span>{loaderCatalog.error}</span></div>
+                {loaderCatalogError ? (
+                  <div role="alert" className="flex items-start gap-2 text-rose-500">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{loaderCatalogError}</span>
+                    <button
+                      type="button"
+                      onClick={() => { void loaderCatalog.reload(); loaderAvailability.reload(); }}
+                      className="ml-auto underline font-semibold shrink-0 cursor-pointer"
+                    >重试</button>
+                  </div>
                 ) : (
                   <AppSelect
                     value={loaderVersion}
@@ -175,7 +227,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
         {error && <div role="alert" className="px-6 pb-4 flex gap-2 text-xs text-rose-500"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
         <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-800 flex justify-end gap-3">
           <button type="button" disabled={saving} onClick={onClose} className="text-xs px-3 py-2 cursor-pointer">取消</button>
-          <button type="submit" disabled={saving || !name.trim() || !version.trim() || (loaderType !== 'vanilla' && !loaderVersion)} className="px-4 py-2 rounded-lg bg-emerald-500 text-neutral-950 font-bold text-xs flex gap-2 items-center disabled:opacity-40 cursor-pointer"><Download className="w-4 h-4" />{saving ? '正在创建…' : '创建并安装'}</button>
+          <button type="submit" disabled={saving || !canSubmit} className="px-4 py-2 rounded-lg bg-emerald-500 text-neutral-950 font-bold text-xs flex gap-2 items-center disabled:opacity-40 cursor-pointer"><Download className="w-4 h-4" />{saving ? '正在创建…' : '创建并安装'}</button>
         </div>
       </form>
 
@@ -184,6 +236,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
           selectedVersion={version}
           onSelect={(value) => { setVersion(value); setLoaderVersion(''); }}
           onClose={() => setSelectorOpen(false)}
+          onOpenJavaManager={onOpenJavaManager}
         />
       )}
     </div>

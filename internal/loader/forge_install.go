@@ -120,6 +120,18 @@ type ForgeInstallPlan struct {
 	VersionID string
 	// MCVersion 是 profile 声明的 Minecraft 版本。
 	MCVersion string
+	// LoaderVersion 是规范化后的加载器版本（真实 Maven coordinate 的版本部分）。
+	// 旧版 Forge 形如 10.13.4.1614-1.7.10；安装完成后实例的 LoaderVersion 会
+	// 归一化为该值，确保 loader.VersionID、plan.VersionID、版本 JSON id 与
+	// 清单版本目录一致。
+	LoaderVersion string
+	// Legacy 表示旧版 install + versionInfo 安装格式：加载器本体和版本描述都在
+	// 安装器内，不需要 Java，也没有 processor 步骤。
+	Legacy bool
+	// ExtractedArtifacts 是规划阶段已从官方安装器安全解出并校验、写入缓存的
+	// 文件相对路径（如旧版 Forge 的 universal jar）。调用方必须把它们记入下载
+	// 产物，供核心清单与实例物化保留。
+	ExtractedArtifacts []string
 	// VersionJSON 是安装器内嵌的 version.json 原始字节，需写入版本目录。
 	VersionJSON []byte
 	// Libraries 是加载器自身的依赖库下载项。
@@ -154,13 +166,17 @@ type ForgeInstallPlan struct {
 
 // forgeInstallProfile 是 install_profile.json 的映射。
 type forgeInstallProfile struct {
-	Spec       int                          `json:"spec"`
+	// Spec 只在 processor 时代的新格式里存在；nil 表示旧版 install + versionInfo 格式。
+	Spec       *int                         `json:"spec"`
 	Profile    string                       `json:"profile"`
 	Version    string                       `json:"version"`
 	Path       string                       `json:"path"`
 	Minecraft  string                       `json:"minecraft"`
 	Data       map[string]forgeProfileValue `json:"data"`
 	Processors []forgeProcessorDocument     `json:"processors"`
+	// Install 与 VersionInfo 是旧版 Forge 安装器的字段（没有 spec/version.json）。
+	Install     *forgeLegacyInstall `json:"install"`
+	VersionInfo json.RawMessage     `json:"versionInfo"`
 	// Libraries 是该安装格式自带的库列表。
 	//
 	// Forge 不提供这个字段（库全在 version.json 里），NeoForge 则把
@@ -193,15 +209,22 @@ type forgeVersionDocument struct {
 
 // forgeLibraryDocument 是 version.json 的一条库记录。
 type forgeLibraryDocument struct {
-	Name      string `json:"name"`
+	Name      string            `json:"name"`
+	URL       string            `json:"url"`
+	Checksums []string          `json:"checksums"`
+	Natives   map[string]string `json:"natives"`
 	Downloads *struct {
-		Artifact *struct {
-			Path string `json:"path"`
-			URL  string `json:"url"`
-			SHA1 string `json:"sha1"`
-			Size int64  `json:"size"`
-		} `json:"artifact"`
+		Artifact    *forgeLibraryArtifact           `json:"artifact"`
+		Classifiers map[string]forgeLibraryArtifact `json:"classifiers"`
 	} `json:"downloads"`
+}
+
+// forgeLibraryArtifact 是一条库记录在 downloads 里的制品描述。
+type forgeLibraryArtifact struct {
+	Path string `json:"path"`
+	URL  string `json:"url"`
+	SHA1 string `json:"sha1"`
+	Size int64  `json:"size"`
 }
 
 // PlanForgeInstall 解析官方安装器并生成安装计划。
@@ -231,23 +254,31 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 	if readErr != nil {
 		return ForgeInstallPlan{}, installerError("官方安装器缺少安装配置，可能不是有效的加载器安装器。", false)
 	}
-	versionBody, readErr := readArchiveEntry(archive.File, "version.json", forgeVersionJSONMaxBytes)
-	if readErr != nil {
-		return ForgeInstallPlan{}, installerError("官方安装器缺少版本描述，无法确定加载器组成。", false)
-	}
-
 	var profile forgeInstallProfile
 	if jsonErr := json.Unmarshal(profileBody, &profile); jsonErr != nil {
 		return ForgeInstallPlan{}, installerError("官方安装器的安装配置格式不正确。", false)
+	}
+	// 两种格式互斥：新格式一定有 spec 与独立的 version.json；旧版 Forge
+	// （1.7.10/1.8.9/1.9.4 等）没有 spec，安装配置里直接带 install 与 versionInfo，
+	// 没有独立 version.json，也没有 processors。
+	if profile.Spec == nil {
+		if profile.Install == nil || !presentJSON(profile.VersionInfo) {
+			return ForgeInstallPlan{}, installerError("官方安装器的安装配置格式异常：缺少 processors 声明或旧版 install/versionInfo。", false)
+		}
+		return planLegacyForgeInstall(ctx, kind, root, profile, archive.File)
+	}
+
+	versionBody, readErr := readArchiveEntry(archive.File, "version.json", forgeVersionJSONMaxBytes)
+	if readErr != nil {
+		return ForgeInstallPlan{}, installerError("官方安装器缺少版本描述，无法确定加载器组成。", false)
 	}
 	var versionDocument forgeVersionDocument
 	if jsonErr := json.Unmarshal(versionBody, &versionDocument); jsonErr != nil {
 		return ForgeInstallPlan{}, installerError("官方安装器的版本描述格式不正确。", false)
 	}
 
-	// spec 1 才是 processor 机制。更早的版本没有 processors 字段，
-	// 通过解压 universal jar 安装，属于另一条路径，不在本实现范围内。
-	if profile.Spec != 1 {
+	// spec 1 才是 processor 机制；其他 spec 值属于未知/不受支持的格式。
+	if *profile.Spec != 1 {
 		return ForgeInstallPlan{}, installerError("该加载器版本使用旧的安装格式，暂不支持。", false)
 	}
 	if !safeVersionID(profile.Version) || !safeVersionID(versionDocument.ID) {
@@ -263,10 +294,16 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 		return ForgeInstallPlan{}, installerError("官方安装器的处理器数量异常。", false)
 	}
 
+	loaderVersion, loaderOK := forgeLoaderVersionFromVersionID(kind, profile.Minecraft, versionDocument.ID)
+	if !loaderOK {
+		return ForgeInstallPlan{}, installerError("官方安装器的版本标识与加载器版本不一致，文件可能已损坏。", false)
+	}
+
 	plan := ForgeInstallPlan{
 		Root:               root,
 		VersionID:          versionDocument.ID,
 		MCVersion:          profile.Minecraft,
+		LoaderVersion:      loaderVersion,
 		VersionJSON:        versionBody,
 		MinecraftJarSource: minecraftJarPath,
 	}

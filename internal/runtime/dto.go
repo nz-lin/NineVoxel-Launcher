@@ -241,6 +241,15 @@ type InstallRuntimeSourceRequest struct {
 	AcceptLicense bool `json:"acceptLicense"`
 }
 
+// RuntimeInstallCancelRequest 是取消一次正在下载的 Runtime 安装的请求。
+type RuntimeInstallCancelRequest struct {
+	// TaskID 为安装进度事件里的 taskId（例如 `runtime-install-adoptium-...`）。
+	//
+	// 为空返回输入错误；未知、已完成或已进入校验/解压/提交阶段的 taskId
+	// 幂等返回成功。
+	TaskID string `json:"taskId"`
+}
+
 // RuntimeLtsVersions 描述第三方来源当前提供的 Java LTS 大版本列表。
 //
 // 列表完全来自来源接口，不在代码里写死，新增 LTS 时无需发版。

@@ -23,6 +23,7 @@ const baseProps = {
   onResumeTask: vi.fn(),
   onCancelTask: vi.fn(),
   onCancelInstall: vi.fn(),
+  onCancelRuntimeInstall: vi.fn(),
   operationError: null,
 }
 
@@ -115,12 +116,71 @@ describe('DownloadsDrawer', () => {
     expect(screen.queryByRole('button', { name: /取消安装/ })).toBeNull()
   })
 
-  it('Java 运行时的阶段独立显示，不提供未接入的取消按钮', () => {
+  it('Java 运行时提交阶段独立显示，正在完成时不可取消', () => {
     const runtime: RuntimeInstallProgress = { taskId: 'runtime-install-21', phase: 'committing', progress: 0.9, errorCode: '' }
     render(<DownloadsDrawer {...baseProps} runtimeInstallProgress={runtime} tasks={[]} />)
     const java = within(screen.getByRole('region', { name: 'Java 运行时安装' }))
     expect(java.getByText('校验并解压 Java 运行时')).toBeTruthy()
+    expect(java.getByText('正在完成，无法取消')).toBeTruthy()
     expect(java.queryByRole('progressbar')).toBeNull()
+    expect(java.queryByRole('button')).toBeNull()
+  })
+
+  it('Java 运行时下载中可取消，只调用运行时取消回调并传对应 taskId，不与普通下载任务混用', () => {
+    const onCancelRuntimeInstall = vi.fn()
+    const onCancelTask = vi.fn()
+    const runtime: RuntimeInstallProgress = {
+      taskId: 'runtime-install-21', phase: 'downloading', progress: 0.42, errorCode: '',
+    }
+    render(
+      <DownloadsDrawer
+        {...baseProps}
+        runtimeInstallProgress={runtime}
+        onCancelRuntimeInstall={onCancelRuntimeInstall}
+        onCancelTask={onCancelTask}
+        tasks={[task('普通文件', 'downloading')]}
+      />,
+    )
+    const java = within(screen.getByRole('region', { name: 'Java 运行时安装' }))
+    expect(java.getByRole('progressbar', { name: 'Java 归档下载进度' })).toBeTruthy()
+    const cancelButton = java.getByRole('button', { name: '取消下载' })
+    fireEvent.click(cancelButton)
+    fireEvent.click(cancelButton)
+    expect(onCancelRuntimeInstall).toHaveBeenCalledExactlyOnceWith('runtime-install-21')
+    expect(onCancelTask).not.toHaveBeenCalled()
+
+    const downloads = within(screen.getByRole('region', { name: '文件下载' }))
+    fireEvent.click(downloads.getByRole('button', { name: '取消 普通文件' }))
+    expect(onCancelTask).toHaveBeenCalledExactlyOnceWith('普通文件')
+    expect(onCancelRuntimeInstall).toHaveBeenCalledTimes(1)
+  })
+
+  it('Java 运行时取消后显示已取消文案，不与安装失败混淆且不再提供取消按钮', () => {
+    const runtime: RuntimeInstallProgress = {
+      taskId: 'runtime-install-21', phase: 'cancelled', progress: 0.4, errorCode: '',
+    }
+    render(<DownloadsDrawer {...baseProps} runtimeInstallProgress={runtime} tasks={[]} />)
+    const java = within(screen.getByRole('region', { name: 'Java 运行时安装' }))
+    expect(java.getByText('已取消下载 Java 运行时')).toBeTruthy()
+    expect(java.queryByText('Java 运行时安装失败')).toBeNull()
+    expect(java.queryByRole('progressbar')).toBeNull()
+    expect(java.queryByRole('button')).toBeNull()
+  })
+
+  it('未提供运行时取消回调时，Java 下载中不显示取消按钮', () => {
+    const runtime: RuntimeInstallProgress = {
+      taskId: 'runtime-install-21', phase: 'downloading', progress: 0.4, errorCode: '',
+    }
+    render(
+      <DownloadsDrawer
+        {...baseProps}
+        runtimeInstallProgress={runtime}
+        onCancelRuntimeInstall={undefined}
+        tasks={[]}
+      />,
+    )
+    const java = within(screen.getByRole('region', { name: 'Java 运行时安装' }))
+    expect(java.getByText('下载 Java 运行时')).toBeTruthy()
     expect(java.queryByRole('button')).toBeNull()
   })
 })

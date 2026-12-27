@@ -5,8 +5,11 @@
 // 加载器的「产物」必须由官方代码生成，本包不实现任何二进制变换逻辑：
 //
 //   - Fabric / Quilt 的官方元数据直接给出可启动的版本描述，写进版本目录即可；
-//   - Forge / NeoForge 的客户端 jar 由其安装器内的 processor 生成，
+//   - 现代 Forge / NeoForge 的客户端 jar 由其安装器内的 processor 生成，
 //     本包负责按官方声明的顺序编排这些 processor。
+//   - 旧版 Forge（install_profile.json 只有 install + versionInfo、没有 spec/processors）
+//     不使用 processor：从安装器解出官方 universal jar 并按官方 SHA-1 校验，再把
+//     versionInfo 的 Maven 库补全下载信息后写入版本目录，无需运行安装器 Java。
 //
 // # 与官方安装器的关系
 //
@@ -34,6 +37,7 @@
 //     processor 完成）；
 //   - 不维护加载器元数据服务：不缓存「加载器 × 版本 × MC 版本」的成品描述，
 //     也不预生成产物；
-//   - 不支持 `spec != 1` 的旧安装格式（解压 universal jar），它们需要另一条
-//     代码路径。
+//   - 只支持旧版 Forge 的 install + versionInfo 格式；其他旧式 `spec != 1`
+//     或第三方中间格式（例如只带内嵌 Maven 仓库而不含 versionInfo 的安装器）
+//     仍不在支持范围内。
 package loader

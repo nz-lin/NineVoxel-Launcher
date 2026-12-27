@@ -46,6 +46,8 @@ export const RUNTIME_ERROR_CODE = {
   versionMetadata: 'VERSION_METADATA_001',
   /** 安装过程中的下载/校验/提交失败（视阶段可重试）。 */
   installFailed: 'RUNTIME_INSTALL_001',
+  /** 用户取消了 Java 运行时安装（终态，可重新发起安装）。 */
+  installCancelled: 'RUNTIME_INSTALL_CANCELLED_001',
   /** 解压或路径防护拒绝（不可重试）。 */
   unpackRejected: 'RUNTIME_UNPACK_001',
   /** 所选运行时或需求不满足（不可重试）。 */
@@ -216,6 +218,8 @@ export const RUNTIME_INSTALL_STATE = {
   completed: 'completed',
   /** 安装失败。 */
   failed: 'failed',
+  /** 用户取消下载（终态；可重新发起安装）。 */
+  cancelled: 'cancelled',
 } as const
 
 /** 安装进度事件的任务 id 前缀（与后端常量保持一致）。 */
@@ -224,10 +228,18 @@ export const RUNTIME_INSTALL_TASK_PREFIX = 'runtime-install-'
 /**
  * 安装进度的阶段枚举（P3-12 视图层使用）。
  *
- * `idle` 表示本页尚未发起任何安装；其余四个取值与
+ * `idle` 表示本页尚未发起任何安装；其余五个取值与
  * `download.task.changed.v1` 中 Runtime 安装任务的 `state` 一一对应。
+ * `completed` / `failed` / `cancelled` 都是终态，其中 `cancelled` 表示用户
+ * 主动取消，不是安装失败，界面必须与失败文案区分。
  */
-export type RuntimeInstallPhase = 'idle' | 'downloading' | 'committing' | 'completed' | 'failed'
+export type RuntimeInstallPhase =
+  | 'idle'
+  | 'downloading'
+  | 'committing'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
 
 /**
  * 需求比对结果（D-49：比对逻辑在前端）。
@@ -363,4 +375,3 @@ export interface RuntimeLtsVersions {
   /** 最新 LTS 大版本；0 表示来源未声明。 */
   mostRecentLts: number
 }
-

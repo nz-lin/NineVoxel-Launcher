@@ -32,7 +32,7 @@ import { instanceService } from '../services/instance';
 import { contentService } from '../services/content';
 import { ContentToolsPanel } from './ContentToolsPanel';
 import { pickJavaExecutable } from '../services/launch';
-import { useLoaderVersions } from '../hooks/useLoaderVersions';
+import { useLoaderAvailability, useLoaderVersions } from '../hooks/useLoaderVersions';
 import { useInstanceContent } from '../hooks/useInstanceContent';
 import {
   MOD_LOADER_OPTIONS,
@@ -216,6 +216,16 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
       ? currentModLoader
       : '';
   const loaderCatalog = useLoaderVersions(catalogLoader, instance.mcVersion);
+  /** 仅加载器页签按实例的 Minecraft 版本过滤可安装的加载器；其他页签不额外请求。 */
+  const loaderAvailability = useLoaderAvailability(activeTab === 'loaders' ? instance.mcVersion : '');
+  const newLoaderStatus = loaderAvailability.statuses[newLoaderType];
+  /** 版本目录或可用性探测失败都要展示，失败不能被误当作“不支持”。 */
+  const installError = loaderCatalog.error
+    ?? (newLoaderStatus.status === 'error' ? newLoaderStatus.error ?? '加载器可用性查询失败' : null);
+  /** 当前加载器的可用性探测错误；即使版本目录读取成功也要让用户看到并可重试。 */
+  const currentAvailabilityError = currentModLoader && loaderAvailability.statuses[currentModLoader].status === 'error'
+    ? loaderAvailability.statuses[currentModLoader].error
+    : null;
   const currentCatalog = !loaderInstallOpen &&
     loaderCatalog.data?.loader === currentModLoader &&
     loaderCatalog.data?.minecraftVersion === instance.mcVersion
@@ -227,6 +237,11 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
     ? loaderCatalog.data
     : null;
   const installVersions = installCatalog?.versions ?? [];
+  /** 只有已确认可用且所选版本仍在当前目录中的加载器才允许提交安装。 */
+  const installReady = newLoaderStatus.status === 'available'
+    && installCatalog !== null
+    && newLoaderVer !== ''
+    && installCatalog.versions.some((item) => item.version === newLoaderVer);
   const isInstalling = instance.installationState === 'installing';
   const isLoaderBusy = loaderActionBusy || isInstalling;
 
@@ -262,6 +277,17 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
     setNewLoaderVer(installCatalog.recommended || installCatalog.versions[0]?.version || '');
   }, [installCatalog, loaderInstallOpen, newLoaderVer]);
 
+  useEffect(() => {
+    // 打开的安装面板若预选了当前加载器，而该加载器在此游戏版本不可用，则改选第一个确认可用的加载器。
+    // 当前加载器的展示与卸载入口始终保留，避免旧数据/异常实例无法修复。
+    if (!loaderInstallOpen) return;
+    if (loaderAvailability.statuses[newLoaderType].status !== 'unsupported') return;
+    const fallback = MOD_LOADER_OPTIONS.find((option) => loaderAvailability.statuses[option.value].status === 'available');
+    if (!fallback) return;
+    setNewLoaderType(fallback.value);
+    setNewLoaderVer('');
+  }, [loaderAvailability.statuses, loaderInstallOpen, newLoaderType]);
+
   // --- Loader Operations ---
   const changeLoader = async (kind: ModLoaderType, version: string, successMessage: string) => {
     if (isLoaderBusy) return;
@@ -287,7 +313,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   };
 
   const handleInstallLoader = () => {
-    if (!installCatalog || !newLoaderVer) return;
+    if (!installReady || !installCatalog || !newLoaderVer) return;
     void changeLoader(newLoaderType, newLoaderVer, `已开始安装 ${loaderDisplayName(newLoaderType)} v${newLoaderVer}`);
   };
 
@@ -855,12 +881,25 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                     </button>
                   </div>
                 )}
+
+                {currentModLoader && loaderAvailability.statuses[currentModLoader].status === 'unsupported' && (
+                  <div role="alert" className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+                    <p className="font-semibold flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 text-amber-500" />
+                      当前加载器在该 Minecraft 版本下不可用
+                    </p>
+                    <p>
+                      官方元数据中没有 {loaderDisplayName(currentLoader)} 面向 Minecraft {instance.mcVersion} 的可用版本，当前实例可能来自旧数据或异常安装。
+                      可通过「更换/安装新加载器」重新安装受支持的加载器，或卸载后回退原版。
+                    </p>
+                  </div>
+                )}
               </div>
 
-              {currentLoader !== 'vanilla' && !loaderInstallOpen && loaderCatalog.error && (
+              {currentLoader !== 'vanilla' && !loaderInstallOpen && (loaderCatalog.error || currentAvailabilityError) && (
                 <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-300">
-                  <span>无法读取 {loaderDisplayName(currentLoader)} 官方版本：{loaderCatalog.error}</span>
-                  <button type="button" onClick={() => { void loaderCatalog.reload(); }} className="underline font-semibold shrink-0 cursor-pointer">重试</button>
+                  <span>无法读取 {loaderDisplayName(currentLoader)} 官方版本：{loaderCatalog.error ?? currentAvailabilityError}</span>
+                  <button type="button" onClick={() => { void loaderCatalog.reload(); loaderAvailability.reload(); }} className="underline font-semibold shrink-0 cursor-pointer">重试</button>
                 </div>
               )}
 
@@ -1587,37 +1626,59 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   选择加载器类型
                 </label>
                 <div className="grid grid-cols-2 gap-2">
-                  {MOD_LOADER_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      disabled={isLoaderBusy}
-                      onClick={() => { setNewLoaderType(option.value); setNewLoaderVer(''); }}
-                      className={`p-2.5 rounded-lg text-xs font-bold text-left transition-all cursor-pointer ${
-                        newLoaderType === option.value
-                          ? 'bg-emerald-500/20 border border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
-                      } disabled:opacity-40 disabled:cursor-not-allowed`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
+                  {MOD_LOADER_OPTIONS
+                    .filter((option) => loaderAvailability.statuses[option.value].status !== 'unsupported')
+                    .map((option) => {
+                      const pending = loaderAvailability.statuses[option.value].status === 'loading';
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={newLoaderType === option.value}
+                          disabled={isLoaderBusy || pending}
+                          onClick={() => { setNewLoaderType(option.value); setNewLoaderVer(''); }}
+                          className={`p-2.5 rounded-lg text-xs font-bold text-left transition-all cursor-pointer ${
+                            newLoaderType === option.value
+                              ? 'bg-emerald-500/20 border border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
+                          } disabled:opacity-40 disabled:cursor-not-allowed`}
+                        >
+                          {option.label}
+                        </button>
+                      );
+                    })}
                 </div>
+                {loaderAvailability.loading && (
+                  <p role="status" className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1.5 flex items-center gap-1.5">
+                    <RefreshCw className="w-3 h-3 animate-spin" />正在检查 Minecraft {instance.mcVersion} 可用的加载器…
+                  </p>
+                )}
+                {!loaderAvailability.loading && MOD_LOADER_OPTIONS.some((option) => loaderAvailability.statuses[option.value].status === 'unsupported') && (
+                  <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1.5">
+                    仅显示该 Minecraft 版本有可用构建的加载器；未列出的加载器暂不支持 Minecraft {instance.mcVersion}。
+                    {currentModLoader && loaderAvailability.statuses[currentModLoader].status === 'unsupported'
+                      ? ` 当前加载器 ${loaderDisplayName(currentLoader)} 不受支持，可卸载后回退原版。`
+                      : ''}
+                  </p>
+                )}
+                {!loaderAvailability.loading && MOD_LOADER_OPTIONS.every((option) => loaderAvailability.statuses[option.value].status === 'unsupported') && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1.5">该 Minecraft 版本暂无受支持的模组加载器；关闭此面板后可卸载当前加载器回退原版。</p>
+                )}
               </div>
 
               <div>
                 <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block mb-1.5">
                   版本选择
                 </label>
-                {loaderCatalog.loading ? (
+                {loaderCatalog.loading || newLoaderStatus.status === 'loading' ? (
                   <div className="flex items-center gap-2 px-3 py-2 text-xs text-slate-500 dark:text-neutral-400">
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                     <span>正在读取 {loaderDisplayName(newLoaderType)} 官方版本…</span>
                   </div>
-                ) : loaderCatalog.error ? (
+                ) : installError ? (
                   <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 space-y-2">
-                    <p>{loaderCatalog.error}</p>
-                    <button type="button" onClick={() => { void loaderCatalog.reload(); }} className="underline font-semibold cursor-pointer">重新读取</button>
+                    <p>{installError}</p>
+                    <button type="button" onClick={() => { void loaderCatalog.reload(); loaderAvailability.reload(); }} className="underline font-semibold cursor-pointer">重新读取</button>
                   </div>
                 ) : (
                   <AppSelect
@@ -1642,7 +1703,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
               <button
                 type="button"
                 onClick={handleInstallLoader}
-                disabled={isLoaderBusy || !installCatalog || !newLoaderVer}
+                disabled={isLoaderBusy || !installReady}
                 className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs transition-all cursor-pointer shadow-md disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 {loaderActionBusy ? '正在提交安装…' : `安装 ${loaderDisplayName(newLoaderType)}${newLoaderVer ? ` v${newLoaderVer}` : ''}`}

@@ -48,11 +48,21 @@ function renderSettings(onUpdate = vi.fn(), unsupportedFields: string[] = ['enab
 }
 
 describe('SettingsView 真实能力与未持久化提示', () => {
-  it('可独立选择 Java 镜像，不改变 Minecraft 下载源', () => {
+  it('可独立选择 Java 动态镜像源（自动测速），不改变 Minecraft 下载源', () => {
     const onUpdate = renderSettings()
     const official = screen.getByRole('radio', { name: /官方发布源（默认）/ }) as HTMLInputElement
     expect(official.checked).toBe(true)
-    fireEvent.click(screen.getByRole('radio', { name: /清华 TUNA 优先/ }))
+    expect(screen.queryByText(/清华 TUNA 优先/)).toBeNull()
+
+    const dynamicMirror = screen.getByRole('radio', { name: /动态镜像源（自动测速）/ }) as HTMLInputElement
+    expect(dynamicMirror.checked).toBe(false)
+    expect(screen.getByText(/下载前自动测速国内可用镜像（清华 TUNA、南京大学、中科大等）/)).toBeTruthy()
+    expect(screen.getByText(/优先选择响应快的镜像；失败时自动回退其他镜像与官方发布源/)).toBeTruthy()
+    expect(screen.getByText(/只影响新的 Adoptium\/Temurin 归档下载/)).toBeTruthy()
+    expect(screen.getByText(/Zulu 等其他 Java 发行版使用各自的发布源/)).toBeTruthy()
+    expect(screen.queryByText(/阿里云|腾讯云|大连东软/)).toBeNull()
+
+    fireEvent.click(dynamicMirror)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({
       downloadSource: 'official',
       javaDownloadSource: 'tuna',

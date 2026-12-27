@@ -11,6 +11,13 @@ import (
 	"example.com/ninevoxel/launcher/internal/logging"
 )
 
+// runtimeHTTPUserAgent 是运行时来源请求使用的应用标识。
+//
+// 国内镜像会拦截 Go 默认的 "Go-http-client" 或伪装成浏览器但缺少完整
+// 浏览器指纹的请求（实测清华 403、南大 429）；统一使用启动器
+// 自己的标识，探测与实际下载才能命中相同的镜像可用性。
+const runtimeHTTPUserAgent = "NineVoxel-Launcher"
+
 // sourceSpec 描述一个第三方 Java 发行版来源的装配信息。
 //
 // 安装流程只依赖这组函数，不再直接引用 Adoptium 的具体实现；
@@ -28,6 +35,9 @@ type sourceSpec struct {
 	Fetch func(ctx context.Context, client *http.Client, major int, goos, goarch string) (*AdoptiumRelease, *AppError)
 	// Candidates 返回归档的候选下载地址（镜像可选）。
 	Candidates func(release *AdoptiumRelease, mirrorEnabled bool) []string
+	// RankCandidates 可选：下载前对候选镜像做探测/测速，返回排序后的短名单（仍应
+	// 含官方兜底）。为空表示直接按 Candidates 的顺序尝试。
+	RankCandidates func(ctx context.Context, client *http.Client, release *AdoptiumRelease, mirrorEnabled bool) []string
 	// ValidateDownloadURL 校验归档地址是否属于该来源的白名单。
 	ValidateDownloadURL func(rawURL string) *AppError
 	// LTSVersions 查询该来源当前提供的 LTS 大版本。
@@ -51,6 +61,7 @@ var runtimeSources = map[string]sourceSpec{
 		ClientFactory:       func() *http.Client { return adoptiumHTTPClientFactory() },
 		Fetch:               fetchAdoptiumRelease,
 		Candidates:          adoptiumDownloadCandidates,
+		RankCandidates:      adoptiumRankedDownloadCandidates,
 		ValidateDownloadURL: validateAdoptiumDownloadURL,
 		LTSVersions:         fetchAdoptiumLtsVersions,
 	},
@@ -113,6 +124,7 @@ func fetchSourceDocument(
 		return nil, newInputError(ErrorCodeRuntimeSource, messageRuntimeSourceRequestFailed)
 	}
 	request.Header.Set("Accept", "application/json")
+	request.Header.Set("User-Agent", runtimeHTTPUserAgent)
 	response, doErr := client.Do(request)
 	if doErr != nil {
 		if ctx.Err() != nil {

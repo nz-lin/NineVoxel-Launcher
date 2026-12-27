@@ -759,7 +759,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
                 { id: 'official' as const, name: '官方发布源（默认）', desc: '从 GitHub Releases 下载 Adoptium 的官方归档' },
-                { id: 'tuna' as const, name: '清华 TUNA 优先', desc: '优先尝试清华镜像；不可用时回退到官方发布源' },
+                { id: 'tuna' as const, name: '动态镜像源（自动测速）', desc: '下载前自动测速国内可用镜像（清华 TUNA、南京大学、中科大等），优先选择响应快的镜像；失败时自动回退其他镜像与官方发布源' },
               ].map((src) => (
                 <label key={src.id} className={`flex items-start gap-2.5 p-3.5 rounded-xl border cursor-pointer transition-all ${
                   localSettings.javaDownloadSource === src.id
@@ -775,7 +775,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
               ))}
             </div>
-            <p className="mt-2 text-[11px] text-slate-500 dark:text-neutral-400">只影响新的 Adoptium 归档下载，与 BMCLAPI 无关。其他 Java 发行版使用各自的发布源。</p>
+            <p className="mt-2 text-[11px] text-slate-500 dark:text-neutral-400">只影响新的 Adoptium/Temurin 归档下载，与 BMCLAPI 无关。Zulu 等其他 Java 发行版使用各自的发布源。</p>
           </fieldset>
         </div>
 

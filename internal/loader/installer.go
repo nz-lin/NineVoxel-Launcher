@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
@@ -14,11 +15,17 @@ import (
 
 const installerChecksumMaxBytes = 4 << 10
 
+// installerDataRoot 可在测试中替换，避免读写真实用户数据目录。
+var installerDataRoot = artifact.DataRoot
+
 // Installer describes a verified official installer and its download plan.
 type Installer struct {
 	Plan          download.TransferPlan
 	InstallerPath string
 	VersionID     string
+	// LoaderVersion 是解析别名后的规范加载器版本（真实 Maven coordinate 的版本部分）。
+	// 例如 Forge 1.7.10 的短别名 10.13.4.1614 会被归一化为 10.13.4.1614-1.7.10。
+	LoaderVersion string
 }
 
 // PrepareInstaller resolves the official Forge/NeoForge installer, its SHA-1
@@ -36,22 +43,49 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 	if err != nil {
 		return Installer{}, inputError(err.Error())
 	}
-	groupPath, coordinate, fileName, expectedID, err := installerCoordinates(kind, mc, loaderVersion)
-	if err != nil {
-		return Installer{}, inputError(err.Error())
-	}
-	root, rootErr := artifact.DataRoot()
+	root, rootErr := installerDataRoot()
 	if rootErr != nil {
 		return Installer{}, cacheError("无法访问启动器数据目录。")
 	}
-	installerURL := "https://maven.neoforged.net/releases/net/neoforged/" + groupPath + "/" + coordinate + "/" + fileName
-	if kind == KindForge {
-		installerURL = "https://maven.minecraftforge.net/net/minecraftforge/forge/" + coordinate + "/" + fileName
+	installerTarget := func(version string) (versionID, installerURL string, targetErr error) {
+		groupPath, coordinate, fileName, id, coordErr := installerCoordinates(kind, mc, version)
+		if coordErr != nil {
+			return "", "", coordErr
+		}
+		if kind == KindForge {
+			return id, "https://maven.minecraftforge.net/net/minecraftforge/forge/" + coordinate + "/" + fileName, nil
+		}
+		return id, "https://maven.neoforged.net/releases/net/neoforged/" + groupPath + "/" + coordinate + "/" + fileName, nil
 	}
-	checksumBody, _, checksumErr := fetchMetadataDocument(
-		ctx, root, kind, mc, "installer-checksum-"+loaderVersion,
-		installerURL+".sha1", installerChecksumMaxBytes,
-	)
+	resolvedVersion := loaderVersion
+	expectedID, installerURL, err := installerTarget(resolvedVersion)
+	if err != nil {
+		return Installer{}, inputError(err.Error())
+	}
+	fetchChecksum := func(version, url string) ([]byte, error) {
+		body, _, fetchErr := fetchMetadataDocument(
+			ctx, root, kind, mc, "installer-checksum-"+version,
+			url+".sha1", installerChecksumMaxBytes,
+		)
+		return body, fetchErr
+	}
+	checksumBody, checksumErr := fetchChecksum(resolvedVersion, installerURL)
+	if checksumErr != nil && kind == KindForge {
+		var statusErr *metadataHTTPStatusError
+		if errors.As(checksumErr, &statusErr) && statusErr.status == http.StatusNotFound {
+			// 旧版 Forge 的 promotions 只给短版本名（如 10.13.4.1614），按短名拼出的
+			// installer 与 .sha1 都会 404；以官方 Maven 元数据解析真实 coordinate
+			// （10.13.4.1614-1.7.10）后再请求一次。元数据不可用或没有对应项时保留
+			// 原始错误，不猜测地址。
+			if resolved := resolveForgeLoaderVersionAlias(ctx, root, mc, loaderVersion); resolved != resolvedVersion {
+				resolvedID, resolvedURL, targetErr := installerTarget(resolved)
+				if targetErr == nil {
+					resolvedVersion, expectedID, installerURL = resolved, resolvedID, resolvedURL
+					checksumBody, checksumErr = fetchChecksum(resolvedVersion, installerURL)
+				}
+			}
+		}
+	}
 	if checksumErr != nil {
 		return Installer{}, installerError("无法获取官方安装器校验和，请检查网络后重试。", true)
 	}
@@ -71,13 +105,13 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 	if resolveErr != nil {
 		return Installer{}, installerError("官方安装器缓存路径无效。", false)
 	}
-	planHash := installerPlanHash(kind, mc, loaderVersion, checksum)
+	planHash := installerPlanHash(kind, mc, resolvedVersion, checksum)
 	return Installer{
 		Plan: download.TransferPlan{
 			VersionID: expectedID,
 			PlanHash:  planHash,
 			Items: []download.PlanItem{{
-				ArtifactID:    string(kind) + "/installer/" + loaderVersion,
+				ArtifactID:    string(kind) + "/installer/" + resolvedVersion,
 				TaskType:      download.TaskTypeLoader,
 				SourceURI:     installerURL,
 				TargetRelPath: targetRel,
@@ -88,6 +122,7 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 		},
 		InstallerPath: installerPath,
 		VersionID:     expectedID,
+		LoaderVersion: resolvedVersion,
 	}, nil
 }
 

@@ -43,6 +43,7 @@ func applyModes(config *Config) error {
 func (c Config) toLaunchConfig() launch.InstanceLaunchConfig {
 	return launch.InstanceLaunchConfig{
 		MCVersion:           c.MCVersion,
+		BaseMCVersion:       c.MCVersion,
 		MemoryMode:          c.MemoryMode,
 		MemoryMB:            c.MemoryMB,
 		JVMMode:             c.JVMMode,

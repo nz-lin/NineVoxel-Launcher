@@ -1,5 +1,5 @@
 import { errorMessage } from '../services/errors'
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   X,
   Coffee,
@@ -12,7 +12,8 @@ import {
   Play,
   Sparkles,
   AlertCircle,
-  Check
+  Check,
+  CircleX
 } from 'lucide-react';
 import { JavaRuntime } from '../types/launcher';
 import type { RuntimeInstallProgress } from '../types/runtime';
@@ -39,10 +40,25 @@ interface JavaRuntimeManagerModalProps {
   onClearJavaPath?: () => Promise<void>;
   /** 正在进行的安装进度；null 或未提供表示当前没有安装任务。 */
   installProgress?: RuntimeInstallProgress | null;
+  /** 取消进行中的 Java 安装；只传 taskId，阶段以后端事件为准。 */
+  onCancelInstall?: (taskId: string) => void;
+  /**
+   * 打开弹窗时要直接下载的 Java 大版本。
+   *
+   * 正数时自动展开下载子面板并预选该版本（即使不在来源 LTS 列表里）；
+   * 空 / 0 / 负数保持普通主弹窗。主代理负责在关闭弹窗后清空该 prop。
+   */
+  initialDownloadMajor?: number | null;
 }
 
 /** 安装进度视图：主弹窗与下载弹窗共用，避免两处文案/进度条不一致。 */
-const RuntimeInstallProgressView: React.FC<{ progress: RuntimeInstallProgress }> = ({ progress }) => {
+const RuntimeInstallProgressView: React.FC<{
+  progress: RuntimeInstallProgress;
+  onCancel?: (taskId: string) => void;
+  cancelling?: boolean;
+  /** 下载子面板与主区域同时显示时用于区分两处取消按钮的无障碍名称。 */
+  cancelAriaLabel?: string;
+}> = ({ progress, onCancel, cancelling = false, cancelAriaLabel }) => {
   if (progress.phase === 'failed') {
     return (
       <div className="text-[11px] text-red-600 dark:text-red-400 flex items-center gap-1.5">
@@ -51,6 +67,14 @@ const RuntimeInstallProgressView: React.FC<{ progress: RuntimeInstallProgress }>
           安装失败
           {progress.errorCode ? `（${progress.errorCode}）` : ''}
         </span>
+      </div>
+    );
+  }
+  if (progress.phase === 'cancelled') {
+    return (
+      <div className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+        <CircleX className="w-3.5 h-3.5 shrink-0" />
+        <span>已取消下载 Java 运行时</span>
       </div>
     );
   }
@@ -76,6 +100,23 @@ const RuntimeInstallProgressView: React.FC<{ progress: RuntimeInstallProgress }>
           }}
         />
       </div>
+      {progress.phase === 'committing' ? (
+        <div className="mt-1.5 text-[11px] text-slate-500 dark:text-neutral-400">
+          正在完成，无法取消
+        </div>
+      ) : progress.phase === 'downloading' && onCancel ? (
+        <div className="mt-1.5 flex items-center justify-end">
+          <button
+            type="button"
+            disabled={cancelling || progress.taskId.trim() === ''}
+            onClick={() => onCancel(progress.taskId)}
+            aria-label={cancelAriaLabel}
+            className="px-2.5 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {cancelling ? '正在取消…' : '取消下载'}
+          </button>
+        </div>
+      ) : null}
     </>
   );
 };
@@ -93,7 +134,9 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
   javaPath,
   onChooseJavaPath,
   onClearJavaPath,
-  installProgress
+  installProgress,
+  onCancelInstall,
+  initialDownloadMajor
 }) => {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; success: boolean; msg: string } | null>(null);
@@ -112,6 +155,52 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
   // 手动指定 Java 的交互结果：成功与失败都回显，不做静默处理。
   const [javaPathMessage, setJavaPathMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [choosingPath, setChoosingPath] = useState(false);
+  // 取消请求已发出的任务 id：防止重复点击，也避免两处进度视图同时重复发起。
+  const cancellingTaskIdRef = useRef<string | null>(null);
+  const cancelResetTimerRef = useRef<number | null>(null);
+  const [cancellingTaskId, setCancellingTaskId] = useState<string | null>(null);
+  // 由 initialDownloadMajor 指定的大版本：不因不在来源 LTS 列表而被覆盖成列表第一项。
+  const pinnedMajorRef = useRef<number | null>(null);
+
+  // 从不打开变为打开（或指定的大版本变化）时，决定是否自动展开下载子面板。
+  // 依赖只有 isOpen 与 initialDownloadMajor：用户后续在面板内的操作不会触发重置。
+  useEffect(() => {
+    if (!isOpen) {
+      // 关闭时收起内部下载面板并撤销许可勾选，避免下次以普通方式打开时残留状态。
+      setDownloadModalOpen(false);
+      setLicenseAccepted(false);
+      pinnedMajorRef.current = null;
+      return;
+    }
+    if (
+      typeof initialDownloadMajor === 'number'
+      && Number.isFinite(initialDownloadMajor)
+      && initialDownloadMajor > 0
+    ) {
+      pinnedMajorRef.current = initialDownloadMajor;
+      setSelectedMajor(initialDownloadMajor);
+      // 许可必须由用户在本次操作中显式勾选，绝不随初始大版本自动接受。
+      setLicenseAccepted(false);
+      setDownloadModalOpen(true);
+    }
+  }, [isOpen, initialDownloadMajor]);
+
+  // 安装阶段或任务变化后解除取消点击锁；组件卸载时清掉解锁定时器。
+  useEffect(() => {
+    cancellingTaskIdRef.current = null;
+    setCancellingTaskId(null);
+    if (cancelResetTimerRef.current !== null) {
+      window.clearTimeout(cancelResetTimerRef.current);
+      cancelResetTimerRef.current = null;
+    }
+  }, [installProgress?.taskId, installProgress?.phase]);
+
+  useEffect(() => () => {
+    if (cancelResetTimerRef.current !== null) {
+      window.clearTimeout(cancelResetTimerRef.current);
+      cancelResetTimerRef.current = null;
+    }
+  }, []);
 
   // 下载弹窗打开或切换发行版时，拉取该发行版的 LTS 列表；后端按来源缓存 1 小时。
   useEffect(() => {
@@ -125,7 +214,14 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
         if (cancelled) return;
         setLtsVersions(result.versions);
         setMostRecentLts(result.mostRecentLts || result.versions[0] || 0);
-        if (result.versions.length > 0 && !result.versions.includes(selectedMajor)) {
+        // 只有未显式指定大版本（普通打开）时才回退到来源的 LTS 默认项；
+        // 由 initialDownloadMajor 指定的大版本即使不在 LTS 列表里也要保留，
+        // 否则 Minecraft 1.17 需要的 Java 16 会被覆盖成列表第一项。
+        if (
+          result.versions.length > 0
+          && pinnedMajorRef.current === null
+          && !result.versions.includes(selectedMajor)
+        ) {
           setSelectedMajor(result.versions[0]);
         }
       })
@@ -158,8 +254,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
   ];
   const activeVendor = vendorOptions.find((item) => item.id === selectedVendor) ?? vendorOptions[0];
   const installing = installProgress != null
-    && installProgress.phase !== 'completed'
-    && installProgress.phase !== 'failed';
+    && (installProgress.phase === 'downloading' || installProgress.phase === 'committing');
 
   const handleTestJava = async (runtime: JavaRuntime) => {
     setTestingId(runtime.id);
@@ -213,6 +308,27 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
     if (!licenseAccepted) return;
     onDownloadRuntime(selectedMajor, selectedVendor);
     // 不关闭弹窗：下载进度要在这个弹窗内展示，避免用户关掉后看不到结果。
+  };
+
+  /**
+   * 转发取消请求：空 taskId 或重复点击直接忽略。
+   *
+   * 阶段仍由后端事件驱动；这里只在短时间窗口内防止重复提交同一任务的取消。
+   */
+  const handleCancelInstall = (taskId: string) => {
+    if (!onCancelInstall || taskId.trim() === '') return;
+    if (cancellingTaskIdRef.current === taskId) return;
+    cancellingTaskIdRef.current = taskId;
+    setCancellingTaskId(taskId);
+    if (cancelResetTimerRef.current !== null) {
+      window.clearTimeout(cancelResetTimerRef.current);
+    }
+    cancelResetTimerRef.current = window.setTimeout(() => {
+      cancelResetTimerRef.current = null;
+      cancellingTaskIdRef.current = null;
+      setCancellingTaskId(null);
+    }, 2000);
+    onCancelInstall(taskId);
   };
 
   // 提前返回必须放在所有 hooks 之后：否则弹窗开合会改变 hook 调用数量，
@@ -287,7 +403,11 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
             不编造已下载字节数与速度。 */}
         {installProgress ? (
           <div className="px-6 py-2.5 border-b border-slate-200 dark:border-neutral-800/80 bg-white dark:bg-neutral-900">
-            <RuntimeInstallProgressView progress={installProgress} />
+            <RuntimeInstallProgressView
+              progress={installProgress}
+              onCancel={onCancelInstall ? handleCancelInstall : undefined}
+              cancelling={cancellingTaskId === installProgress.taskId}
+            />
           </div>
         ) : null}
 
@@ -515,7 +635,12 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
 
             {installProgress ? (
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800">
-                <RuntimeInstallProgressView progress={installProgress} />
+                <RuntimeInstallProgressView
+                  progress={installProgress}
+                  onCancel={onCancelInstall ? handleCancelInstall : undefined}
+                  cancelling={cancellingTaskId === installProgress.taskId}
+                  cancelAriaLabel="取消下载（下载面板）"
+                />
               </div>
             ) : null}
 
@@ -569,10 +694,18 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
                   <>
                     <select
                       value={selectedMajor}
-                      onChange={(e) => setSelectedMajor(Number(e.target.value))}
+                      onChange={(e) => {
+                        pinnedMajorRef.current = null;
+                        setSelectedMajor(Number(e.target.value));
+                      }}
                       disabled={ltsVersions.length === 0}
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
+                      {selectedMajor > 0 && !ltsVersions.includes(selectedMajor) && (
+                        <option value={selectedMajor}>
+                          Java {selectedMajor}（指定版本，不在 LTS 列表）
+                        </option>
+                      )}
                       {ltsVersions.map((version) => (
                         <option key={version} value={version}>
                           Java {version}

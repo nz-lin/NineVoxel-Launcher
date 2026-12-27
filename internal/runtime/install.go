@@ -71,11 +71,12 @@ const (
 	// runtimeProgressThrottleMs 是进度事件节流间隔（卡面要求 ≥500ms）。
 	runtimeProgressThrottleMs = int64(500)
 
-	// runtimeEventStateDownloading / Committing / Completed / Failed 是进度事件状态取值。
+	// runtimeEventStateDownloading / Committing / Completed / Failed / Cancelled 是进度事件状态取值。
 	runtimeEventStateDownloading  = "downloading"
 	runtimeEventStateCommitting   = "committing"
 	runtimeEventStateCompleted    = "completed"
 	runtimeEventStateFailed       = "failed"
+	runtimeEventStateCancelled    = "cancelled"
 	runtimeFileTypeDirectory      = "directory"
 	runtimeFileTypeFile           = "file"
 	runtimeFileTypeLink           = "link"

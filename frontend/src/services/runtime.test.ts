@@ -1,0 +1,102 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  createRuntimeService,
+  normalizeRuntimeInstallProgress,
+  toRuntimeInstallPhase,
+  type RuntimeBindingsApi,
+} from './runtime'
+
+/** 构造一套默认成功的运行时绑定，按需覆盖单个方法。 */
+function createBindings(overrides: Partial<RuntimeBindingsApi> = {}): RuntimeBindingsApi {
+  const noop = async (): Promise<unknown> => undefined
+  return {
+    DetectRuntimes: noop,
+    ListRuntimes: noop,
+    ResolveRuntimeRequirement: noop,
+    InstallRuntime: noop,
+    SelectRuntime: noop,
+    GetRuntimeSourceInfo: noop,
+    ListRuntimeUpdates: noop,
+    CheckRuntimeUpdates: noop,
+    ListRuntimeLtsVersions: noop,
+    InstallRuntimeSource: noop,
+    UninstallRuntime: noop,
+    OpenRuntimeFolder: noop,
+    CancelRuntimeInstall: noop,
+    ...overrides,
+  }
+}
+
+describe('Runtime 安装进度归一化与取消', () => {
+  it('把 cancelled 状态映射为 cancelled 阶段，而不是默认 failed', () => {
+    expect(toRuntimeInstallPhase('downloading')).toBe('downloading')
+    expect(toRuntimeInstallPhase('committing')).toBe('committing')
+    expect(toRuntimeInstallPhase('completed')).toBe('completed')
+    expect(toRuntimeInstallPhase('failed')).toBe('failed')
+    expect(toRuntimeInstallPhase('cancelled')).toBe('cancelled')
+    expect(toRuntimeInstallPhase('unexpected-state')).toBe('failed')
+  })
+
+  it('normalizeRuntimeInstallProgress 保留 cancelled 终态并裁剪 progress 到 0..1', () => {
+    expect(
+      normalizeRuntimeInstallProgress({
+        taskId: 'runtime-install-16',
+        state: 'cancelled',
+        progress: 1.6,
+      }),
+    ).toEqual({
+      taskId: 'runtime-install-16',
+      phase: 'cancelled',
+      progress: 1,
+      errorCode: '',
+    })
+    expect(
+      normalizeRuntimeInstallProgress({
+        taskId: 'runtime-install-21',
+        state: 'cancelled',
+        progress: -0.2,
+        errorCode: 'RUNTIME_INSTALL_CANCELLED_001',
+      }),
+    ).toEqual({
+      taskId: 'runtime-install-21',
+      phase: 'cancelled',
+      progress: 0,
+      errorCode: 'RUNTIME_INSTALL_CANCELLED_001',
+    })
+  })
+
+  it('cancelInstall 通过 CancelRuntimeInstall 精确传入 taskId', async () => {
+    const cancel = vi.fn(async (_request: { taskId: string }) => undefined)
+    const service = createRuntimeService(createBindings({ CancelRuntimeInstall: cancel }))
+
+    await expect(service.cancelInstall('runtime-install-16')).resolves.toBeUndefined()
+    expect(cancel).toHaveBeenCalledExactlyOnceWith({ taskId: 'runtime-install-16' })
+  })
+
+  it('cancelInstall 拒绝空白 taskId 且不调用后端', async () => {
+    const cancel = vi.fn(async () => undefined)
+    const service = createRuntimeService(createBindings({ CancelRuntimeInstall: cancel }))
+
+    await expect(service.cancelInstall('   ')).rejects.toMatchObject({
+      code: 'RUNTIME_INSTALL_001',
+    })
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it('cancelInstall 把后端失败转成可展示的 AppError 并保留中文说明', async () => {
+    const cancel = vi.fn(async () => {
+      throw {
+        code: 'RUNTIME_INSTALL_001',
+        message: '取消下载失败，请稍后重试。',
+        retryable: true,
+      }
+    })
+    const service = createRuntimeService(createBindings({ CancelRuntimeInstall: cancel }))
+
+    await expect(service.cancelInstall('runtime-install-21')).rejects.toMatchObject({
+      code: 'RUNTIME_INSTALL_001',
+      message: '取消下载失败，请稍后重试。',
+      retryable: true,
+    })
+  })
+})

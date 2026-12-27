@@ -175,3 +175,19 @@ func (s *RuntimeService) InstallRuntimeSource(req InstallRuntimeSourceRequest) (
 	}
 	return accepted, nil
 }
+
+// CancelRuntimeInstall 取消一次正在下载的 Java 运行时安装。
+//
+// req.TaskID 为空返回输入错误 `RUNTIME_INSTALL_001`；没有对应的活动任务
+// （未知 taskId、已完成、或已进入校验/解压/提交阶段）时幂等返回 nil，避免
+// 取消按钮与安装完成的竞态被当成严重错误。
+//
+// 取消请求同步调用该安装的 cancel 函数，立即中止网络读取；处于 downloading
+// 的安装随后会清理 staging、发送 state=cancelled 的进度终态并返回
+// `RUNTIME_INSTALL_CANCELLED_001`，不会写入 runtime 记录。
+func (s *RuntimeService) CancelRuntimeInstall(req RuntimeInstallCancelRequest) error {
+	if appErr := cancelRuntimeInstall(req.TaskID); appErr != nil {
+		return appErr
+	}
+	return nil
+}

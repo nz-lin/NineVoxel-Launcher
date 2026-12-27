@@ -129,16 +129,12 @@ var adoptiumArchitectures = map[string]string{
 	"arm64": "aarch64",
 }
 
-// adoptiumDownloadHosts 是归档下载允许的 host 集合。
+// adoptiumDownloadHosts 是归档下载与重定向允许的 host 集合。
 //
-// 包含四类：官方 GitHub Release、GitHub 的两代静态对象存储（302 之后）、清华镜像。
-// 任何其它 host 都拒绝，避免「元数据来自 A、归档却来自 B」的供应链风险。
-var adoptiumDownloadHosts = map[string]bool{
-	adoptiumOfficialHost:      true,
-	adoptiumRedirectHost:      true,
-	adoptiumReleaseAssetsHost: true,
-	adoptiumMirrorHost:        true,
-}
+// 包含官方 GitHub Release、GitHub 的两代静态对象存储（302 之后），以及
+// mirrors.go 注册表里的全部固定镜像 host。任何其它 host 都拒绝，避免
+// 「元数据来自 A、归档却来自 B」的供应链风险。
+var adoptiumDownloadHosts = buildAdoptiumDownloadHostSet()
 
 // adoptiumAPIResponse 是资产 API 返回数组里的一个元素。
 //
@@ -268,6 +264,12 @@ func checkAdoptiumRedirect(request *http.Request, via []*http.Request) error {
 	}
 	if !strings.EqualFold(request.URL.Scheme, "https") {
 		return &sourceRedirectError{message: "重定向目标不是 HTTPS 地址"}
+	}
+	if request.URL.User != nil {
+		return &sourceRedirectError{message: "重定向目标不能携带用户信息"}
+	}
+	if port := request.URL.Port(); port != "" && port != "443" {
+		return &sourceRedirectError{message: "重定向目标使用了非默认端口"}
 	}
 	host := strings.ToLower(request.URL.Hostname())
 	if !adoptiumDownloadHosts[host] {
@@ -465,19 +467,20 @@ func isSafePathSegment(value string) bool {
 	return trimmed == value
 }
 
-// adoptiumDownloadCandidates 返回归档的候选下载地址。
+// adoptiumDownloadCandidates 返回归档的全部候选下载地址（未探测）。
 //
-// 镜像打开时镜像在前、官方在后：镜像通常更快，但可能滞后（实测 21 的 windows 目录
-// 停在 21.0.12.1 而 API 已给 21.0.13），所以官方必须是回落而不能被替代。
+// 镜像打开时按注册表顺序生成全部镜像候选，官方放在最后：镜像可能更快，也可能
+// 滞后（实测部分镜像的新版本会 404）或提供坏文件，所以官方必须是兜底而不能被
+// 替代。真正下载前会由探测流程剔除不可用镜像并重新排序，见 mirrors 探测文件。
 func adoptiumDownloadCandidates(release *AdoptiumRelease, mirrorEnabled bool) []string {
 	if release == nil {
 		return nil
 	}
-	candidates := make([]string, 0, 2)
+	candidates := make([]string, 0, len(adoptiumMirrorRegistry)+1)
 	official := strings.TrimSpace(release.OfficialURL)
 	if mirrorEnabled {
-		if mirror, mirrorErr := BuildMirrorURL(adoptiumMirrorBase, release.Major, release.Arch, release.OS, release.FileName); mirrorErr == nil {
-			candidates = append(candidates, mirror)
+		for _, mirror := range adoptiumMirrorCandidatesFor(release) {
+			candidates = append(candidates, mirror.URL)
 		}
 	}
 	if official != "" {
@@ -494,6 +497,12 @@ func validateAdoptiumDownloadURL(rawURL string) *AppError {
 	}
 	if !strings.EqualFold(parsed.Scheme, "https") {
 		return newInputError(ErrorCodeRuntimeSource, messageRuntimeSourceNotHTTPS)
+	}
+	if parsed.User != nil {
+		return newInputError(ErrorCodeRuntimeSource, messageRuntimeSourceHostNotAllowed)
+	}
+	if port := parsed.Port(); port != "" && port != "443" {
+		return newInputError(ErrorCodeRuntimeSource, messageRuntimeSourceHostNotAllowed)
 	}
 	if !adoptiumDownloadHosts[strings.ToLower(parsed.Hostname())] {
 		return newInputError(ErrorCodeRuntimeSource, messageRuntimeSourceHostNotAllowed)
@@ -696,6 +705,14 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 		}, nil
 	}
 
+	// 到此才确定 taskID 并开始真正安装：注册一个可由 CancelRuntimeInstall 触发的
+	// 取消函数。重复 taskID 的登记项各自独立，注销互不影响。
+	installCtx, cancelInstall := context.WithCancel(ctx)
+	defer cancelInstall()
+	cancelHandle := runtimeInstallCancels.register(taskID, cancelInstall)
+	defer cancelHandle.release()
+	ctx = installCtx
+
 	stagingRoot := filepath.Join(root, artifact.DirRuntimes, runtimeStagingPrefix+runtimeID)
 	archivePath := filepath.Join(stagingRoot, release.FileName)
 	extractDir := filepath.Join(stagingRoot, "extract")
@@ -713,12 +730,30 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 		return download.TaskAccepted{}, newSystemError(ErrorCodeRuntimeInstall, messageRuntimeStagingFailed, false)
 	}
 
-	candidates := spec.Candidates(release, adoptiumMirrorEnabled())
-	if downloadErr := downloadSourceArchive(ctx, spec, candidates, archivePath, release.SizeBytes, progress); downloadErr != nil {
+	mirrorEnabled := adoptiumMirrorEnabled()
+	candidates := spec.Candidates(release, mirrorEnabled)
+	if spec.RankCandidates != nil {
+		// 镜像打开时先并发探测/测速并剔除 404、大小不符的镜像，返回短名单 + 官方。
+		candidates = spec.RankCandidates(ctx, spec.ClientFactory(), release, mirrorEnabled)
+	}
+	if downloadErr := downloadSourceArchive(ctx, spec, candidates, archivePath, release.SizeBytes, release.SHA256, progress); downloadErr != nil {
 		cleanupRuntimeStaging(stagingRoot)
-		runtimeProgressSink(taskID, runtimeEventStateFailed, 0, downloadErr.Code)
+		if isRuntimeInstallCancelled(ctx, downloadErr) {
+			// 取消是独立终态：不要误报超时/网络失败，也不要发送 failed。
+			downloadErr = runtimeInstallCancelledError()
+			runtimeProgressSink(taskID, runtimeEventStateCancelled, 0, downloadErr.Code)
+		} else {
+			runtimeProgressSink(taskID, runtimeEventStateFailed, 0, downloadErr.Code)
+		}
 		return download.TaskAccepted{}, downloadErr
 	}
+	// 归档已通过逐个候选的校验。从这里进入校验/解压/提交安全边界：
+	// 先注销取消句柄，再用不携带取消信号（仍保留原 deadline）的 context，
+	// 避免取消按钮在 rename/解压中途生效。
+	cancelHandle.release()
+	commitCtx, cancelCommit := detachRuntimeInstallCancel(ctx)
+	defer cancelCommit()
+	ctx = commitCtx
 	// 文件传输结束；后面的校验、解压和写入不是下载，也还不是完成。
 	progress.report(runtimeEventStateCommitting, "")
 
@@ -880,16 +915,20 @@ func cleanupRuntimeStaging(stagingRoot string) {
 	_ = os.RemoveAll(stagingRoot)
 }
 
-// downloadSourceArchive 按候选顺序下载归档到 archivePath。
+// downloadSourceArchive 按候选顺序下载归档到 archivePath，并在每个候选下载完成后
+// 立即校验期望大小与 SHA-256。
 //
 // 写盘走 P3-05 的 `download.StagingSink` 接缝（与官方 Runtime 安装共用同一套
 // 「staging 内写入」语义），因此这里的 HTTP 代码只负责把字节搬进 writer。
+// 校验失败、HTTP 错误、大小不符或 404 都会清理半成品、回退进度并尝试下一个候选；
+// 只有全部候选失败才返回错误。这样镜像提供同大小坏文件时仍能回退官方源。
 func downloadSourceArchive(
 	ctx context.Context,
 	spec sourceSpec,
 	candidates []string,
 	archivePath string,
 	expectedSize int64,
+	expectedSHA256 string,
 	progress *installProgress,
 ) *AppError {
 	if len(candidates) == 0 {
@@ -902,6 +941,10 @@ func downloadSourceArchive(
 
 	var lastErr *AppError
 	for _, candidate := range candidates {
+		// 外层取消后不再尝试剩余候选；超时则保持原有超时错误语义。
+		if isContextCancelled(ctx) {
+			return runtimeInstallCancelledError()
+		}
 		candidateHost := download.HostOf(candidate)
 		if appErr := spec.ValidateDownloadURL(candidate); appErr != nil {
 			lastErr = appErr
@@ -917,14 +960,28 @@ func downloadSourceArchive(
 		}
 		actualHost, appErr := fetchSourceArchiveInto(ctx, client, candidate, writer, expectedSize, progress)
 		if appErr == nil {
-			runtimeLog().Info("Java 归档下载来源成功", logging.Fields{
-				Event: "runtime.source.archive_attempt",
-				Attributes: map[string]string{
-					"source": spec.Name,
-					"host":   actualHost,
-				},
+			// 每个候选下载完成后立即校验：镜像可能返回同大小但内容损坏的文件，
+			// 仅比较 Content-Length 不足以保证安全，必须核对官方 SHA-256。
+			_, verifyErr := download.VerifyFile(archivePath, download.VerifyExpectation{
+				ExpectedSize:   expectedSize,
+				ExpectedSHA256: expectedSHA256,
 			})
-			return nil
+			if verifyErr == nil {
+				runtimeLog().Info("Java 归档下载来源成功", logging.Fields{
+					Event: "runtime.source.archive_attempt",
+					Attributes: map[string]string{
+						"source": spec.Name,
+						"host":   actualHost,
+					},
+				})
+				return nil
+			}
+			if verifyErr.Code == download.ErrorCodeSize {
+				appErr = newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceSizeMismatch, true)
+			} else {
+				// 与最终失败路径保持同一错误语义：校验不通过属于源端坏文件，不重试整次安装。
+				appErr = newInputError(ErrorCodeRuntimeInstall, messageRuntimeArchiveChecksumMismatch)
+			}
 		}
 		lastErr = appErr
 		if progress != nil {
@@ -943,6 +1000,9 @@ func downloadSourceArchive(
 		// 半写文件必须清掉：下一次候选会用 O_TRUNC 重写，但留着脏文件会让
 		// 失败路径下的 staging 更难诊断。
 		_ = os.Remove(archivePath)
+		if isContextCancelled(ctx) {
+			return runtimeInstallCancelledError()
+		}
 		if ctx.Err() != nil {
 			return lastErr
 		}
@@ -997,9 +1057,16 @@ func fetchSourceArchiveInto(
 		closeWriter()
 		return "", newInputError(ErrorCodeRuntimeSource, messageRuntimeSourceRequestFailed)
 	}
+	// 国内 Adoptium 镜像会按 User-Agent 拦截 Go 默认客户端；使用稳定的
+	// 启动器标识，避免探测成功而实际下载失败（或反之）。
+	request.Header.Set("User-Agent", runtimeHTTPUserAgent)
 	response, doErr := client.Do(request)
 	if doErr != nil {
 		closeWriter()
+		// 用户取消与外层超时必须区分：只有 Cancel 才映射为 cancelled。
+		if isContextCancelled(ctx) {
+			return "", runtimeInstallCancelledError()
+		}
 		if ctx.Err() != nil {
 			return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceTimeout, true)
 		}
@@ -1041,6 +1108,10 @@ func fetchSourceArchiveInto(
 	written, copyErr := io.CopyBuffer(writer, source, make([]byte, adoptiumCopyBufferSize))
 	if copyErr != nil {
 		closeWriter()
+		// 外层用户取消 → cancelled；idle timer 只取消 attemptCtx，仍是候选超时/可重试。
+		if isContextCancelled(ctx) {
+			return "", runtimeInstallCancelledError()
+		}
 		if attemptCtx.Err() != nil {
 			return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceTimeout, true)
 		}
@@ -1090,11 +1161,13 @@ func GetRuntimeSourceInfo(major int) (RuntimeSourceInfo, *AppError) {
 	}, nil
 }
 
-// buildDownloadHosts 返回候选来源的 host 列表（不放完整地址）。
+// buildDownloadHosts 返回候选来源的 host 列表（去重、保持候选顺序，不放完整地址）。
 func buildDownloadHosts(candidates []string) []string {
 	hosts := make([]string, 0, len(candidates))
+	seen := make(map[string]bool, len(candidates))
 	for _, candidate := range candidates {
-		if host := download.HostOf(candidate); host != "" {
+		if host := download.HostOf(candidate); host != "" && !seen[host] {
+			seen[host] = true
 			hosts = append(hosts, host)
 		}
 	}

@@ -36,6 +36,13 @@ var (
 	runForgeProcessors    = loader.RunForgeProcessors
 	cleanupForgeInstall   = loader.CleanupTempDir
 
+	// prepareInstallerBaseVersion / runInstallerBaseInstall 便于测试替换原版下载，
+	// 让旧版 Forge 的安装编排可以在不联网、不写真实数据根的临时目录里验证。
+	prepareInstallerBaseVersion = version.PrepareInstallation
+	runInstallerBaseInstall     = func(s *InstanceService, ctx context.Context, item Instance, prepared version.Installation, maxProgress float64) (installArtifacts, error) {
+		return s.installPreparedRange(ctx, item, prepared, s.runPlan, maxProgress)
+	}
+
 	// runLoaderInstallPlan 执行安装期的下载计划。
 	//
 	// 抽成变量是因为它需要走全局下载队列（绑定真实数据根），
@@ -102,7 +109,7 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	loaderLog("instance.loader.metadata.start", "解析 Minecraft 基础版本元数据", map[string]string{
 		"instanceId": item.ID, "loader": string(kind), "mcVersion": item.MCVersion, "loaderVersion": item.LoaderVersion,
 	})
-	prepared, err := version.PrepareInstallation(item.MCVersion)
+	prepared, err := prepareInstallerBaseVersion(item.MCVersion)
 	if err != nil {
 		return fmt.Errorf("解析 Minecraft 基础版本失败：%w", err)
 	}
@@ -118,7 +125,7 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	})
 
 	// 原版下载占前 55%：它通常是最大的一块（客户端 jar + 资源对象）。
-	artifacts, installErr := s.installPreparedRange(ctx, item, prepared, s.runPlan, 0.55)
+	artifacts, installErr := runInstallerBaseInstall(s, ctx, item, prepared, 0.55)
 	if installErr != nil {
 		return installErr
 	}
@@ -137,11 +144,6 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	if err := s.reportInstallationStage(item.ID, installParsingInstaller, 0.60, 0, 0); err != nil {
 		return err
 	}
-	javaPath, err := resolveInstallerJava(item.CustomJavaPath, item.CustomJavaRuntimeID, item.MCVersion)
-	if err != nil {
-		return fmt.Errorf("无法为 %s 安装器准备 Java：%w", strings.ToUpper(string(kind)), err)
-	}
-
 	vanillaJar, jarErr := vanillaClientJarPath(s.root, item.MCVersion)
 	if jarErr != nil {
 		return jarErr
@@ -159,6 +161,15 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 		"processors": fmt.Sprintf("%d", len(plan.Processors)), "processorJars": fmt.Sprintf("%d", len(plan.ProcessorJars)),
 		"libraries": fmt.Sprintf("%d", len(plan.Libraries)),
 	})
+	// 旧版 Forge（install + versionInfo）没有 processor，不需要 Java，也不运行
+	// 任何安装器 JVM；只有带 processors 的新格式才解析 Java。
+	javaPath := ""
+	if !plan.Legacy {
+		javaPath, err = resolveInstallerJava(item.CustomJavaPath, item.CustomJavaRuntimeID, item.MCVersion)
+		if err != nil {
+			return fmt.Errorf("无法为 %s 安装器准备 Java：%w", strings.ToUpper(string(kind)), err)
+		}
+	}
 
 	if err := s.progress(item.ID, "", 0.62, 0); err != nil {
 		return err
@@ -204,11 +215,18 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	for _, library := range plan.Libraries {
 		artifacts.Downloaded = append(artifacts.Downloaded, library.TargetRelPath)
 	}
+	// 旧版 Forge 的 universal jar 已由规划阶段从安装器安全解出并校验 SHA-1；
+	// 它与依赖库一样是运行期必需文件，必须进入清单，否则物化/重建会漏掉加载器本体。
+	artifacts.Downloaded = append(artifacts.Downloaded, plan.ExtractedArtifacts...)
 	// 仅安装期使用的库不进清单：它们是 processor 的运行时素材，
 	// 不在该版本的 classpath 上。记进清单会让重建永久保留用不到的文件。
 	artifacts.Downloaded = excludePaths(artifacts.Downloaded, plan.InstallOnlyLibraries)
 
-	if err := s.reportInstallationStage(item.ID, installPreparingProcessors, 0.85, 0, 0); err != nil {
+	preparationStage := installPreparingProcessors
+	if plan.Legacy {
+		preparationStage = installVerifying
+	}
+	if err := s.reportInstallationStage(item.ID, preparationStage, 0.85, 0, 0); err != nil {
 		return err
 	}
 	if err := writeForgeVersionJSON(s.root, plan); err != nil {
@@ -217,36 +235,46 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	loaderLog("instance.loader.processor_plan.version_json_written", "加载器版本 JSON 已写入缓存", map[string]string{
 		"instanceId": item.ID, "versionId": plan.VersionID,
 	})
-	jarPaths, pathsErr := processorJarPaths(s.root, plan)
-	if pathsErr != nil {
-		return pathsErr
-	}
-	if err := s.progress(item.ID, "", 0.86, 0); err != nil {
-		return err
-	}
-	loaderLog("instance.loader.processor_execution.start", "开始执行 processor", map[string]string{
-		"instanceId": item.ID, "versionId": plan.VersionID, "processors": fmt.Sprintf("%d", len(plan.Processors)),
-	})
-	processorProgress := func(index, total int, description string) {
-		ratio := 0.0
-		if total > 0 {
-			ratio = float64(index) / float64(total)
+	if plan.Legacy {
+		// 旧版安装器只依赖解出的 universal jar 与官方库，不执行任何 processor。
+		if err := s.progress(item.ID, "", 0.90, 0); err != nil {
+			return err
 		}
-		// loader 的回调在处理或检查本步产出前发生；显示当前序号，不标为已完成。
-		_ = s.reportInstallationStage(item.ID, installRunningProcessors, 0.86+0.08*ratio, index+1, total)
-		loaderLog("instance.loader.processor_execution.progress", description, map[string]string{
-			"instanceId": item.ID, "index": fmt.Sprintf("%d", index+1), "total": fmt.Sprintf("%d", total),
-		})
-	}
-	if err := runForgeProcessors(ctx, javaPath, plan, jarPaths, processorProgress); err != nil {
-		loaderLog("instance.loader.processor_execution.failed", "processor 执行失败", map[string]string{
+		loaderLog("instance.loader.legacy.completed", "旧版加载器文件已就绪，跳过 processor", map[string]string{
 			"instanceId": item.ID, "versionId": plan.VersionID,
 		})
-		return err
+	} else {
+		jarPaths, pathsErr := processorJarPaths(s.root, plan)
+		if pathsErr != nil {
+			return pathsErr
+		}
+		if err := s.progress(item.ID, "", 0.86, 0); err != nil {
+			return err
+		}
+		loaderLog("instance.loader.processor_execution.start", "开始执行 processor", map[string]string{
+			"instanceId": item.ID, "versionId": plan.VersionID, "processors": fmt.Sprintf("%d", len(plan.Processors)),
+		})
+		processorProgress := func(index, total int, description string) {
+			ratio := 0.0
+			if total > 0 {
+				ratio = float64(index) / float64(total)
+			}
+			// loader 的回调在处理或检查本步产出前发生；显示当前序号，不标为已完成。
+			_ = s.reportInstallationStage(item.ID, installRunningProcessors, 0.86+0.08*ratio, index+1, total)
+			loaderLog("instance.loader.processor_execution.progress", description, map[string]string{
+				"instanceId": item.ID, "index": fmt.Sprintf("%d", index+1), "total": fmt.Sprintf("%d", total),
+			})
+		}
+		if err := runForgeProcessors(ctx, javaPath, plan, jarPaths, processorProgress); err != nil {
+			loaderLog("instance.loader.processor_execution.failed", "processor 执行失败", map[string]string{
+				"instanceId": item.ID, "versionId": plan.VersionID,
+			})
+			return err
+		}
+		loaderLog("instance.loader.processor_execution.completed", "processor 执行完成", map[string]string{
+			"instanceId": item.ID, "versionId": plan.VersionID,
+		})
 	}
-	loaderLog("instance.loader.processor_execution.completed", "processor 执行完成", map[string]string{
-		"instanceId": item.ID, "versionId": plan.VersionID,
-	})
 
 	// processor 产出显式记入清单：它们没有下载源，扫描目录无法区分
 	// 「本次生成」与「上次残留」。
@@ -256,7 +284,13 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	artifacts.ProcessorOutputs = append(artifacts.ProcessorOutputs, processorArtifacts(s.root, plan)...)
 
 	// 清单是唯一的「安装成功」判据：写不出来就说明产物不完整。
-	if err := s.writeCoreManifest(kind, item.MCVersion, item.LoaderVersion, plan.VersionID, artifacts); err != nil {
+	// 加载器版本以计划解析出的规范值为准（例如旧版 Forge 的 Maven 别名
+	// 10.13.4.1614 归一化为 10.13.4.1614-1.7.10），清单身份必须与版本目录一致。
+	resolvedLoaderVersion := strings.TrimSpace(plan.LoaderVersion)
+	if resolvedLoaderVersion == "" {
+		resolvedLoaderVersion = item.LoaderVersion
+	}
+	if err := s.writeCoreManifest(kind, item.MCVersion, resolvedLoaderVersion, plan.VersionID, artifacts); err != nil {
 		loaderLog("instance.loader.output_verification.failed", "写入核心清单失败", map[string]string{"instanceId": item.ID})
 		return err
 	}
@@ -266,7 +300,7 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	loaderLog("instance.loader.core_materialization.start", "开始物化实例核心", map[string]string{
 		"instanceId": item.ID, "versionId": plan.VersionID,
 	})
-	if err := s.setResolvedVersionID(item.ID, plan.VersionID); err != nil {
+	if err := s.setResolvedLoaderVersionID(item.ID, plan.VersionID, resolvedLoaderVersion); err != nil {
 		loaderLog("instance.loader.core_materialization.failed", "物化实例核心失败", map[string]string{
 			"instanceId": item.ID, "versionId": plan.VersionID,
 		})
@@ -399,6 +433,31 @@ func (s *InstanceService) setResolvedVersionID(instanceID, versionID string) err
 		return context.Canceled
 	}
 	item.VersionID = versionID
+	return s.saveLocked(item)
+}
+
+// setResolvedLoaderVersionID 在版本目录与实例核心落稳后，同时记录实例版本标识
+// 和规范化后的加载器版本。旧版 Forge 历史实例可能带着短别名
+// （如 10.13.4.1614）；若不归一化，下一次安装的快速路径会按别名算出另一个
+// loader.VersionID 而找不到刚写出的清单，表现为重复安装或实例核心不可用。
+func (s *InstanceService) setResolvedLoaderVersionID(instanceID, versionID, loaderVersion string) error {
+	if err := s.setResolvedVersionID(instanceID, versionID); err != nil {
+		return err
+	}
+	loaderVersion = strings.TrimSpace(loaderVersion)
+	if loaderVersion == "" {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	item, err := s.getLocked(instanceID)
+	if err != nil {
+		return err
+	}
+	if item.LoaderVersion == loaderVersion {
+		return nil
+	}
+	item.LoaderVersion = loaderVersion
 	return s.saveLocked(item)
 }
 
