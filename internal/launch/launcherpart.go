@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -55,6 +56,12 @@ const (
 	launcherPartKeyMainClass = "mainClass"
 	launcherPartKeyParam     = "param"
 	launcherPartKeyLaunch    = "launch"
+	// launcherPartKeyLegacyWindowMode 让引导器改用 Applet 包装窗口启动旧版。
+	launcherPartKeyLegacyWindowMode      = "legacyWindowMode"
+	launcherPartKeyLegacyWindowWidth     = "legacyWindowWidth"
+	launcherPartKeyLegacyWindowHeight    = "legacyWindowHeight"
+	launcherPartKeyLegacyWindowMaximized = "legacyWindowMaximized"
+	launcherPartLegacyWindowModeApplet   = "applet"
 )
 
 // prepareLauncherPart 把内嵌的引导器字节码写到临时目录，返回 classpath 根与清理函数。
@@ -123,6 +130,18 @@ func prepareLauncherPart() (string, func(), *Error) {
 // 这类参数只可能来自被篡改的版本 JSON 或附加参数，因此直接给出可读错误，
 // 而不是让引导器读到半行就开跑。
 func buildLaunchScript(mainClass string, parts []ArgumentPart) (string, *Error) {
+	return buildLaunchScriptWithWindow(mainClass, parts, nil)
+}
+
+// buildPlanLaunchScript 生成完整启动脚本；旧版窗口配置只在计划明确要求时添加。
+func buildPlanLaunchScript(plan *LaunchPlan) (string, *Error) {
+	if plan == nil {
+		return buildLaunchScriptWithWindow("", nil, nil)
+	}
+	return buildLaunchScriptWithWindow(plan.MainClass, plan.GameArguments, plan.LegacyAppletWindow)
+}
+
+func buildLaunchScriptWithWindow(mainClass string, parts []ArgumentPart, legacy *LegacyAppletWindowSpec) (string, *Error) {
 	trimmedMain := strings.TrimSpace(mainClass)
 	if trimmedMain == "" {
 		return "", newInputError(ErrorCodeLaunchArgs, messageVersionMainClassMissing)
@@ -149,6 +168,28 @@ func buildLaunchScript(mainClass string, parts []ArgumentPart) (string, *Error) 
 		builder.WriteString(launcherPartKeyParam)
 		builder.WriteByte(' ')
 		builder.WriteString(part.Value)
+		builder.WriteByte('\n')
+	}
+
+	if legacy != nil {
+		if legacy.Width <= 0 || legacy.Height <= 0 || legacy.Width > maxResolutionValue || legacy.Height > maxResolutionValue {
+			return "", newInputError(ErrorCodeLaunchArgs, messageLauncherPartScriptInvalid)
+		}
+		builder.WriteString(launcherPartKeyLegacyWindowMode)
+		builder.WriteByte(' ')
+		builder.WriteString(launcherPartLegacyWindowModeApplet)
+		builder.WriteByte('\n')
+		builder.WriteString(launcherPartKeyLegacyWindowWidth)
+		builder.WriteByte(' ')
+		builder.WriteString(strconv.Itoa(legacy.Width))
+		builder.WriteByte('\n')
+		builder.WriteString(launcherPartKeyLegacyWindowHeight)
+		builder.WriteByte(' ')
+		builder.WriteString(strconv.Itoa(legacy.Height))
+		builder.WriteByte('\n')
+		builder.WriteString(launcherPartKeyLegacyWindowMaximized)
+		builder.WriteByte(' ')
+		builder.WriteString(strconv.FormatBool(legacy.Maximized))
 		builder.WriteByte('\n')
 	}
 

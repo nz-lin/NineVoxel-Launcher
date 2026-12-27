@@ -330,7 +330,7 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 		return nil, argsErr
 	}
 
-	script, scriptErr := buildLaunchScript(plan.MainClass, plan.GameArguments)
+	script, scriptErr := buildPlanLaunchScript(plan)
 	if scriptErr != nil {
 		releasePart()
 		return nil, scriptErr

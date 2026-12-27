@@ -144,20 +144,37 @@ func TestLauncherPartIsJava8Bytecode(t *testing.T) {
 	}
 	defer cleanup()
 
-	content, readErr := os.ReadFile(filepath.Join(root, "com", "ninezhou", "ninevoxel", "EntryPoint.class"))
-	if readErr != nil {
-		t.Fatalf("读取类文件失败: %v", readErr)
+	classFiles := 0
+	hasLegacyWindow := false
+	if walkErr := filepath.WalkDir(filepath.Join(root, "com", "ninezhou", "ninevoxel"), func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".class") {
+			return err
+		}
+		classFiles++
+		if entry.Name() == "LegacyAppletWindow.class" {
+			hasLegacyWindow = true
+		}
+		content, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		if len(content) < 8 {
+			t.Fatalf("类文件过短: %s", entry.Name())
+		}
+		// 魔数 0xCAFEBABE 之后是 minor(2) + major(2)；52 对应 Java 8。
+		if content[0] != 0xCA || content[1] != 0xFE || content[2] != 0xBA || content[3] != 0xBE {
+			t.Fatalf("不是合法的 class 文件: %s", entry.Name())
+		}
+		majorVersion := int(content[6])<<8 | int(content[7])
+		if majorVersion > 52 {
+			t.Fatalf("class 版本 %d 高于 Java 8（52），Java 8 实例会启动失败: %s", majorVersion, entry.Name())
+		}
+		return nil
+	}); walkErr != nil {
+		t.Fatalf("读取引导器字节码失败: %v", walkErr)
 	}
-	if len(content) < 8 {
-		t.Fatalf("类文件过短（%d 字节）", len(content))
-	}
-	// 魔数 0xCAFEBABE 之后是 minor(2) + major(2)；52 对应 Java 8。
-	if content[0] != 0xCA || content[1] != 0xFE || content[2] != 0xBA || content[3] != 0xBE {
-		t.Fatalf("不是合法的 class 文件（魔数 % X）", content[:4])
-	}
-	majorVersion := int(content[6])<<8 | int(content[7])
-	if majorVersion > 52 {
-		t.Fatalf("class 版本 %d 高于 Java 8（52），Java 8 实例会启动失败", majorVersion)
+	if classFiles < 2 || !hasLegacyWindow {
+		t.Fatalf("引导器应包含旧版 Applet 包装器，实际 class=%d legacy=%v", classFiles, hasLegacyWindow)
 	}
 }
 

@@ -1369,8 +1369,43 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 		UnresolvedPlaceholders: unresolved,
 		SafeToLaunch:           safeToLaunch,
 	}
+	if legacyAppletWindowVersion(merged) {
+		widthText, heightText := resolutionOverrideValues(additionalGameArgs)
+		width, _ := strconv.Atoi(widthText)
+		height, _ := strconv.Atoi(heightText)
+		if width <= 0 {
+			width = defaultResolutionWidth
+		}
+		if height <= 0 {
+			height = defaultResolutionHeight
+		}
+		plan.LegacyAppletWindow = &LegacyAppletWindowSpec{
+			Width: width, Height: height, Maximized: hasArgumentFlag(additionalGameArgs, "--fullscreen"),
+		}
+	}
 
 	return plan, nil
+}
+
+// legacyAppletWindowVersion 判断是否为需要 Applet 包装窗口的原版旧版本。
+//
+// 1.6.4 同样使用 minecraftArguments，但入口已解析宽高；因此这里使用明确允许列表，
+// 不按“参数很旧”推断。带 Forge 等自定义版本 id/入口的实例不会命中。
+func legacyAppletWindowVersion(merged *mergedVersion) bool {
+	if merged == nil || len(merged.GameArguments) > 0 || len(merged.JVMMajorArguments) > 0 || merged.MinecraftArguments == "" {
+		return false
+	}
+	return merged.ID == "1.4.7" || merged.ID == "1.5.2"
+}
+
+// hasArgumentFlag 判断已校验的附加参数是否包含某个独立开关。
+func hasArgumentFlag(args []string, flag string) bool {
+	for _, arg := range args {
+		if strings.TrimSpace(arg) == flag {
+			return true
+		}
+	}
+	return false
 }
 
 // hasJavaLibraryPathArgument 判断已展开的 JVM 参数中是否已有原生库查找路径。

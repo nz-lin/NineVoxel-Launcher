@@ -38,10 +38,10 @@ Java 9+ 目标版本的字节码会直接抛 `UnsupportedClassVersionError`。
 
 ## 重新编译
 
-改了 `EntryPoint.java` 后，在仓库根目录执行：
+改了本目录任何 `.java` 后，在仓库根目录执行（PowerShell Core）：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/build-launcher-part.ps1
+pwsh -File scripts/build-launcher-part.ps1
 ```
 
 或手工执行：
@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build-launcher-part.ps1
 ```bash
 javac --release 8 -encoding UTF-8 -Xlint:-options \
   -d internal/launch/launcherpart/classes \
-  internal/launch/launcherpart/EntryPoint.java
+  internal/launch/launcherpart/*.java
 ```
 
 编译产物 `classes/com/ninezhou/ninevoxel/EntryPoint.class` 需要提交到仓库：
@@ -67,6 +67,20 @@ javac --release 8 -encoding UTF-8 -Xlint:-options \
 （`buildLaunchScript` 会在写入前拒绝这种参数）。
 未知键会被忽略，便于以后追加指令而不破坏旧版启动器。
 
+### 旧版 Applet 窗口
+
+原版 1.4.7、1.5.2 的入口不解析 `--width/--height`。计划为它们发送：
+
+| 行 | 含义 |
+| --- | --- |
+| `legacyWindowMode applet` | 改用 AWT/Swing 包装窗口启动旧版 MinecraftApplet |
+| `legacyWindowWidth <正整数>` | 客户区目标宽度（来自全局启动设置） |
+| `legacyWindowHeight <正整数>` | 客户区目标高度 |
+| `legacyWindowMaximized true/false` | 是否最大化 |
+
+包装器只读取已有游戏参数里的用户名/会话等信息，不写 `options.txt`。
+只有明确的 1.4.7、1.5.2 计划会带这些行；其它版本仍走原来的主类调用。
+
 ## 已知取舍
 
 - **`-cp` 仍在命令行上**：JVM 启动前就必须知道 classpath，放 stdin 没有效果。
@@ -77,4 +91,3 @@ javac --release 8 -encoding UTF-8 -Xlint:-options \
   `System.setProperty("sun.java.command", ...)` 还原。
 - **stdin 被引导器独占读取**：客户端不读 stdin，因此不影响游戏；
   但若有插件想读控制台输入，会拿不到数据。
-

@@ -427,6 +427,13 @@ type UnresolvedPlaceholder struct {
 // `NativesDirectory`、`AssetsDirectory`、`WorkingDirectory`），
 // **不得**直接返回给前端。前端预览使用 `LaunchPlanPreview`。
 type LaunchPlan struct {
+	// LegacyAppletWindow 非空表示本次由 Java 引导器以 Applet 包装窗口启动旧版游戏。
+	//
+	// 1.4.7/1.5.2 的游戏入口不解析 --width/--height，改由 LegacyAppletWindow 在
+	// 同一 JVM 里创建 AWT 窗口，行为参考 Prism 的 LegacyFrame。仅供进程层内嵌
+	// 引导器使用，不进入预览或前端 DTO。
+	LegacyAppletWindow *LegacyAppletWindowSpec `json:"-"`
+
 	// LaunchIDPlaceholder 为 launchId 占位；P2-06 尚未分配时留空（本卡不涉及进程）。
 	LaunchIDPlaceholder string `json:"launchIdPlaceholder"`
 
@@ -481,6 +488,13 @@ type LaunchPlan struct {
 	// 0 表示未知，按「不支持」处理，宁可报错也不赌。
 	// 仅供进程层内部使用，绝不进入任何前端 DTO。
 	JavaMajorVersion int `json:"-"`
+}
+
+// LegacyAppletWindowSpec 是由内嵌 Java 引导器创建的旧版窗口尺寸。
+type LegacyAppletWindowSpec struct {
+	Width     int
+	Height    int
+	Maximized bool
 }
 
 // LaunchPlanPreviewRequest 是「预览启动计划」的入参。

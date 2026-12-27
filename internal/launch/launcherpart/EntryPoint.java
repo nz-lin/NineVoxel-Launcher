@@ -38,6 +38,12 @@ public final class EntryPoint {
     /** 协议键：开始启动。收到后才反射调用主类。 */
     private static final String KEY_LAUNCH = "launch";
 
+    /** 协议键：要求改用 Applet 包装窗口启动旧版。 */
+    private static final String KEY_LEGACY_WINDOW_MODE = "legacyWindowMode";
+    private static final String KEY_LEGACY_WINDOW_WIDTH = "legacyWindowWidth";
+    private static final String KEY_LEGACY_WINDOW_HEIGHT = "legacyWindowHeight";
+    private static final String KEY_LEGACY_WINDOW_MAXIMIZED = "legacyWindowMaximized";
+
     /** 脚本不完整时的退出码（区别于游戏自身返回的退出码）。 */
     private static final int EXIT_SCRIPT_INCOMPLETE = 2;
 
@@ -51,9 +57,10 @@ public final class EntryPoint {
     public static void main(String[] args) {
         String mainClassName;
         List<String> gameArguments = new ArrayList<String>();
+        LegacyWindowOptions legacyWindow = new LegacyWindowOptions();
 
         try {
-            mainClassName = readScript(gameArguments);
+            mainClassName = readScript(gameArguments, legacyWindow);
         } catch (IOException readError) {
             System.err.println("[ninevoxel] 读取启动脚本失败: " + readError.getMessage());
             System.exit(EXIT_SCRIPT_INCOMPLETE);
@@ -67,7 +74,11 @@ public final class EntryPoint {
             return;
         }
 
-        launch(mainClassName, gameArguments);
+        if (legacyWindow.applet) {
+            launchLegacyApplet(gameArguments, legacyWindow);
+        } else {
+            launch(mainClassName, gameArguments);
+        }
     }
 
     /**
@@ -77,7 +88,7 @@ public final class EntryPoint {
      * @return 游戏主类全限定名，或 null
      * @throws IOException stdin 读取失败
      */
-    private static String readScript(List<String> gameArguments) throws IOException {
+    private static String readScript(List<String> gameArguments, LegacyWindowOptions legacyWindow) throws IOException {
         BufferedReader reader = new BufferedReader(
                 new InputStreamReader(System.in, Charset.forName("UTF-8")));
 
@@ -101,12 +112,61 @@ public final class EntryPoint {
                 gameArguments.add(value);
                 continue;
             }
+            if (KEY_LEGACY_WINDOW_MODE.equals(key)) {
+                legacyWindow.applet = "applet".equals(value);
+                continue;
+            }
+            if (KEY_LEGACY_WINDOW_WIDTH.equals(key)) {
+                legacyWindow.width = parseInt(value);
+                continue;
+            }
+            if (KEY_LEGACY_WINDOW_HEIGHT.equals(key)) {
+                legacyWindow.height = parseInt(value);
+                continue;
+            }
+            if (KEY_LEGACY_WINDOW_MAXIMIZED.equals(key)) {
+                legacyWindow.maximized = Boolean.parseBoolean(value);
+                continue;
+            }
             if (KEY_LAUNCH.equals(key)) {
                 return mainClassName;
             }
             // 未知键忽略而不是报错：便于以后在协议里追加指令而不破坏旧启动器。
         }
         return null;
+    }
+
+    private static int parseInt(String value) {
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException invalid) {
+            return 0;
+        }
+    }
+
+    /** 旧版窗口配置只来自启动器生成的 stdin 协议，不来自游戏参数。 */
+    private static final class LegacyWindowOptions {
+        private boolean applet;
+        private int width;
+        private int height;
+        private boolean maximized;
+    }
+
+    /**
+     * 旧版 1.4.7/1.5.2 不识别 --width/--height；改由同 JVM 内的 AWT 包装窗口控制。
+     *
+     * 不启动第二个进程，仍保留现有进程监督、输出管道和退出码。
+     */
+    private static void launchLegacyApplet(List<String> gameArguments, LegacyWindowOptions options) {
+        if (options.width <= 0 || options.height <= 0) {
+            reportFailure("旧版窗口尺寸无效，无法使用 Applet 包装器启动", null);
+            return;
+        }
+        try {
+            LegacyAppletWindow.launch(gameArguments, options.width, options.height, options.maximized);
+        } catch (Throwable failed) {
+            reportFailure("旧版 Minecraft Applet 窗口启动失败", failed);
+        }
     }
 
     /**

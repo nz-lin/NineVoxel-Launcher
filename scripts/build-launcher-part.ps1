@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     重新编译启动引导器（launcher part）的 Java 字节码。
 
@@ -23,11 +23,11 @@ $ErrorActionPreference = "Stop"
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $sourceRoot = Join-Path $repositoryRoot "internal/launch/launcherpart"
-$sourceFile = Join-Path $sourceRoot "EntryPoint.java"
+$sourceFiles = Get-ChildItem -LiteralPath $sourceRoot -Filter "*.java" -File | Select-Object -ExpandProperty FullName
 $outputRoot = Join-Path $sourceRoot "classes"
 
-if (-not (Test-Path $sourceFile)) {
-    throw "未找到引导器源码：$sourceFile"
+if (-not $sourceFiles) {
+    throw "未找到引导器源码：$sourceRoot"
 }
 
 # 清理旧产物，避免删除源码目录后残留的 .class 被打进二进制。
@@ -36,20 +36,18 @@ if (Test-Path $outputRoot) {
 }
 New-Item -ItemType Directory -Force -Path $outputRoot | Out-Null
 
-& $JavacPath --release 8 -encoding UTF-8 -Xlint:-options -d $outputRoot $sourceFile
+& $JavacPath --release 8 -encoding UTF-8 -Xlint:-options -d $outputRoot @sourceFiles
 if ($LASTEXITCODE -ne 0) {
     throw "javac 编译失败（退出码 $LASTEXITCODE）"
 }
 
-$classFile = Join-Path $outputRoot "com/ninezhou/ninevoxel/EntryPoint.class"
-if (-not (Test-Path $classFile)) {
-    throw "编译后未找到预期类文件：$classFile"
+$classFiles = Get-ChildItem -LiteralPath (Join-Path $outputRoot "com/ninezhou/ninevoxel") -Filter "*.class" -File
+foreach ($classFile in $classFiles) {
+    $bytes = [System.IO.File]::ReadAllBytes($classFile.FullName)
+    $majorVersion = ([int]$bytes[6] -shl 8) -bor [int]$bytes[7]
+    if ($majorVersion -gt 52) {
+        throw "class 版本 $majorVersion 高于 Java 8（52），Java 8 实例会启动失败：$($classFile.Name)"
+    }
 }
 
-$bytes = [System.IO.File]::ReadAllBytes($classFile)
-$majorVersion = ([int]$bytes[6] -shl 8) -bor [int]$bytes[7]
-if ($majorVersion -gt 52) {
-    throw "class 版本 $majorVersion 高于 Java 8（52），Java 8 实例会启动失败"
-}
-
-Write-Host "引导器编译完成：class 版本 $majorVersion，$($bytes.Length) 字节"
+Write-Host "引导器编译完成：$($classFiles.Count) 个 class，均为 Java 8 兼容字节码"
