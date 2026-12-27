@@ -381,6 +381,12 @@ func summarizeArgumentParts(parts []ArgumentPart) []PreviewArgumentPart {
 		}
 
 		// 2. 路径脱敏：已脱敏的文本再次处理是幂等的。
+		sensitive := index < len(parts) && parts[index].sensitive
+		if sensitive {
+			// 会话令牌等整项敏感参数不保留前后缀；位置参数没有 --session
+			// 前缀可供 RedactCommandSummary 识别，必须在脱敏阶段整项遮盖。
+			value = "***"
+		}
 		redacted, pathChanged := RedactPathInArgument(value)
 
 		// 3. 超长值截断（只截断不含分隔语义的单值，不影响参数个数）。
@@ -389,7 +395,7 @@ func summarizeArgumentParts(parts []ArgumentPart) []PreviewArgumentPart {
 		result = append(result, PreviewArgumentPart{
 			Value:    redacted,
 			Source:   part.Source,
-			Redacted: pathChanged || truncated,
+			Redacted: sensitive || pathChanged || truncated,
 			Note:     note,
 		})
 	}

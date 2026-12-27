@@ -260,6 +260,9 @@ type placeholderValue struct {
 
 	// onlineOnly 表示该值仅在联网（真实登录）场景才有意义。
 	onlineOnly bool
+
+	// sensitive 表示该值含会话凭证，在预览等展示路径必须整体遮盖。
+	sensitive bool
 }
 
 // buildPlaceholderTable 构造占位符替换表。
@@ -317,6 +320,10 @@ func buildPlaceholderTable(ctx *buildContext) map[string]placeholderValue {
 	table["auth_uuid"] = placeholderValue{value: identityOrFallback(ctx.identity.UUID, placeholderUUID)}
 	// `${auth_access_token}` 缺失后果：联网校验失败；离线账号没有 token 时回落占位 "0"。
 	table["auth_access_token"] = placeholderValue{value: identityOrFallback(ctx.identity.AccessToken, placeholderAccessToken)}
+	// `${auth_session}` 是 1.4.7–1.6.4 旧式参数使用的会话占位符。旧版官方
+	// 会话格式为 token:<accessToken>:<uuid>；离线没有真实令牌时使用 Prism
+	// 同款的非空占位 "-"，避免位置参数缺失或因空值错位。
+	table["auth_session"] = placeholderValue{value: legacyAuthSessionValue(ctx.identity), sensitive: true}
 	// `${user_type}` 缺失后果：旧版会按在线身份处理并尝试联网校验。
 	// 真实凭证给的是 msa / mojang / legacy；离线账号为空时回落 legacy。
 	table["user_type"] = placeholderValue{value: identityOrFallback(ctx.identity.UserType, placeholderUserType)}
@@ -340,6 +347,24 @@ func buildPlaceholderTable(ctx *buildContext) map[string]placeholderValue {
 	table["resolution_height"] = placeholderValue{value: strconv.Itoa(defaultResolutionHeight)}
 
 	return table
+}
+
+// legacyAuthSessionValue 生成旧版 Minecraft 的会话字符串。
+//
+// 在线身份按官方旧版格式返回 token:<accessToken>:<紧凑 UUID>；离线身份或
+// 没有真实访问令牌时返回非空占位 "-"。绝不返回空字符串：1.4.7/1.5.2 的
+// `${auth_session}` 是位置参数，空值会让后续 --gameDir 错位。
+func legacyAuthSessionValue(identity AccountIdentity) string {
+	token := strings.TrimSpace(identity.AccessToken)
+	if token == "" {
+		return "-"
+	}
+	uuid := strings.ToLower(strings.TrimSpace(identity.UUID))
+	uuid = strings.ReplaceAll(uuid, "-", "")
+	if uuid == "" {
+		uuid = strings.ReplaceAll(placeholderUUID, "-", "")
+	}
+	return "token:" + token + ":" + uuid
 }
 
 // identityOrFallback 返回真实身份字段值；为空时回落到 D-5 的离线占位常量。
@@ -817,7 +842,7 @@ func expandArguments(
 		}
 
 		// 第 3 步：占位符替换。
-		expanded, failed := replacePlaceholders(element.Value, table)
+		expanded, failed, sensitive := replacePlaceholdersDetailed(element.Value, table)
 		if len(failed) > 0 {
 			// 未解析占位符：整项不写入参数（避免产生残缺值交给 JVM）。
 			for _, placeholder := range failed {
@@ -836,8 +861,9 @@ func expandArguments(
 		}
 
 		parts = append(parts, ArgumentPart{
-			Value:  expanded,
-			Source: source,
+			Value:     expanded,
+			Source:    source,
+			sensitive: sensitive,
 		})
 	}
 
@@ -863,13 +889,21 @@ func unresolvedReasonFor(placeholder string) string {
 // 而是原样报告给调用方，由调用方跳过整个参数并记 blocking 警告。
 // 因为空值会让 `--width ` 这类参数变成残缺形式，JVM 侧表现异常且难排查。
 func replacePlaceholders(value string, table map[string]placeholderValue) (string, []string) {
+	expanded, unresolved, _ := replacePlaceholdersDetailed(value, table)
+	return expanded, unresolved
+}
+
+// replacePlaceholdersDetailed 与 replacePlaceholders 相同，并额外报告是否
+// 引用了敏感占位符，供 ArgumentPart 在预览阶段做整项遮盖。
+func replacePlaceholdersDetailed(value string, table map[string]placeholderValue) (string, []string, bool) {
 	if !strings.Contains(value, "${") {
-		return value, nil
+		return value, nil, false
 	}
 
 	unresolved := make([]string, 0, 2)
 	var result strings.Builder
 	result.Grow(len(value))
+	sensitive := false
 
 	remaining := value
 	for {
@@ -900,6 +934,9 @@ func replacePlaceholders(value string, table map[string]placeholderValue) (strin
 			remaining = remaining[start+end+1:]
 			continue
 		}
+		if entry.sensitive {
+			sensitive = true
+		}
 
 		// 已解析：写入解析值。
 		result.WriteString(entry.value)
@@ -907,7 +944,7 @@ func replacePlaceholders(value string, table map[string]placeholderValue) (strin
 	}
 
 	// 去掉重复项。
-	return result.String(), unresolved
+	return result.String(), unresolved, sensitive
 }
 
 // appendUnique 把值追加到切片（若尚未存在）。
@@ -1243,6 +1280,17 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	if hasResolutionArguments(additionalGameArgs) {
 		gameParts = withoutResolutionArguments(gameParts)
 	}
+	// 旧式版本（如 1.4.7–1.12.2 及 Forge 1.7.10）只有 minecraftArguments，
+	// 版本 JSON 不提供任何 JVM 参数。HMCL/PCL 在这种情况下使用默认 JVM 基线，
+	// Prism 也会在最终启动参数中确保 natives 路径存在。这里补齐唯一必需的
+	// java.library.path；classpath 仍由进程层统一注入，不重复添加 -cp。
+	// 现代版本若已由 arguments.jvm 提供该属性则保持原样，避免重复。
+	if !hasJavaLibraryPathArgument(jvmParts) && (needsNatives || len(merged.JVMMajorArguments) == 0) {
+		jvmParts = append([]ArgumentPart{{
+			Value:  "-Djava.library.path=" + nativesDir,
+			Source: argumentSourceLauncher,
+		}}, jvmParts...)
+	}
 	for _, item := range additionalJvmArgs {
 		jvmParts = append(jvmParts, ArgumentPart{Value: item, Source: argumentSourceLauncher})
 	}
@@ -1289,6 +1337,16 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	}
 
 	return plan, nil
+}
+
+// hasJavaLibraryPathArgument 判断已展开的 JVM 参数中是否已有原生库查找路径。
+func hasJavaLibraryPathArgument(parts []ArgumentPart) bool {
+	for _, part := range parts {
+		if strings.HasPrefix(strings.TrimSpace(part.Value), "-Djava.library.path=") {
+			return true
+		}
+	}
+	return false
 }
 
 // hasResolutionArguments 判断启动器附加参数是否提供了完整的宽高值。
@@ -1432,6 +1490,14 @@ func buildLaunchPlanPreview(plan *LaunchPlan, versionID string) LaunchPlanPrevie
 func redactArgumentParts(parts []ArgumentPart) []PreviewArgumentPart {
 	result := make([]PreviewArgumentPart, 0, len(parts))
 	for _, part := range parts {
+		if part.sensitive {
+			result = append(result, PreviewArgumentPart{
+				Value:    "***",
+				Source:   part.Source,
+				Redacted: true,
+			})
+			continue
+		}
 		redactedText, changed := RedactPathInArgument(part.Value)
 		result = append(result, PreviewArgumentPart{
 			Value:    redactedText,

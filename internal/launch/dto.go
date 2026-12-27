@@ -384,6 +384,11 @@ type ArgumentPart struct {
 	//
 	// 保留原始占位符便于对照「这个值是从哪个占位符来的」。
 	Placeholder string `json:"placeholder"`
+
+	// sensitive 表示该参数来自会话令牌等敏感占位符，仅供预览脱敏使用。
+	// 不序列化：进程层仍需要真实值，面向用户的 DTO 必须转换为
+	// PreviewArgumentPart 并使用 *** 遮盖。
+	sensitive bool
 }
 
 // ArgumentWarning 是参数构建过程中的一条警告。
