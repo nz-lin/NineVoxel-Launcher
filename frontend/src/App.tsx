@@ -13,6 +13,7 @@ import { ModsHubView } from './components/ModsHubView';
 import { ConsoleView } from './components/ConsoleView';
 import { SettingsView } from './components/SettingsView';
 import { CreateInstanceModal } from './components/CreateInstanceModal';
+import { BatchCreateInstancesModal } from './components/BatchCreateInstancesModal';
 import { InstanceDetailModal } from './components/InstanceDetailModal';
 import { AccountManagerModal } from './components/AccountManagerModal';
 import { JavaRuntimeManagerModal } from './components/JavaRuntimeManagerModal';
@@ -131,6 +132,7 @@ export default function App() {
 
   // Modals & Drawers
   const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [batchCreateOpen, setBatchCreateOpen] = useState(false);
   const [detailInstance, setDetailInstance] = useState<Instance | null>(null);
   /** 模组工坊当前展示的内容类别；从实例详情页签跳转时同步。 */
   const [hubKind, setHubKind] = useState<ContentKind>('mod');
@@ -435,6 +437,18 @@ export default function App() {
   const handleDeleteInstance = (id: string) => {
     const target = instances.find((item) => item.id === id);
     if (target) setPendingDeleteInstance(target);
+  };
+
+  /** 批量创建后刷新列表；安装由后端两个 worker 在后台依次启动，不阻塞关闭弹窗。 */
+  const handleBatchCreateInstances = async (inputs: InstanceConfig[]) => {
+    const result = await instanceService.batchCreate(inputs);
+    await instancesState.reload();
+    void groupsState.reload();
+    setBatchCreateOpen(false);
+    setCurrentTab('instances');
+    const firstFailure = result.items.find((item) => item.status === 'failed' && item.message)?.message;
+    const summary = `批量新建：成功 ${result.created} 个，跳过 ${result.skipped} 个，失败 ${result.failed} 个`;
+    showToast(firstFailure ? `${summary}（${firstFailure}）` : `${summary}。安装将在后台自动进行。`);
   };
 
   const confirmDeleteInstance = () => {
@@ -751,6 +765,7 @@ export default function App() {
               launchingInstanceId={locallyPreparingInstanceId}
               onOpenManageInstance={(inst) => setDetailInstance(inst)}
               onOpenCreateModal={() => setCreateModalOpen(true)}
+              onOpenBatchCreateModal={() => setBatchCreateOpen(true)}
               onOpenTrash={() => setTrashOpen(true)}
               onDeleteInstance={handleDeleteInstance}
               onDuplicateInstance={handleDuplicateInstance}
@@ -835,6 +850,17 @@ export default function App() {
       {/* Modals & Slide-over Drawers */}
       {/* 弹窗按需挂载：关闭即卸载，避免 hooks 调用数量变化导致白屏，
           同时保证每次打开都用当前实例重新初始化状态（不串数据）。 */}
+      {batchCreateOpen && (
+        <BatchCreateInstancesModal
+          onClose={() => setBatchCreateOpen(false)}
+          onBatchCreate={handleBatchCreateInstances}
+          existingInstances={instances}
+          groups={groupsState.groups}
+          defaultGroup={groupsState.defaultGroup}
+          globalMemoryMb={settings.maxMemoryMb}
+        />
+      )}
+
       {createModalOpen && (
         <CreateInstanceModal
           onClose={() => setCreateModalOpen(false)}

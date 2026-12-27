@@ -61,6 +61,26 @@ export interface InstanceGroupList {
   defaultGroup: string;
 }
 
+/** 批量新建实例的逐项结果（后端 BatchCreateItemResult）。 */
+export interface BatchCreateItemResult {
+  index: number
+  name: string
+  mcVersion: string
+  loader: LoaderType
+  loaderVersion: string
+  status: 'created' | 'skipped' | 'failed'
+  instanceId: string
+  message?: string
+}
+
+/** 批量新建汇总；安装由后端以有界并发在后台继续，进度看实例列表。 */
+export interface BatchCreateResult {
+  items: BatchCreateItemResult[]
+  created: number
+  skipped: number
+  failed: number
+}
+
 /** 实例回收站条目（对应后端 TrashItem）。 */
 export interface InstanceTrashItem {
   trashId: string;

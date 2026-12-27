@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   batchUpdate: vi.fn(),
   batchDelete: vi.fn(),
+  batchCreate: vi.fn(),
   clearEndedInstallationTasks: vi.fn(),
 }))
 const { batchUpdate, batchDelete } = mocks
@@ -12,6 +13,7 @@ vi.mock('../../bindings/example.com/ninevoxel/launcher/internal/instance', () =>
   InstanceService: {
     BatchUpdateInstances: (...args: unknown[]) => mocks.batchUpdate(...args),
     BatchDeleteInstances: (...args: unknown[]) => mocks.batchDelete(...args),
+    BatchCreateInstances: (...args: unknown[]) => mocks.batchCreate(...args),
     ClearEndedInstallationTasks: (...args: unknown[]) => mocks.clearEndedInstallationTasks(...args),
   },
 }))
@@ -87,5 +89,25 @@ describe('实例服务批量接口映射', () => {
     mocks.clearEndedInstallationTasks.mockResolvedValue(3)
     await expect(instanceService.clearEndedInstallationTasks()).resolves.toBe(3)
     expect(mocks.clearEndedInstallationTasks).toHaveBeenCalledOnce()
+  })
+
+  it('批量新建把完整配置传给后端并保留逐项状态与名称', async () => {
+    mocks.batchCreate.mockResolvedValue({
+      items: [
+        { index: 0, name: '1.21.4 · 原版', mcVersion: '1.21.4', loader: 'vanilla', loaderVersion: '', status: 'created', instanceId: 'inst-new', message: '' },
+        { index: 1, name: '已有原版', mcVersion: '1.20.1', loader: 'vanilla', loaderVersion: '', status: 'skipped', instanceId: '', message: '已存在相同游戏版本与加载器的实例' },
+      ],
+      created: 1, skipped: 1, failed: 0,
+    })
+    const result = await instanceService.batchCreate([{
+      name: '1.21.4 · 原版', mcVersion: '1.21.4', loader: 'vanilla', loaderVersion: '', partition: '全版本', icon: '🟩',
+      memoryMode: 'global', memoryMb: 0, jvmMode: 'global', jvmArgs: '', javaMode: 'global', description: '', isFavorite: false,
+    }])
+    expect(mocks.batchCreate).toHaveBeenCalledWith({ items: [expect.objectContaining({
+      name: '1.21.4 · 原版', mcVersion: '1.21.4', loader: 'vanilla', loaderVersion: '', partition: '全版本', customJavaPath: '', customJavaRuntimeId: '',
+    })] })
+    expect(result.created).toBe(1)
+    expect(result.items[0]).toMatchObject({ status: 'created', instanceId: 'inst-new', loader: 'vanilla' })
+    expect(result.items[1]).toMatchObject({ status: 'skipped', message: '已存在相同游戏版本与加载器的实例' })
   })
 })

@@ -46,10 +46,12 @@ function renderInstances(overrides: {
   onBatchUpdate?: (ids: string[], patch: { partition?: string; isFavorite?: boolean }) => Promise<void>
   onBatchDelete?: (ids: string[]) => void
   onLaunchInstance?: (instance: Instance) => void
+  onOpenBatchCreateModal?: () => void
 } = {}) {
   const onBatchUpdate = overrides.onBatchUpdate ?? vi.fn().mockResolvedValue(undefined)
   const onBatchDelete = overrides.onBatchDelete ?? vi.fn()
   const onLaunchInstance = overrides.onLaunchInstance ?? vi.fn()
+  const onOpenBatchCreateModal = overrides.onOpenBatchCreateModal ?? vi.fn()
   render(
     <InstancesView
       instances={overrides.instances ?? [
@@ -63,6 +65,7 @@ function renderInstances(overrides: {
       onLaunchInstance={onLaunchInstance}
       onOpenManageInstance={vi.fn()}
       onOpenCreateModal={vi.fn()}
+      onOpenBatchCreateModal={onOpenBatchCreateModal}
       onOpenTrash={vi.fn()}
       onDeleteInstance={vi.fn()}
       onRetryInstall={vi.fn()}
@@ -78,7 +81,7 @@ function renderInstances(overrides: {
       onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
     />,
   )
-  return { onBatchUpdate, onBatchDelete, onLaunchInstance }
+  return { onBatchUpdate, onBatchDelete, onLaunchInstance, onOpenBatchCreateModal }
 }
 
 describe('InstancesView 表格视图与批量管理', () => {
@@ -160,5 +163,11 @@ describe('InstancesView 表格视图与批量管理', () => {
     fireEvent.click(screen.getByRole('button', { name: '移入回收站' }))
     expect(onBatchDelete).toHaveBeenCalledWith(['inst-b', 'inst-c'])
     expect(screen.getByText('已选 0 个实例')).toBeTruthy()
+  })
+
+  it('版本实例页提供独立的批量新建入口，不误触发单个新建', () => {
+    const { onOpenBatchCreateModal } = renderInstances()
+    fireEvent.click(screen.getByRole('button', { name: '批量新建' }))
+    expect(onOpenBatchCreateModal).toHaveBeenCalledOnce()
   })
 })

@@ -2,7 +2,7 @@ import { Events } from '@wailsio/runtime'
 import { InstanceService } from '../../bindings/example.com/ninevoxel/launcher/internal/instance'
 import { JavaMode, JVMMode, MemoryMode } from '../../bindings/example.com/ninevoxel/launcher/internal/launch/models'
 import type { Config, Instance as StoredInstance, TrashItem as StoredTrashItem } from '../../bindings/example.com/ninevoxel/launcher/internal/instance/models'
-import type { BatchOperationResult, Instance, InstanceGroup, InstanceGroupList, InstanceTrashItem } from '../types/launcher'
+import type { BatchCreateResult, BatchOperationResult, Instance, InstanceGroup, InstanceGroupList, InstanceTrashItem } from '../types/launcher'
 import type { Unsubscribe } from './events'
 import { toAppError } from './errors'
 
@@ -122,6 +122,30 @@ export const instanceService = {
     return { items: (result.items ?? []).map(toInstance), selectedInstanceId: result.selectedInstanceId }
   },
   async create(input: InstanceConfig) { return toInstance(await call(() => InstanceService.CreateInstance(config(input)))) },
+  /**
+   * 批量创建实例并交给后端排队安装。
+   *
+   * 逐项 status 是后端权威结果：已存在相同游戏版本/加载器/加载器版本的记录会 skipped。
+   * 安装不是同步完成的，调用后应刷新实例列表观察安装进度。
+   */
+  async batchCreate(inputs: InstanceConfig[]): Promise<BatchCreateResult> {
+    const raw = await call(() => InstanceService.BatchCreateInstances({ items: inputs.map(config) }))
+    return {
+      items: (raw.items ?? []).map((item) => ({
+        index: item.index,
+        name: item.name,
+        mcVersion: item.mcVersion,
+        loader: item.loader as BatchCreateResult['items'][number]['loader'],
+        loaderVersion: item.loaderVersion,
+        status: item.status as BatchCreateResult['items'][number]['status'],
+        instanceId: item.instanceId,
+        message: item.message || undefined,
+      })),
+      created: raw.created,
+      skipped: raw.skipped,
+      failed: raw.failed,
+    }
+  },
   async update(item: Instance) { return toInstance(await call(() => InstanceService.UpdateInstance({ ...config(item), instanceId: item.id }))) },
   /**
    * 批量修改分组和/或收藏状态。

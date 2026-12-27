@@ -14,6 +14,7 @@ import {
   Grid,
   Layers,
   Table2,
+  ListChecks,
 } from 'lucide-react';
 import { Instance, InstanceGroup } from '../types/launcher';
 import { loaderDisplayName } from '../types/loader';
@@ -30,6 +31,8 @@ interface InstancesViewProps {
   launchingInstanceId?: string;
   onOpenManageInstance: (instance: Instance) => void;
   onOpenCreateModal: () => void;
+  /** 打开可按 Minecraft 版本与加载器范围批量新建的弹窗。 */
+  onOpenBatchCreateModal: () => void;
   onOpenTrash: () => void;
   onDeleteInstance: (id: string) => void;
   onRetryInstall: (instance: Instance) => void;
@@ -61,6 +64,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   launchingInstanceId = '',
   onOpenManageInstance,
   onOpenCreateModal,
+  onOpenBatchCreateModal,
   onOpenTrash,
   onDeleteInstance,
   onDuplicateInstance,
@@ -194,6 +198,15 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           >
             <ArchiveRestore className="w-4 h-4" />
             <span>实例回收站</span>
+          </button>
+
+          <button
+            onClick={onOpenBatchCreateModal}
+            className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-emerald-500/40 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
+            title="按 Minecraft 版本和加载器范围一次新建多个实例"
+          >
+            <ListChecks className="w-4 h-4" />
+            <span>批量新建</span>
           </button>
 
           <button

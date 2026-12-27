@@ -185,6 +185,28 @@ export async function listVersions(request: VersionListRequest = {}): Promise<Ve
 }
 
 /**
+ * 读取某个类型集合下的全部版本，自动翻过单页 200 条的上限。
+ *
+ * 批量新建需要完整清单，不能只拿版本选择器的第一页。后端缓存为空时
+ * listVersions 自己负责刷新，这里只按 total 翻页并做去重与防死循环保护。
+ */
+export async function listAllVersions(type = 'release,snapshot,old_beta,old_alpha'): Promise<VersionSummary[]> {
+  const pageSize = 200
+  const items: VersionSummary[] = []
+  const seen = new Set<string>()
+  for (let offset = 0; offset < 10000; offset += pageSize) {
+    const page = await listVersions({ type, offset, limit: pageSize })
+    for (const item of page.items) {
+      if (seen.has(item.id)) continue
+      seen.add(item.id)
+      items.push(item)
+    }
+    if (page.items.length === 0 || items.length >= page.total) break
+  }
+  return items
+}
+
+/**
  * 查询当前清单的可用性状态。
  *
  * 该调用不联网，适合界面启动时与事件丢失后恢复状态。

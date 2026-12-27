@@ -808,6 +808,12 @@ func (s *InstanceService) CreateInstance(c Config) (Instance, error) {
 	if err := s.requireGroupLocked(c.Partition); err != nil {
 		return Instance{}, err
 	}
+	return s.createInstanceLocked(c)
+}
+
+// createInstanceLocked 在已持有 s.mu、已校验配置与分组后创建实例目录和索引。
+// 单个新建与批量新建共用同一落盘路径，保证标识、初始状态与回滚行为一致。
+func (s *InstanceService) createInstanceLocked(c Config) (Instance, error) {
 	token := make([]byte, 16)
 	if _, err := rand.Read(token); err != nil {
 		return Instance{}, errors.New("创建实例标识失败")
