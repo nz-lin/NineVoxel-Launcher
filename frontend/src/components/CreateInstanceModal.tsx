@@ -13,13 +13,15 @@ interface CreateInstanceModalProps {
   onCreate: (config: InstanceConfig) => Promise<void>;
   groups: InstanceGroup[];
   defaultGroup: string;
+  globalMemoryMb: number;
 }
 
 export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   onClose,
   onCreate,
   groups,
-  defaultGroup
+  defaultGroup,
+  globalMemoryMb,
 }) => {
   const [name, setName] = useState('我的全新世界');
   const [version, setVersion] = useState('');
@@ -27,7 +29,8 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   const [loaderVersion, setLoaderVersion] = useState('');
   const [icon, setIcon] = useState('🟩');
   const [partition, setPartition] = useState(defaultGroup);
-  const [memoryMb, setMemoryMb] = useState(4096);
+  const [memoryMode, setMemoryMode] = useState<'global' | 'custom'>('global');
+  const [memoryMb, setMemoryMb] = useState(globalMemoryMb);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectorOpen, setSelectorOpen] = useState(false);
@@ -69,10 +72,8 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
         loaderVersion: loaderType === 'vanilla' ? '' : loaderVersion,
         partition,
         icon,
-        // 新建时内存取实例值（创建表单显式填写过），其余维度跟随全局；
-        // 用户可在详情页再改成自定义。
-        memoryMode: 'custom',
-        memoryMb,
+        memoryMode,
+        memoryMb: memoryMode === 'custom' ? memoryMb : globalMemoryMb,
         jvmMode: 'custom',
         jvmArgs: '-XX:+UseG1GC',
         javaMode: 'global',
@@ -161,7 +162,14 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
           </div>
 
           <label className="block text-xs space-y-1.5"><span>图标</span><select value={icon} onChange={e => setIcon(e.target.value)} className={field}>{['🟩', '💎', '⚡', '⚙️', '🔮', '🌲', '🚀', '⭐'].map(value => <option key={value}>{value}</option>)}</select></label>
-          <label className="block text-xs space-y-1.5"><span>最大内存（MB）</span><input type="number" required min={512} max={1048576} step={256} value={memoryMb} onChange={e => setMemoryMb(Number(e.target.value))} className={field} /></label>
+          <div className="space-y-2">
+            <span className="text-xs">最大内存</span>
+            <div className="flex gap-2">
+              <button type="button" aria-pressed={memoryMode === 'global'} onClick={() => setMemoryMode('global')} className={`px-3 py-2 rounded-lg border text-xs ${memoryMode === 'global' ? 'border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'border-slate-300 dark:border-neutral-700'}`}>跟随全局（{globalMemoryMb} MB）</button>
+              <button type="button" aria-pressed={memoryMode === 'custom'} onClick={() => setMemoryMode('custom')} className={`px-3 py-2 rounded-lg border text-xs ${memoryMode === 'custom' ? 'border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'border-slate-300 dark:border-neutral-700'}`}>自定义</button>
+            </div>
+            {memoryMode === 'custom' && <label className="block text-xs space-y-1.5"><span>最大内存（MB）</span><input type="number" required min={512} max={1048576} step={256} value={memoryMb} onChange={e => setMemoryMb(Number(e.target.value))} className={field} /></label>}
+          </div>
           <p className="text-xs text-slate-500">安装将下载客户端、当前平台依赖库和资源文件；下载线路遵循启动器设置。进度与失败信息会保存在实例列表中。</p>
         </fieldset>
         {error && <div role="alert" className="px-6 pb-4 flex gap-2 text-xs text-rose-500"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
@@ -181,4 +189,3 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
     </div>
   );
 };
-

@@ -44,12 +44,16 @@ const (
 	// KeyUpdateChannel 为更新渠道，P1 **只读占位**：不实现更新检查与下载。
 	KeyUpdateChannel = "update.channel"
 
-	// KeyDownloadMirrorEnabled 为下载镜像开关（D-57）。
+	// KeyDownloadMirrorEnabled 为 Minecraft 的 BMCLAPI 下载镜像开关（D-57）。
 	//
 	// 布尔、默认 false、可写：默认关闭是安全默认，镜像只是加速手段，
 	// 打开后仍受下载模块的 host 白名单约束。该值由 internal/download 的
 	// provider 读取（装配层注入），设置存储本身不感知它的业务含义。
 	KeyDownloadMirrorEnabled = "download.mirrorEnabled"
+
+	// KeyJavaMirrorEnabled 独立控制 Adoptium 归档是否优先尝试清华 TUNA。
+	// 缺省为 false（官方发布源），不继承 Minecraft 镜像开关。
+	KeyJavaMirrorEnabled = "download.javaMirrorEnabled"
 
 	// KeyLaunchJavaPath 为用户显式指定的 Java 可执行文件路径。
 	//
@@ -272,7 +276,13 @@ var schemaDefinitions = []Schema{
 		Key:         KeyDownloadMirrorEnabled,
 		Kind:        KindBool,
 		Default:     false,
-		Description: "下载镜像开关（D-57）：默认关闭；打开后下载优先尝试镜像，失败回退官方源，校验不降级。",
+		Description: "Minecraft 下载镜像（D-57）：已知映射优先尝试 BMCLAPI，失败回退官方源，校验不降级。",
+	},
+	{
+		Key:         KeyJavaMirrorEnabled,
+		Kind:        KindBool,
+		Default:     false,
+		Description: "Adoptium Java 归档默认走官方发布源；开启后优先尝试清华 TUNA，失败回退官方源。",
 	},
 	{
 		Key:         KeyLaunchJavaPath,

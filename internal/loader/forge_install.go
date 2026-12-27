@@ -12,6 +12,7 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/download"
+	versionmeta "example.com/ninevoxel/launcher/internal/version"
 )
 
 // 本文件实现 Forge / NeoForge 安装编排的「规划」阶段：读懂官方安装器里的
@@ -129,9 +130,9 @@ type ForgeInstallPlan struct {
 	ProcessorJars []ProcessorJar
 	// InstallOnlyLibraries 是「仅安装期使用」的库目标路径。
 	//
-	// 由 install_profile.libraries 中、不出现于 version.json.libraries 的条目
-	// 构成。它们需要下载（processor 要用），但不属于该版本的 classpath，
-	// 因此不记入安装清单——否则重建会永久保留一份运行期用不到的文件。
+	// 由 install_profile.libraries 中、不出现于 version.json.libraries 的处理器依赖
+	// 构成。NeoForge universal 虽然也只在 profile 中声明，但 FML 会从 libraryDirectory
+	// 直接定位它，因此不属于仅安装期素材，必须由 manifest 保留。
 	InstallOnlyLibraries []string
 	// Processors 是按序执行的 client 侧 processor。
 	Processors []ProcessorStep
@@ -279,7 +280,7 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 	// 失败路径由调用方通过 plan.TempDir 清理；这里不 defer，
 	// 因为成功时临时目录还要留给执行阶段使用。
 
-	if err := planLoaderLibraries(&plan, profile); err != nil {
+	if err := planLoaderLibraries(&plan, kind, profile); err != nil {
 		return ForgeInstallPlan{}, err
 	}
 
@@ -336,22 +337,26 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 //	version.json        两家都有；包含加载器的运行时依赖
 //	install_profile     仅 NeoForge 有；包含 neoforge:<ver>:universal 主 jar
 //
-// 只看 version.json 会让 NeoForge 装出一个「能启动但加载器本体缺失」的
-// 版本，客户端会报 installation is corrupted。
+// NeoForge universal 是例外：虽只列在 profile 中，FML 会按 Maven 坐标在
+// libraryDirectory 中查找它；它必须下载并留给实例 manifest，但不加入 version.json
+// classpath（官方 version.json 也不这样声明）。
 //
 // 两个来源的 `downloads.artifact.path` 语义相同：都是**Maven 相对路径**
 // （`net/neoforged/...`，不含 `libraries/`）。必须经 artifact.LibraryRelPath
 // 归一化到 `libraries/net/neoforged/...`——classpath 指向的就是这个位置。
 // 直接把 path 当目标路径会下载到 `<数据根>/net/...`，表现为「库明明下载了，
 // 启动却说加载器 jar 缺失」。
-func planLoaderLibraries(plan *ForgeInstallPlan, profile forgeInstallProfile) *Error {
+func planLoaderLibraries(plan *ForgeInstallPlan, kind Kind, profile forgeInstallProfile) *Error {
 	seen := make(map[string]struct{}, len(plan.Libraries))
 
 	var document forgeVersionDocument
 	if jsonErr := json.Unmarshal(plan.VersionJSON, &document); jsonErr != nil {
 		return installerError("官方安装器的版本描述格式不正确。", false)
 	}
-	installOnly := processorOnlyCoordinates(document, profile)
+	installOnly, runtimeErr := processorOnlyCoordinates(plan.Root, document.ID, plan.VersionJSON, profile)
+	if runtimeErr != nil {
+		return installerError("无法确定加载器的完整运行时依赖，安装清单不完整。", false)
+	}
 
 	sources := [][]forgeLibraryDocument{document.Libraries, profile.Libraries}
 	for _, libraries := range sources {
@@ -368,12 +373,18 @@ func planLoaderLibraries(plan *ForgeInstallPlan, profile forgeInstallProfile) *E
 			}
 			seen[item.TargetRelPath] = struct{}{}
 			plan.Libraries = append(plan.Libraries, *item)
-			if installOnly[strings.TrimSpace(library.Name)] {
+			name := strings.TrimSpace(library.Name)
+			if installOnly[name] && !(kind == KindNeoForge && isNeoForgeUniversalLibrary(name)) {
 				plan.InstallOnlyLibraries = append(plan.InstallOnlyLibraries, item.TargetRelPath)
 			}
 		}
 	}
 	return nil
+}
+
+func isNeoForgeUniversalLibrary(name string) bool {
+	parts := strings.Split(strings.TrimSpace(name), ":")
+	return len(parts) == 4 && parts[0] == "net.neoforged" && parts[1] == "neoforge" && parts[2] != "" && parts[3] == "universal"
 }
 
 // loaderLibraryPlanItem 把一条库记录转成下载项；跳过无下载地址的条目。
@@ -410,33 +421,34 @@ func loaderLibraryPlanItem(library forgeLibraryDocument) (*download.PlanItem, *E
 	}, nil
 }
 
-// processorOnlyCoordinates 返回「只在 install_profile 里出现、不在 version.json
-// 里出现」的库坐标。
+// processorOnlyCoordinates 返回 install_profile 中没有被继承链版本 JSON 声明的库。
 //
-// 这类库是 processor 的运行时依赖（例如 NeoForge 的 installertools），
-// 安装期才用得到，不属于该版本的 classpath：
+// 大多数此类库是 processor 的安装期依赖（例如 NeoForge installertools）。
+// NeoForge universal 也会出现在结果里，但 PlanForgeInstall 会按 FML 运行时约定
+// 将它排除出 InstallOnlyLibraries，并由 instance 写入核心 manifest：
 //
-//	version.json.libraries      运行期 classpath，必须下载并记入清单
-//	install_profile.libraries   安装期素材，下载即可，不进清单
+//	version.json 的合并继承链   运行期 classpath，必须下载并记入清单
+//	install_profile 普通库       安装期素材，下载即可，不进清单
+//	install_profile universal    FML 运行时按 libraryDirectory 寻址，清单必须保留
 //
 // 两者可能列出同一坐标；只有**独占于 install_profile** 的才算安装期专用。
-func processorOnlyCoordinates(versionDocument forgeVersionDocument, profile forgeInstallProfile) map[string]bool {
-	runtime := make(map[string]bool, len(versionDocument.Libraries))
-	for _, library := range versionDocument.Libraries {
-		name := strings.TrimSpace(library.Name)
-		if name != "" {
-			runtime[name] = true
-		}
+func processorOnlyCoordinates(root, versionID string, versionJSON []byte, profile forgeInstallProfile) (map[string]bool, error) {
+	runtimePaths, err := versionmeta.RuntimeLibraryPaths(root, versionID, versionJSON)
+	if err != nil {
+		return nil, err
 	}
 	result := make(map[string]bool, len(profile.Libraries))
 	for _, library := range profile.Libraries {
 		name := strings.TrimSpace(library.Name)
-		if name == "" || runtime[name] {
+		if name == "" {
+			continue
+		}
+		if _, required := runtimePaths[name]; required {
 			continue
 		}
 		result[name] = true
 	}
-	return result
+	return result, nil
 }
 
 // resolveProcessorJarDep 是 resolveProcessorJar 的注入点。

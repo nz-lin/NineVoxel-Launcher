@@ -32,6 +32,49 @@ func (f contentRoundTripFunc) RoundTrip(request *http.Request) (*http.Response, 
 	return f(request)
 }
 
+func setTestHTTPClient(service *Service, client *http.Client) {
+	service.clientMu.Lock()
+	service.client = client
+	service.clientMu.Unlock()
+}
+
+func TestHTTPClientConcurrentFirstUse(t *testing.T) {
+	svc := &Service{}
+	const workers = 64
+	clients := make(chan *http.Client, workers)
+	start := make(chan struct{})
+	var ready sync.WaitGroup
+	var wait sync.WaitGroup
+	ready.Add(workers)
+	for range workers {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			ready.Done()
+			<-start
+			clients <- svc.httpClient()
+		}()
+	}
+	ready.Wait()
+	close(start)
+	wait.Wait()
+	close(clients)
+
+	var first *http.Client
+	for client := range clients {
+		if client == nil {
+			t.Fatal("httpClient returned nil")
+		}
+		if first == nil {
+			first = client
+			continue
+		}
+		if client != first {
+			t.Fatal("concurrent first calls returned different HTTP clients")
+		}
+	}
+}
+
 func diagnosticFiles(t *testing.T, root string) []modrinthRequestDiagnostic {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(root, "logs"))

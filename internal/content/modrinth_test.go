@@ -132,7 +132,7 @@ func TestSearchAndInstallModrinthWithRequiredDependencies(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	search, err := fx.service.SearchProjects(SearchRequest{InstanceID: testInstanceID, Kind: KindMod, Category: "optimization", Limit: 5})
 	if err != nil {
@@ -232,7 +232,7 @@ func TestSearchAndInstallModrinthWithRequiredDependencies(t *testing.T) {
 	// 原版实例：搜索可展示但明确提示不可安装，安装入口直接拒绝。
 	vanilla := newInstanceFixture(t, "1.21.1", "vanilla")
 	vanilla.service.apiBase = server.URL
-	vanilla.service.client = server.Client()
+	setTestHTTPClient(vanilla.service, server.Client())
 	vanillaSearch, err := vanilla.service.SearchProjects(SearchRequest{InstanceID: testInstanceID, Kind: KindMod})
 	if err != nil {
 		t.Fatalf("vanilla SearchProjects: %v", err)
@@ -282,7 +282,7 @@ func TestInstallFailureCleansAllStagedFiles(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	_, err := fx.service.InstallProject(InstallRequest{InstanceID: testInstanceID, Kind: KindMod, ProjectID: "ROLLBACK"})
 	if err == nil || !strings.Contains(err.Error(), "SHA-512") {
@@ -334,7 +334,7 @@ func TestInstallShaderPackFromModrinth(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	result, err := fx.service.InstallProject(InstallRequest{InstanceID: testInstanceID, Kind: KindShader, ProjectID: "SHADER"})
 	if err != nil {
@@ -367,7 +367,7 @@ func TestModrinthErrorMessagesAndRecovery(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 	_, err := fx.service.SearchProjects(SearchRequest{InstanceID: testInstanceID, Kind: KindMod})
 	if err == nil || !strings.Contains(err.Error(), "HTTP 429") || !strings.Contains(err.Error(), "Too many requests") {
 		t.Fatalf("expected readable rate-limit error, got %v", err)
@@ -412,7 +412,7 @@ func TestReinstallReplacesOldVersionAndKeepsUnrelatedLocalFile(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	v1 := modrinthVersion{
 		ID: "V1", ProjectID: "UPD", Name: "Update Mod 1.0.0", VersionNumber: "1.0.0",
@@ -511,7 +511,7 @@ func TestInstallResourcePackFromModrinth(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	result, err := fx.service.InstallProject(InstallRequest{InstanceID: testInstanceID, Kind: KindResourcePack, ProjectID: "PACK"})
 	if err != nil {

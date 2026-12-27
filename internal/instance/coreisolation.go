@@ -63,7 +63,7 @@ func instanceCoreVersionInstalled(root, instanceID, versionID string) bool {
 		return false
 	}
 	report, verifyErr := core.VerifyManifest(coreRoot, manifest, core.VerifyFast)
-	return verifyErr == nil && report.Complete()
+	return verifyErr == nil && report.Complete() && manifestCoversRuntimeLibraries(coreRoot, manifest)
 }
 
 // migrateLegacyInstanceCore 把旧开发布局中共享核心的版本文件复制进实例

@@ -62,6 +62,14 @@ func buildRealForgeInstaller(t *testing.T) string {
 func TestPlanForgeInstallRealForge47432(t *testing.T) {
 	stubProcessorJar(t)
 	root, vanillaJar := prepareRoot(t, "1.20.1")
+	parentDir := filepath.Join(root, "versions", "1.20.1")
+	if err := os.MkdirAll(parentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	parent := `{"id":"1.20.1","libraries":[{"name":"net.sf.jopt-simple:jopt-simple:5.0.4","downloads":{"artifact":{"path":"net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar","url":"https://libraries.minecraft.net/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar","sha1":"4fdac2fbe92dfad86aa6e9301736f6b4342a3f5c","size":78146}}}]}`
+	if err := os.WriteFile(filepath.Join(parentDir, "1.20.1.json"), []byte(parent), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	installer := buildRealForgeInstaller(t)
 
 	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
@@ -84,6 +92,29 @@ func TestPlanForgeInstallRealForge47432(t *testing.T) {
 	}
 	if len(plan.Libraries) != 63 {
 		t.Fatalf("loader 依赖数量 = %d，期望 63", len(plan.Libraries))
+	}
+	var runtimeJopt, processorJopt, alphaInstallOnly bool
+	for _, library := range plan.Libraries {
+		switch library.TargetRelPath {
+		case "libraries/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar":
+			runtimeJopt = true
+		case "libraries/net/sf/jopt-simple/jopt-simple/6.0-alpha-3/jopt-simple-6.0-alpha-3.jar":
+			processorJopt = true
+			for _, excluded := range plan.InstallOnlyLibraries {
+				if excluded == library.TargetRelPath {
+					alphaInstallOnly = true
+					break
+				}
+			}
+		}
+	}
+	if !runtimeJopt || !processorJopt || !alphaInstallOnly {
+		t.Fatalf("Forge 47.4.32 的父运行库或 processor 库未完整规划：runtime=%t processor=%t installOnly=%t", runtimeJopt, processorJopt, alphaInstallOnly)
+	}
+	for _, excluded := range plan.InstallOnlyLibraries {
+		if strings.Contains(excluded, "jopt-simple/5.0.4") {
+			t.Fatalf("父版本运行库被标为安装期专用：%s", excluded)
+		}
 	}
 
 	// 第一个客户端 processor：installertools MCP_DATA 的 --input 原本是

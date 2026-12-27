@@ -13,6 +13,7 @@ import { SettingsView } from './SettingsView'
 function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSettings {
   return {
     downloadSource: 'official',
+    javaDownloadSource: 'official',
     javaPath: '',
     maxMemoryMb: 8192,
     minMemoryMb: 2048,
@@ -47,10 +48,21 @@ function renderSettings(onUpdate = vi.fn(), unsupportedFields: string[] = ['enab
 }
 
 describe('SettingsView 真实能力与未持久化提示', () => {
+  it('可独立选择 Java 镜像，不改变 Minecraft 下载源', () => {
+    const onUpdate = renderSettings()
+    const official = screen.getByRole('radio', { name: /官方发布源（默认）/ }) as HTMLInputElement
+    expect(official.checked).toBe(true)
+    fireEvent.click(screen.getByRole('radio', { name: /清华 TUNA 优先/ }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      downloadSource: 'official',
+      javaDownloadSource: 'tuna',
+    }))
+  })
+
   it('已开放的持久化字段可编辑，未开放字段禁用并标注尚未支持', () => {
     const onUpdate = renderSettings()
 
-    const autoDownload = screen.getByRole('checkbox', { name: /自动从镜像源/ })
+    const autoDownload = screen.getByRole('checkbox', { name: /缺少所需 Java 版本时自动下载/ })
     expect((autoDownload as HTMLInputElement).disabled).toBe(false)
     fireEvent.click(autoDownload)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ autoDownloadJava: true }))
@@ -65,11 +77,10 @@ describe('SettingsView 真实能力与未持久化提示', () => {
     expect((discord as HTMLInputElement).disabled).toBe(true)
     expect(discord.closest('label')?.textContent).toContain('尚未支持')
 
-    const instancesButton = screen.getByRole('button', { name: /打开 instances 文件夹/ })
-    expect((instancesButton as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/尚未支持修改/)).toBeTruthy()
-    expect(screen.getByText(/来源：global 全局设置（SQLite 持久化，启动时读取）/)).toBeTruthy()
-    expect(screen.getByText(/temporary \/ 尚未支持/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /打开 instances 文件夹/ })).toBeNull()
+    expect(screen.getByText(/文件夹位置暂不支持更改/)).toBeTruthy()
+    expect(screen.getByText('更改会自动保存；暂不可用的选项会标明。')).toBeTruthy()
+    expect(screen.queryByText(/temporary \/ 尚未支持/)).toBeNull()
   })
 
   it('修改最小内存下限、JVM 预设与分辨率会通过 onUpdateSettings 交给真实持久化钩子', () => {
@@ -88,5 +99,32 @@ describe('SettingsView 真实能力与未持久化提示', () => {
     fireEvent.change(widthInput, { target: { value: '1600' } })
     fireEvent.blur(widthInput)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolutionWidth: 1600 }))
+  })
+
+  it('全局最大内存可直接输入，并与滑块共享数值', () => {
+    const onUpdate = renderSettings()
+    const number = screen.getByRole('spinbutton', { name: '最大内存（MB）' }) as HTMLInputElement
+    const slider = screen.getByRole('slider', { name: '调整最大内存' }) as HTMLInputElement
+    fireEvent.change(number, { target: { value: '' } })
+    fireEvent.change(number, { target: { value: '12345' } })
+    expect(slider.value).toBe('12345')
+    expect(onUpdate).not.toHaveBeenCalled()
+    fireEvent.keyDown(number, { key: 'Enter' })
+    fireEvent.blur(number)
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ maxMemoryMb: 12345 }))
+    fireEvent.change(slider, { target: { value: '4096' } })
+    expect(number.value).toBe('4096')
+    fireEvent.pointerUp(slider)
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ maxMemoryMb: 4096 }))
+  })
+
+  it('不会保存高于最大内存的分配下限', () => {
+    const onUpdate = renderSettings()
+    const input = screen.getByRole('spinbutton', { name: '内存分配下限（MB）' }) as HTMLInputElement
+    fireEvent.change(input, { target: { value: '9000' } })
+    fireEvent.blur(input)
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(input.value).toBe('2048')
+    expect(screen.getByRole('alert').textContent).toContain('8192')
   })
 })

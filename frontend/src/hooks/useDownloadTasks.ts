@@ -27,10 +27,7 @@ function formatSpeed(bytesPerSecond: number | null): string {
 }
 
 /**
- * 把后端任务视图映射成设计稿的下载任务结构。
- *
- * 后端有九种状态，设计稿只区分四类；这里把排队/校验/提交都归入「下载中」，
- * 取消归入「失败」，并在名称后保留原始状态，避免信息丢失。
+ * 把后端任务视图映射成下载中心展示结构，同时保留实际阶段。
  *
  * @param view 后端任务视图
  * @returns 界面可直接渲染的下载任务
@@ -65,6 +62,9 @@ function toDesignTask(view: DownloadTaskView): DownloadTask {
     targetFolder: undefined,
     // 保留后端原始状态与计数，界面可据此显示「3/75」这类细节。
     rawState: state,
+    downloadProgress: view.totalBytes && view.totalBytes > 0
+      ? Math.max(0, Math.min(100, Math.floor(view.downloadedBytes / view.totalBytes * 100)))
+      : null,
     completedCount: view.completedCount,
     artifactCount: view.artifactCount,
     errorMessage: view.error?.message ?? undefined,
@@ -207,4 +207,3 @@ export function useDownloadTasks(): DownloadTasksState {
     },
   };
 }
-

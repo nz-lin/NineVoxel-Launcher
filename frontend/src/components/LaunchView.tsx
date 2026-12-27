@@ -29,6 +29,7 @@ interface LaunchViewProps {
   globalMemoryMb?: number;
   onSelectInstance: (instance: Instance) => void;
   onLaunchGame: () => void;
+  locallyPreparing?: boolean;
   onStopGame: () => void;
   onForceStopGame: () => void;
   launchPhase: LaunchPhase;
@@ -44,6 +45,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
   globalMemoryMb,
   onSelectInstance,
   onLaunchGame,
+  locallyPreparing = false,
   onStopGame,
   onForceStopGame,
   launchPhase,
@@ -60,17 +62,15 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
     globalMemoryMb,
   });
 
-  const isLaunching = launchPhase === 'preparing';
+  const isLaunching = launchPhase === 'preparing' || locallyPreparing;
   const isRunning = launchPhase === 'running';
   const isStopping = launchPhase === 'stopping';
   const isInstalled = currentInstance.installationState === 'installed';
-  const isVerifying = currentInstance.verificationInProgress === true;
   const needsRepair = currentInstance.installationState === 'damaged' || currentInstance.installationState === 'incomplete';
 
   const getStatusText = () => {
+    if (isLaunching) return '正在准备启动...';
     switch (launchPhase) {
-      case 'preparing':
-        return '正在准备启动...';
       case 'running':
         return 'Minecraft 正在运行中';
       case 'stopping':
@@ -78,7 +78,6 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
       case 'exited':
         return '再次启动';
       default:
-        if (isVerifying) return '正在校验核心…';
         if (needsRepair) return '核心需要修复';
         return isInstalled ? '启动游戏' : '请先安装实例';
     }
@@ -263,13 +262,11 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             ) : (
               <button
                 onClick={onLaunchGame}
-                disabled={isLaunching || !isInstalled || isVerifying}
+                disabled={isLaunching || !isInstalled}
                 className={`group relative px-8 py-3.5 rounded-xl font-bold text-sm tracking-wide transition-all shadow-xl flex items-center gap-3 cursor-pointer ${
                   isLaunching
                     ? 'bg-amber-600 text-white cursor-wait'
-                    : isVerifying
-                      ? 'bg-amber-600/80 text-white cursor-wait'
-                      : !isInstalled
+                    : !isInstalled
                         ? 'bg-slate-500/70 text-white cursor-not-allowed'
                     : 'bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-neutral-950 shadow-emerald-500/25 hover:shadow-emerald-500/40'
                 }`}
@@ -286,12 +283,6 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             {launchError && (
               <p className="max-w-sm text-right text-[11px] text-rose-300 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
                 {launchError}
-              </p>
-            )}
-
-            {isVerifying && isInstalled && (
-              <p role="status" className="max-w-sm text-right text-[11px] text-amber-200 bg-amber-950/60 border border-amber-800/60 rounded-lg px-2.5 py-1.5">
-                正在后台校验核心完整性，不会阻塞实例列表；完成后即可启动。
               </p>
             )}
 

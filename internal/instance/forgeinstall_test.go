@@ -97,6 +97,13 @@ func TestBuildCoreManifestIncludesProcessorOutput(t *testing.T) {
 func TestVersionLibrariesPresent(t *testing.T) {
 	root := t.TempDir()
 	versionID := "1.20.1-forge-47.3.12"
+	parentDir := filepath.Join(root, "versions", "1.20.1")
+	if err := os.MkdirAll(parentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(parentDir, "1.20.1.json"), []byte(`{"id":"1.20.1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	writeVersion := func(libraries string) {
 		dir := filepath.Join(root, "versions", versionID)
 		if err := os.MkdirAll(dir, 0o755); err != nil {

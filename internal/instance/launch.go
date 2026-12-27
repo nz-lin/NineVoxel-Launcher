@@ -44,6 +44,28 @@ type LaunchConfig struct {
 // deleted the instance folder, the launch must fail explicitly instead of
 // launching a path remembered only by an old index row.
 func ResolveLaunchConfig(instanceID string) (LaunchConfig, error) {
+	return resolveLaunchConfig(instanceID, verifyLaunchConfig)
+}
+
+// ResolveLaunchConfigForStart 抢占同实例的后台核验，并执行正式启动的权威检查。
+func ResolveLaunchConfigForStart(instanceID string) (LaunchConfig, error) {
+	return resolveLaunchConfig(instanceID, prioritizeLaunchConfig)
+}
+
+// ResolveJavaLaunchConfig 只读取启动配置与安装标记，Java 预检不扫描核心或迁移文件。
+func ResolveJavaLaunchConfig(instanceID string) (LaunchConfig, error) {
+	return resolveLaunchConfig(instanceID, readLaunchConfig)
+}
+
+type launchConfigMode uint8
+
+const (
+	readLaunchConfig launchConfigMode = iota
+	verifyLaunchConfig
+	prioritizeLaunchConfig
+)
+
+func resolveLaunchConfig(instanceID string, mode launchConfigMode) (LaunchConfig, error) {
 	id := strings.TrimSpace(instanceID)
 	if !validateInstanceID(id) {
 		return LaunchConfig{}, errors.New("实例标识无效")
@@ -52,6 +74,15 @@ func ResolveLaunchConfig(instanceID string) (LaunchConfig, error) {
 	root, rootErr := launchDataRoot()
 	if rootErr != nil {
 		return LaunchConfig{}, errors.New("无法访问实例数据目录")
+	}
+	var reservation *coreLaunchVerification
+	if mode == prioritizeLaunchConfig {
+		var acquired bool
+		reservation, acquired = prioritizeCoreVerification(root, id)
+		if !acquired {
+			return LaunchConfig{}, errors.New("实例核心核验已取消，请重试启动")
+		}
+		defer reservation.release()
 	}
 	instanceDirectory, pathErr := artifact.ResolveInsideRoot(root, activeInstanceRel(id))
 	if pathErr != nil {
@@ -97,11 +128,25 @@ func ResolveLaunchConfig(instanceID string) (LaunchConfig, error) {
 	// 把必需文件迁移到实例自己的 core；之后启动只读取实例 core。
 	// 只有实例 core 从未物化（没有清单）时才迁移；已有清单但文件损坏时
 	// 不在这里静默重拷，交给校验/修复流程如实报告。
-	if manifest.InstallationState == "installed" && !instanceCoreHasManifest(root, id, launchVersionID) {
+	if mode != readLaunchConfig && manifest.InstallationState == "installed" && !instanceCoreHasManifest(root, id, launchVersionID) {
 		_ = migrateLegacyInstanceCore(root, id, launchVersionID)
 	}
-	installed := manifest.InstallationState == "installed" &&
-		instanceCoreVersionInstalled(root, id, launchVersionID)
+	installed := manifest.InstallationState == "installed"
+	if installed && mode == verifyLaunchConfig {
+		installed = instanceCoreVersionInstalled(root, id, launchVersionID)
+	}
+	if installed && mode == prioritizeLaunchConfig {
+		complete, entry, ok := verifyCoreForLaunch(reservation.ctx, root, id, launchVersionID)
+		if reservation.ctx.Err() != nil {
+			return LaunchConfig{}, errors.New("实例核心核验已取消，请重试启动")
+		}
+		installed = complete && !entry.LegacyClientJarBad
+		if ok && reservation.service != nil {
+			reservation.service.recordLaunchVerification(id, reservation.generation, entry)
+		} else if reservation.service != nil {
+			reservation.service.invalidateLaunchVerification(id, reservation.generation)
+		}
+	}
 	// 模式字段可能为空（旧数据或前端的部分提交）：归一化为「跟随全局」，
 	// 避免空字符串在 switch 里落空后行为不确定。
 	javaMode := manifest.JavaMode

@@ -223,8 +223,8 @@ const (
 	// messageSourceNotHTTPS 用于非 https 的下载地址。
 	messageSourceNotHTTPS = "只允许 https 下载地址。"
 
-	// messageSourceHostNotAllowed 用于白名单外的下载主机。
-	messageSourceHostNotAllowed = "下载地址不是受信任的官方主机或已启用的镜像。"
+	// messageSourceTooManyRedirects 用于重定向跳数超限。
+	messageSourceTooManyRedirects = "下载地址重定向次数过多。"
 
 	// messageSourceRejected 用于源端拒绝访问或文件不存在。
 	messageSourceRejected = "下载源拒绝访问或该文件不存在。"

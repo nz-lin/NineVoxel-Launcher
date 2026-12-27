@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -61,14 +62,9 @@ func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersi
 		return versionID, nil
 	}
 
-	base := "https://meta.fabricmc.net/v2/versions/loader/"
-	if kind == KindQuilt {
-		base = "https://meta.quiltmc.org/v3/versions/loader/"
-	}
-	endpoint := base + url.PathEscape(mc) + "/" + url.PathEscape(loaderVersion) + "/profile/json"
-	body, _, fetchErr := fetchMetadataDocument(ctx, root, kind, mc, "profile-"+loaderVersion, endpoint, profileMaxBytes)
+	body, fetchErr := fetchClientProfile(ctx, root, kind, mc, loaderVersion)
 	if fetchErr != nil {
-		return "", profileError("无法获取加载器官方安装配置，请检查网络后重试。", true)
+		return "", fetchErr
 	}
 	var profile profileDocument
 	if unmarshalErr := json.Unmarshal(body, &profile); unmarshalErr != nil {
@@ -94,6 +90,24 @@ func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersi
 		return "", profileError("加载器安装配置写入后校验失败。", true)
 	}
 	return versionID, nil
+}
+
+func fetchClientProfile(ctx context.Context, root string, kind Kind, mc, loaderVersion string) ([]byte, *Error) {
+	base := "https://meta.fabricmc.net/v2/versions/loader/"
+	if kind == KindQuilt {
+		base = "https://meta.quiltmc.org/v3/versions/loader/"
+	}
+	endpoint := base + url.PathEscape(mc) + "/" + url.PathEscape(loaderVersion) + "/profile/json"
+	body, _, err := fetchMetadataDocument(ctx, root, kind, mc, "profile-"+loaderVersion, endpoint, profileMaxBytes)
+	if err == nil {
+		return body, nil
+	}
+	var statusErr *metadataHTTPStatusError
+	if kind == KindQuilt && errors.As(err, &statusErr) && statusErr.status == http.StatusNotFound {
+		// Quilt 的版本目录可能列出尚无客户端安装配置的组合，不能视为网络故障。
+		return nil, profileError(fmt.Sprintf("Quilt 官方暂未提供 Minecraft %s 与 Quilt %s 的客户端安装配置，请选择其他 Quilt 版本。", mc, loaderVersion), false)
+	}
+	return nil, profileError("无法获取加载器官方安装配置，请检查网络后重试。", true)
 }
 
 func profileFileValid(absolute, expectedID, minecraftVersion string) bool {

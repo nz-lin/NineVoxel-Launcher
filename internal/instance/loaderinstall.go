@@ -57,6 +57,9 @@ func SetInstallJavaResolver(resolver func(customPath, customRuntimeID, mcVersion
 }
 
 func (s *InstanceService) installProfileLoader(ctx context.Context, item Instance, kind loader.Kind) error {
+	if err := s.reportInstallationStage(item.ID, installResolvingLoader, 0, 0, 0); err != nil {
+		return err
+	}
 	loaderLog("instance.loader.metadata.start", "读取加载器元数据", map[string]string{
 		"instanceId": item.ID, "loader": string(kind), "mcVersion": item.MCVersion, "loaderVersion": item.LoaderVersion,
 	})
@@ -103,6 +106,9 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	if err != nil {
 		return fmt.Errorf("解析 Minecraft 基础版本失败：%w", err)
 	}
+	if err := s.reportInstallationStage(item.ID, installResolvingLoader, 0, 0, 0); err != nil {
+		return err
+	}
 	installer, appErr := prepareLoaderInstaller(ctx, kind, item.MCVersion, item.LoaderVersion)
 	if appErr != nil {
 		return appErr
@@ -116,6 +122,9 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	if installErr != nil {
 		return installErr
 	}
+	if err := s.reportInstallationStage(item.ID, installDownloadingInstaller, 0.55, 0, 0); err != nil {
+		return err
+	}
 	if err := runLoaderInstallPlan(s, ctx, item.ID, installer.Plan, 0.55, 0.05); err != nil {
 		return err
 	}
@@ -125,6 +134,9 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	// 记进清单会让重建永久保留它，也会让「修复」去重新下载一个运行期
 	// 根本用不到的文件。
 
+	if err := s.reportInstallationStage(item.ID, installParsingInstaller, 0.60, 0, 0); err != nil {
+		return err
+	}
 	javaPath, err := resolveInstallerJava(item.CustomJavaPath, item.CustomJavaRuntimeID, item.MCVersion)
 	if err != nil {
 		return fmt.Errorf("无法为 %s 安装器准备 Java：%w", strings.ToUpper(string(kind)), err)
@@ -153,6 +165,9 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	}
 	// processor 依赖：只有几十 KB 到几百 KB，先下载它们才能执行。
 	if jarPlan := processorJarPlan(plan); len(jarPlan.Items) > 0 {
+		if err := s.reportInstallationStage(item.ID, installDownloadingProcessors, 0.62, 0, 0); err != nil {
+			return err
+		}
 		loaderLog("instance.loader.processor_downloads.start", "开始下载 processor 依赖", map[string]string{
 			"instanceId": item.ID, "count": fmt.Sprintf("%d", len(jarPlan.Items)),
 		})
@@ -169,6 +184,9 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	}
 	// 加载器依赖库：几十 MB，是安装阶段的主要下载量。
 	if libPlan := loaderLibraryPlan(plan); len(libPlan.Items) > 0 {
+		if err := s.reportInstallationStage(item.ID, installDownloadingLibraries, 0.70, 0, 0); err != nil {
+			return err
+		}
 		loaderLog("instance.loader.libraries.start", "开始下载加载器依赖库", map[string]string{
 			"instanceId": item.ID, "count": fmt.Sprintf("%d", len(libPlan.Items)),
 		})
@@ -190,6 +208,9 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	// 不在该版本的 classpath 上。记进清单会让重建永久保留用不到的文件。
 	artifacts.Downloaded = excludePaths(artifacts.Downloaded, plan.InstallOnlyLibraries)
 
+	if err := s.reportInstallationStage(item.ID, installPreparingProcessors, 0.85, 0, 0); err != nil {
+		return err
+	}
 	if err := writeForgeVersionJSON(s.root, plan); err != nil {
 		return err
 	}
@@ -211,7 +232,8 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 		if total > 0 {
 			ratio = float64(index) / float64(total)
 		}
-		_ = s.progress(item.ID, "", 0.86+0.08*ratio, 0)
+		// loader 的回调在处理或检查本步产出前发生；显示当前序号，不标为已完成。
+		_ = s.reportInstallationStage(item.ID, installRunningProcessors, 0.86+0.08*ratio, index+1, total)
 		loaderLog("instance.loader.processor_execution.progress", description, map[string]string{
 			"instanceId": item.ID, "index": fmt.Sprintf("%d", index+1), "total": fmt.Sprintf("%d", total),
 		})
@@ -228,6 +250,9 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 
 	// processor 产出显式记入清单：它们没有下载源，扫描目录无法区分
 	// 「本次生成」与「上次残留」。
+	if err := s.reportInstallationStage(item.ID, installVerifying, 0.94, 0, 0); err != nil {
+		return err
+	}
 	artifacts.ProcessorOutputs = append(artifacts.ProcessorOutputs, processorArtifacts(s.root, plan)...)
 
 	// 清单是唯一的「安装成功」判据：写不出来就说明产物不完整。
@@ -344,6 +369,9 @@ func (s *InstanceService) setResolvedVersionID(instanceID, versionID string) err
 	if !safeVersionDirectoryName(versionID) {
 		return errors.New("加载器版本目录无效")
 	}
+	if err := s.reportInstallationStage(instanceID, installMaterializing, 0.96, 0, 0); err != nil {
+		return err
+	}
 	// 先把下载缓存中的必需文件按清单复制到实例自己的 core，再记录版本：
 	// 复制失败时实例不会被标记为已指向一个不完整的核心。旧开发数据没有
 	// 清单时退回「复制版本目录文件」的迁移路径。
@@ -358,11 +386,17 @@ func (s *InstanceService) setResolvedVersionID(instanceID, versionID string) err
 	} else {
 		return errors.New("安装清单缺失，无法生成实例核心")
 	}
+	if err := s.reportInstallationStage(instanceID, installCommitting, 0.99, 0, 0); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item, err := s.getLocked(instanceID)
 	if err != nil {
 		return err
+	}
+	if item.InstallationState == "installing" && item.InstallationStage != nil && item.InstallationStage.Phase == installCancelling {
+		return context.Canceled
 	}
 	item.VersionID = versionID
 	return s.saveLocked(item)
@@ -430,6 +464,7 @@ func (s *InstanceService) UpdateLoader(req ChangeLoaderRequest) (Instance, error
 	item.InstallationError = ""
 	item.InstallationProgress = 0
 	item.InstallTaskID = ""
+	item.InstallationStage = nil
 	if err := s.saveLocked(item); err != nil {
 		return Instance{}, err
 	}
@@ -479,6 +514,7 @@ func (s *InstanceService) UninstallLoader(req IDRequest) (Instance, error) {
 	item.InstallTaskID = ""
 	item.InstallationError = ""
 	item.InstallationProgress = 0
+	item.InstallationStage = nil
 	if s.instanceCoreInstalled(item.ID, item.MCVersion) {
 		item.VersionID = item.MCVersion
 		item.InstallationState = "installed"

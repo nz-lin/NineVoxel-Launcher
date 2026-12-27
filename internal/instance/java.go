@@ -1,6 +1,8 @@
 package instance
 
 import (
+	"errors"
+
 	"example.com/ninevoxel/launcher/internal/launch"
 )
 
@@ -26,13 +28,15 @@ type JavaReadinessRequest struct {
 // 用户可自行解决的状态。
 func (s *InstanceService) CheckLaunchJava(req JavaReadinessRequest) (launch.JavaReadiness, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.openLocked(); err != nil {
-		return launch.JavaReadiness{}, err
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return launch.JavaReadiness{}, errors.New("实例服务已关闭")
 	}
-	// 只做存在性校验：真正的路径解析在 launch 包里，与启动共用。
-	if _, err := s.getLocked(req.InstanceID); err != nil {
-		return launch.JavaReadiness{}, err
+	// 只读解析器直接检查实例清单，避免为 Java 预检初始化 SQLite 或触发列表核验。
+	readiness, launchErr := launch.ResolveInstanceJavaReadiness(req.InstanceID)
+	if launchErr != nil {
+		return launch.JavaReadiness{}, launchErr
 	}
-	return launch.ResolveInstanceJavaReadiness(req.InstanceID)
+	return readiness, nil
 }

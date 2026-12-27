@@ -24,7 +24,7 @@ import (
 //     也能命中（manifest 未变时）；
 //   - 修复、重建、安装、删除、手动校验通过 generation 递增主动失效，
 //     晚到的后台结果会因 generation 不匹配被丢弃；
-//   - 启动游戏前的校验在 launch 包路径里同步执行，不读取本缓存。
+//   - 正式启动优先执行一次同步核验，不依赖本缓存，其结果供后续列表读取。
 
 const (
 	// coreVerificationOK 表示清单与全部文件（存在性与大小）通过核验。
@@ -39,6 +39,11 @@ const (
 	// coreVerificationDiskSchema 是持久化缓存文件的结构版本。
 	coreVerificationDiskSchema = 1
 )
+
+type coreVerificationRun struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
 
 // coreVerificationTTL 是核验结果的「新鲜」窗口。
 //
@@ -97,7 +102,13 @@ func (s *InstanceService) ensureVerificationMapsLocked() {
 		s.verificationGenerations = make(map[string]uint64)
 	}
 	if s.verificationInFlight == nil {
-		s.verificationInFlight = make(map[string]bool)
+		s.verificationInFlight = make(map[string]*coreVerificationRun)
+	}
+	if s.verificationGates == nil {
+		s.verificationGates = make(map[string]chan struct{})
+	}
+	if s.verificationLaunchActive == nil {
+		s.verificationLaunchActive = make(map[string]int)
 	}
 }
 
@@ -182,6 +193,9 @@ func (s *InstanceService) persistCoreVerificationCacheLocked() {
 func (s *InstanceService) invalidateCoreVerificationLocked(instanceID string) {
 	s.ensureVerificationMapsLocked()
 	s.verificationGenerations[instanceID]++
+	if run := s.verificationInFlight[instanceID]; run != nil {
+		run.cancel()
+	}
 	if _, exists := s.verificationCache[instanceID]; exists {
 		delete(s.verificationCache, instanceID)
 		s.persistCoreVerificationCacheLocked()
@@ -295,13 +309,14 @@ func (s *InstanceService) withActualInstallState(item Instance) Instance {
 		if !fresh {
 			s.startCoreVerificationLocked(item.ID, versionID)
 		}
-		return applyCoreVerificationEntry(item, entry, !fresh || s.verificationInFlight[item.ID])
+		return applyCoreVerificationEntry(item, entry,
+			!fresh || s.verificationInFlight[item.ID] != nil || s.verificationLaunchActive[item.ID] > 0)
 	}
 
 	// 首次/清单变化：不阻塞列表，登记后台核验。
 	s.startCoreVerificationLocked(item.ID, versionID)
 	item.VerificationStatus = coreVerificationUnknown
-	item.VerificationInProgress = s.verificationInFlight[item.ID]
+	item.VerificationInProgress = s.verificationInFlight[item.ID] != nil || s.verificationLaunchActive[item.ID] > 0
 	item.VerificationCheckedAtMs = 0
 	item.VerificationProblemCount = 0
 	return item
@@ -334,28 +349,50 @@ func applyCoreVerificationEntry(item Instance, entry CoreVerificationCache, inPr
 // 同一实例同时只允许一个后台核验；调用方持有 s.mu。
 func (s *InstanceService) startCoreVerificationLocked(instanceID, versionID string) {
 	s.ensureVerificationMapsLocked()
-	if s.closed || s.verificationInFlight[instanceID] {
+	if s.closed || s.verificationLaunchActive[instanceID] > 0 || s.verificationInFlight[instanceID] != nil {
 		return
 	}
 	ctx := s.ctx
 	if ctx == nil {
 		return
 	}
-	s.verificationInFlight[instanceID] = true
+	verifyCtx, cancel := context.WithCancel(ctx)
+	run := &coreVerificationRun{cancel: cancel, done: make(chan struct{})}
+	s.verificationInFlight[instanceID] = run
 	generation := s.verificationGenerations[instanceID]
 	s.workers.Add(1)
-	go s.runCoreVerification(ctx, instanceID, versionID, generation)
+	go s.runCoreVerification(verifyCtx, instanceID, versionID, generation, run)
 }
 
 // runCoreVerification 在锁外完成扫描/校验，再回到锁内按 generation 决定是否入库。
-func (s *InstanceService) runCoreVerification(ctx context.Context, instanceID, versionID string, generation uint64) {
+func (s *InstanceService) runCoreVerification(ctx context.Context, instanceID, versionID string, generation uint64, run *coreVerificationRun) {
 	defer s.workers.Done()
-	entry, ok := s.computeCoreVerification(ctx, instanceID, versionID)
+	defer close(run.done)
+	defer run.cancel()
+	gate := s.verificationGate(instanceID)
+	select {
+	case gate <- struct{}{}:
+		defer func() { <-gate }()
+	case <-ctx.Done():
+		s.mu.Lock()
+		if s.verificationInFlight[instanceID] == run {
+			delete(s.verificationInFlight, instanceID)
+		}
+		s.mu.Unlock()
+		return
+	}
+	var entry CoreVerificationCache
+	var ok bool
+	if ctx.Err() == nil {
+		entry, ok = s.computeCoreVerification(ctx, instanceID, versionID)
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.verificationInFlight, instanceID)
-	if !ok || s.closed {
+	if s.verificationInFlight[instanceID] == run {
+		delete(s.verificationInFlight, instanceID)
+	}
+	if !ok || s.closed || ctx.Err() != nil {
 		return
 	}
 	if s.verificationGenerations[instanceID] != generation {
@@ -365,6 +402,142 @@ func (s *InstanceService) runCoreVerification(ctx context.Context, instanceID, v
 	s.ensureVerificationMapsLocked()
 	s.verificationCache[instanceID] = entry
 	s.persistCoreVerificationCacheLocked()
+}
+
+func (s *InstanceService) verificationGate(instanceID string) chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureVerificationMapsLocked()
+	gate := s.verificationGates[instanceID]
+	if gate == nil {
+		gate = make(chan struct{}, 1)
+		s.verificationGates[instanceID] = gate
+	}
+	return gate
+}
+
+func (s *InstanceService) recordLaunchVerification(instanceID string, generation uint64, entry CoreVerificationCache) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.verificationGenerations[instanceID] != generation {
+		return
+	}
+	s.verificationCache[instanceID] = entry
+	s.persistCoreVerificationCacheLocked()
+}
+
+func (s *InstanceService) invalidateLaunchVerification(instanceID string, generation uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.verificationGenerations[instanceID] != generation {
+		return
+	}
+	if _, exists := s.verificationCache[instanceID]; exists {
+		delete(s.verificationCache, instanceID)
+		s.persistCoreVerificationCacheLocked()
+	}
+}
+
+func verifyCoreForLaunch(ctx context.Context, root, instanceID, versionID string) (bool, CoreVerificationCache, bool) {
+	coreRoot := instanceCoreRootPackage(root, instanceID)
+	versionDir, found, err := artifact.ResolveVersionDir(coreRoot, versionID)
+	if err != nil || !found {
+		return false, CoreVerificationCache{}, false
+	}
+	versionFile, err := artifact.ResolveInsideRoot(coreRoot, versionDir+"/"+versionID+".json")
+	if err != nil {
+		return false, CoreVerificationCache{}, false
+	}
+	if info, statErr := os.Stat(versionFile); statErr != nil || !info.Mode().IsRegular() {
+		return false, CoreVerificationCache{}, false
+	}
+	manifest, found, readErr := core.ReadManifest(coreRoot, versionID)
+	if readErr != nil || !found {
+		return false, CoreVerificationCache{}, false
+	}
+	report, snapshot, verifyErr := verifyCoreWithSnapshot(ctx, coreRoot, manifest, core.VerifyFast)
+	if verifyErr != nil {
+		return false, CoreVerificationCache{}, false
+	}
+	service := &InstanceService{root: root}
+	entry, ok := service.verificationEntryFromReport(instanceID, versionID, manifest, report, snapshot)
+	return report.Complete(), entry, ok
+}
+
+type coreLaunchVerification struct {
+	ctx        context.Context
+	service    *InstanceService
+	generation uint64
+	release    func()
+}
+
+// prioritizeCoreVerification 暂停同实例后台核验，待其取消后独占核验门闩。
+func prioritizeCoreVerification(root, instanceID string) (*coreLaunchVerification, bool) {
+	withoutGate := &coreLaunchVerification{ctx: context.Background(), release: func() {}}
+	service := defaultInstanceService
+	if service == nil {
+		return withoutGate, true
+	}
+	service.mu.Lock()
+	if service.root != root {
+		service.mu.Unlock()
+		return withoutGate, true
+	}
+	if service.closed {
+		service.mu.Unlock()
+		return nil, false
+	}
+	ctx := service.ctx
+	if ctx == nil {
+		// 尚未打开服务就不会有后台核验；不必为此初始化数据库。
+		service.mu.Unlock()
+		return withoutGate, true
+	}
+	service.ensureVerificationMapsLocked()
+	service.verificationLaunchActive[instanceID]++
+	// 关闭服务先取消 ctx，再在锁外等待后台与正式核验一起退出。
+	service.workers.Add(1)
+	service.verificationGenerations[instanceID]++
+	generation := service.verificationGenerations[instanceID]
+	run := service.verificationInFlight[instanceID]
+	if run != nil {
+		run.cancel()
+	}
+	gate := service.verificationGates[instanceID]
+	if gate == nil {
+		gate = make(chan struct{}, 1)
+		service.verificationGates[instanceID] = gate
+	}
+	service.mu.Unlock()
+	unreserve := func() {
+		service.mu.Lock()
+		service.verificationLaunchActive[instanceID]--
+		if service.verificationLaunchActive[instanceID] == 0 {
+			delete(service.verificationLaunchActive, instanceID)
+		}
+		service.mu.Unlock()
+		service.workers.Done()
+	}
+	if run != nil {
+		select {
+		case <-run.done:
+		case <-ctx.Done():
+			unreserve()
+			return nil, false
+		}
+	}
+	select {
+	case gate <- struct{}{}:
+	case <-ctx.Done():
+		unreserve()
+		return nil, false
+	}
+	release := func() { <-gate; unreserve() }
+	if ctx.Err() != nil {
+		release()
+		return nil, false
+	}
+	return &coreLaunchVerification{ctx: ctx, service: service, generation: generation, release: release}, true
 }
 
 // computeCoreVerification 读取清单、扫描全部清单文件并生成缓存条目。

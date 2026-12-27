@@ -9,13 +9,8 @@ import (
 	"testing"
 )
 
-// TestSchemaHasNineWhitelistedKeys 验证白名单恰好包含冻结的九个 key。
-//
-// 前六个 key 的数量与名字是冻结契约（接口冻结清单 §8.7）；第七个
-// `download.mirrorEnabled` 由 D-57 追加；第八个 `launch.javaPath` 用于
-// 用户显式指定 Java 路径；第九个 `launch.maxMemoryMb` 持久化默认分配内存。
-// 多一个或少一个都会让前端设置页与后端校验不一致。
-func TestSchemaHasNineWhitelistedKeys(t *testing.T) {
+// TestSchemaHasWhitelistedKeys 验证设置白名单与前端契约保持一致。
+func TestSchemaHasWhitelistedKeys(t *testing.T) {
 	expected := []string{
 		KeyAppearanceTheme,
 		KeyAppearanceLanguage,
@@ -24,6 +19,7 @@ func TestSchemaHasNineWhitelistedKeys(t *testing.T) {
 		KeyWindowMaximized,
 		KeyUpdateChannel,
 		KeyDownloadMirrorEnabled,
+		KeyJavaMirrorEnabled,
 		KeyLaunchJavaPath,
 		KeyLaunchMaxMemoryMb,
 		KeyLaunchMinMemoryMb,
@@ -62,6 +58,7 @@ func TestDefaultsMatchFrozenValues(t *testing.T) {
 		{KeyWindowMaximized, false},
 		{KeyUpdateChannel, ChannelStable},
 		{KeyDownloadMirrorEnabled, false},
+		{KeyJavaMirrorEnabled, false},
 		{KeyLaunchJavaPath, ""},
 		{KeyLaunchMaxMemoryMb, 8192},
 	}
@@ -322,6 +319,44 @@ func TestMirrorEnabledSettingPersistsThroughSQLiteStore(t *testing.T) {
 	// 快照收敛必须保留它：白名单外的 key 会在这里被静默丢弃。
 	if NormalizeSnapshot(values)[KeyDownloadMirrorEnabled] != true {
 		t.Fatal("NormalizeSnapshot 丢弃了镜像开关，说明该 key 未真正进入白名单")
+	}
+}
+
+func TestJavaMirrorSettingPersistsIndependently(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenSQLiteStoreAt(ctx, filepath.Join(t.TempDir(), "db", "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	// 旧数据库只存了 BMCLAPI 设置；此值不能迁移成 Java 镜像偏好。
+	if err := store.Save(ctx, map[string]any{KeyDownloadMirrorEnabled: true}, 1); err != nil {
+		t.Fatal(err)
+	}
+	values, err := store.Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{store: store, snapshot: NormalizeSnapshot(values)}
+	initial, err := svc.Snapshot()
+	if err != nil || !initial.DownloadMirrorEnabled || initial.JavaMirrorEnabled {
+		t.Fatalf("旧数据库应保留 BMCLAPI 且默认 Java 官方源：%+v (%v)", initial, err)
+	}
+	if _, err := svc.Update(UpdateRequest{Changes: map[string]any{KeyJavaMirrorEnabled: "true"}}); err == nil {
+		t.Fatal("应拒绝非布尔的 Java 镜像设置")
+	}
+	updated, err := svc.Update(UpdateRequest{Changes: map[string]any{KeyJavaMirrorEnabled: true}})
+	if err != nil || !toDTO(updated).JavaMirrorEnabled || !updated.DownloadMirrorEnabled {
+		t.Fatalf("应独立启用 Java 镜像并回显到 Wails 快照：%+v (%v)", updated, err)
+	}
+	updated, err = svc.Update(UpdateRequest{Changes: map[string]any{KeyDownloadMirrorEnabled: false}})
+	if err != nil || !updated.JavaMirrorEnabled || updated.DownloadMirrorEnabled {
+		t.Fatalf("关闭游戏镜像不应改变 Java 偏好：%+v (%v)", updated, err)
+	}
+	stored, err := store.Load(ctx)
+	if err != nil || stored[KeyJavaMirrorEnabled] != true || stored[KeyDownloadMirrorEnabled] != false {
+		t.Fatalf("两个镜像值应分别落盘：%v (%v)", stored, err)
 	}
 }
 

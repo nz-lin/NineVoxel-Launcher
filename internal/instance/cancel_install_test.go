@@ -32,8 +32,12 @@ func TestCancelInstallReleasesWorkerAndAllowsRetry(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("installer did not start")
 	}
-	if _, err := s.CancelInstall(IDRequest{InstanceID: item.ID}); err != nil {
+	cancelling, err := s.CancelInstall(IDRequest{InstanceID: item.ID})
+	if err != nil {
 		t.Fatalf("CancelInstall: %v", err)
+	}
+	if cancelling.InstallationStage == nil || cancelling.InstallationStage.Phase != installCancelling {
+		t.Fatalf("取消请求未报告清理阶段：%+v", cancelling.InstallationStage)
 	}
 	select {
 	case <-exited:
@@ -47,6 +51,9 @@ func TestCancelInstallReleasesWorkerAndAllowsRetry(t *testing.T) {
 	}
 	if cancelled.InstallationState != "failed" || !strings.Contains(cancelled.InstallationError, "取消") {
 		t.Fatalf("cancelled state not persisted: %+v", cancelled)
+	}
+	if cancelled.InstallationStage == nil || cancelled.InstallationStage.Phase != installCancelled {
+		t.Fatalf("取消终态被混同为失败：%+v", cancelled.InstallationStage)
 	}
 	if _, err := s.CancelInstall(IDRequest{InstanceID: item.ID}); err == nil {
 		t.Fatal("cancelling a non-installing instance must fail")
@@ -66,6 +73,9 @@ func TestCancelInstallReleasesWorkerAndAllowsRetry(t *testing.T) {
 	}
 	if done.InstallationState != "installed" || done.InstallationProgress != 1 || done.InstallationError != "" {
 		t.Fatalf("retry after cancel did not finish: %+v", done)
+	}
+	if done.InstallationStage == nil || done.InstallationStage.Phase != installCompleted || done.InstallationStage.Current != 0 {
+		t.Fatalf("重试成功后未保存独立终态：%+v", done.InstallationStage)
 	}
 }
 

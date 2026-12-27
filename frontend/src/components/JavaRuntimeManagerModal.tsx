@@ -229,9 +229,9 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
               <Coffee className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">Java Runtime 独立管理中心</h2>
+               <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">Java 管理</h2>
               <p className="text-[11px] text-slate-500 dark:text-neutral-400 line-clamp-2">
-                由启动器下载的运行时存放于数据根下的 <code className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">runtimes/</code>；外部 Java 可通过「绑定本地 Java」添加。
+                管理启动器安装的 Java，也可以添加电脑上已有的 Java。
               </p>
             </div>
           </div>
@@ -597,17 +597,6 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
                 )}
               </div>
 
-              <div className="p-3 rounded-xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-600 dark:text-neutral-400 space-y-1">
-                <div>保存位置：后端数据根下的运行时目录（由后端分配，界面不拼路径）</div>
-                <div>校验：元数据里的 SHA-256 必须匹配，不匹配不落盘。</div>
-                <div>
-                  镜像：
-                  {selectedVendor === 'adoptium'
-                    ? '开启镜像后优先走国内镜像，失败回落官方。'
-                    : 'Zulu 暂不接入镜像，直接走官方 CDN。'}
-                </div>
-              </div>
-
               <label className="flex items-start gap-2 text-[11px] text-slate-600 dark:text-neutral-400 cursor-pointer">
                 <input
                   type="checkbox"
@@ -635,4 +624,3 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
     </div>
   );
 };
-

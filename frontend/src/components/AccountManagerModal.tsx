@@ -1377,7 +1377,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
                 onClick={() => void handleResolveSite()}
                 disabled={resolving || yggUrl.trim().length === 0}
                 aria-label="解析 Yggdrasil 站点"
-                title="向后端解析该地址并读取服务名"
+                title="检查服务器地址"
                 className="shrink-0 px-2.5 py-2 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-[11px] font-semibold text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {resolving ? (
@@ -1501,7 +1501,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="account-manager-title"
-        className="w-full max-w-4xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        className="w-full max-w-4xl h-[min(760px,85vh)] bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-neutral-950/70">
@@ -1514,10 +1514,10 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
                 id="account-manager-title"
                 className="text-sm font-bold text-slate-900 dark:text-neutral-100 truncate"
               >
-                账号管理 (Account Manager)
+                账号管理
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-neutral-400 truncate">
-                账号、设备码与登录状态全部来自后端账号服务；凭证不进入前端
+                添加、切换或移除游戏账号
               </p>
             </div>
           </div>

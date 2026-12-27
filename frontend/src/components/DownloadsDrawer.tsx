@@ -1,12 +1,14 @@
-import React, { useMemo } from 'react';
-import { X, Download, Play, Pause, CheckCircle2 } from 'lucide-react';
-import { DownloadTask } from '../types/launcher';
+/** 任务中心分别呈现实例安装与后端文件下载记录，不把后者当作整体进度。 */
+import React from 'react';
+import { X, Download, Play, Pause, CircleX } from 'lucide-react';
+import type { DownloadTask, Instance } from '../types/launcher';
+import type { RuntimeInstallProgress } from '../types/runtime';
+import { InstanceInstallationTasks } from './InstanceInstallationTasks';
 
 /** 把字节速率格式化成人类可读文本。 */
-function formatBytesPerSecond(bytesPerSecond: number): string {
-  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) return '';
-  const units = ['B/s', 'KB/s', 'MB/s', 'GB/s'];
-  let value = bytesPerSecond;
+function formatBytes(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = bytes;
   let index = 0;
   while (value >= 1024 && index < units.length - 1) {
     value /= 1024;
@@ -15,89 +17,48 @@ function formatBytesPerSecond(bytesPerSecond: number): string {
   return `${value.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
-/**
- * 把同一次安装的多个计划任务合并成一条。
- *
- * 后端用 operationId 标记「同一次安装」（例如版本文件 + 资源文件），
- * 没有 operationId 的任务保持独立。
- */
-function mergeByOperation(tasks: DownloadTask[]): DownloadTask[] {
-  const groups = new Map<string, DownloadTask>();
-  const order: string[] = [];
-
-  for (const task of tasks) {
-    const key = task.operationId || `task:${task.id}`;
-    const existing = groups.get(key);
-    if (!existing) {
-      groups.set(key, { ...task });
-      order.push(key);
-      continue;
-    }
-
-    const totalBytes = existing.totalBytes + task.totalBytes;
-    const downloadedBytes = existing.downloadedBytes + task.downloadedBytes;
-    const speedBytesPerSecond = (existing.speedBytesPerSecond ?? 0) + (task.speedBytesPerSecond ?? 0);
-    const artifactCount = (existing.artifactCount ?? 0) + (task.artifactCount ?? 0);
-    const completedCount = (existing.completedCount ?? 0) + (task.completedCount ?? 0);
-    let progress = existing.progress;
-    if (totalBytes > 0) {
-      progress = Math.min(100, Math.round((downloadedBytes / totalBytes) * 100));
-    } else if (artifactCount > 0) {
-      progress = Math.min(100, Math.round((completedCount / artifactCount) * 100));
-    } else {
-      progress = Math.max(existing.progress, task.progress);
-    }
-
-    const status: DownloadTask['status'] =
-      existing.status === 'failed' || task.status === 'failed'
-        ? 'failed'
-        : existing.status === 'downloading' || task.status === 'downloading'
-          ? 'downloading'
-          : existing.status === 'paused' || task.status === 'paused'
-            ? 'paused'
-            : 'completed';
-
-    const representativeId = (existing.status === 'completed' || existing.status === 'failed') &&
-      (task.status === 'downloading' || task.status === 'paused')
-      ? task.id
-      : existing.id;
-
-    groups.set(key, {
-      ...existing,
-      id: representativeId,
-      progress,
-      downloadedBytes,
-      totalBytes,
-      speedBytesPerSecond,
-      speed: formatBytesPerSecond(speedBytesPerSecond),
-      status,
-      artifactCount,
-      completedCount,
-      errorMessage: existing.errorMessage ?? task.errorMessage,
-    });
-  }
-
-  return order.map((key) => groups.get(key)!).filter(Boolean);
+/** 下载队列状态按后端状态机原样说明。 */
+export function downloadStageLabel(state?: string): string {
+  const labels: Record<string, string> = {
+    queued: '排队中', resolving: '解析任务', downloading: '下载中', paused: '已暂停',
+    verifying: '校验文件', committing: '写入目标目录', completed: '已完成',
+    failed: '失败', cancelled: '已取消',
+  };
+  return state && Object.hasOwn(labels, state) ? labels[state] : '下载阶段未知';
 }
+
+const cancellableDownloadStates = new Set(['queued', 'resolving', 'downloading', 'paused', 'verifying']);
+const terminalDownloadStates = new Set(['completed', 'failed', 'cancelled']);
 
 interface DownloadsDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   tasks: DownloadTask[];
+  instances: readonly Instance[];
+  runtimeInstallProgress: RuntimeInstallProgress | null;
   onClearCompleted: () => void;
-  onToggleTaskPause: (id: string) => void;
+  onPauseTask: (id: string) => void;
+  onResumeTask: (id: string) => void;
+  onCancelTask: (id: string) => void;
+  onCancelInstall: (instance: Instance) => void;
+  operationError?: string | null;
 }
 
 export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
   isOpen,
   onClose,
   tasks,
+  instances,
+  runtimeInstallProgress,
   onClearCompleted,
-  onToggleTaskPause
+  onPauseTask,
+  onResumeTask,
+  onCancelTask,
+  onCancelInstall,
+  operationError
 }) => {
-  const groupedTasks = useMemo(() => mergeByOperation(tasks), [tasks]);
-  const totalSpeed = groupedTasks
-    .filter((task) => task.status === 'downloading')
+  const totalSpeed = tasks
+    .filter((task) => task.rawState === 'downloading')
     .reduce((sum, task) => sum + (task.speedBytesPerSecond ?? 0), 0);
 
   if (!isOpen) return null;
@@ -111,14 +72,10 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
         className="w-full max-w-md bg-white dark:bg-neutral-900 border-l border-slate-200 dark:border-neutral-800 shadow-2xl flex flex-col h-full animate-in slide-in-from-right duration-200"
         onClick={(event) => event.stopPropagation()}
       >
-        {/* Header */}
         <div className="p-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
           <div className="flex items-center gap-2">
             <Download className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">下载管理中心</h2>
-            <span className="text-[11px] font-mono text-slate-600 dark:text-neutral-500 bg-slate-200 dark:bg-neutral-800 px-1.5 py-0.2 rounded font-semibold">
-              {groupedTasks.length} 项
-            </span>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">任务中心</h2>
           </div>
 
           <div className="flex items-center gap-2">
@@ -126,10 +83,10 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
               onClick={onClearCompleted}
               className="text-[11px] text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
-              清除已结束
+              清除已结束的下载记录
             </button>
             <button
-              onClick={onClose}
+              onClick={onClose} aria-label="关闭任务中心"
               className="p-1 rounded text-slate-400 dark:text-neutral-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -137,92 +94,65 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
           </div>
         </div>
 
-        {/* Task List */}
         <div className="p-4 flex-1 overflow-y-auto space-y-3">
-          {groupedTasks.map((task) => (
-            <div
-              key={task.id}
-              className="p-3.5 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-2.5 shadow-xs"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200 truncate">{task.name}</div>
-                  <div className="text-[10px] text-slate-500 dark:text-neutral-500 font-mono mt-0.5 uppercase">
-                    分类: {task.category}
-                    {task.artifactCount !== undefined && task.artifactCount > 1 ? ` · ${task.completedCount ?? 0}/${task.artifactCount} 项` : ''}
+          {operationError && <div role="alert" className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">任务操作失败：{operationError}</div>}
+          <InstanceInstallationTasks instances={instances} onCancel={onCancelInstall} />
+          {runtimeInstallProgress && runtimeInstallProgress.phase !== 'idle' && (
+            <section aria-label="Java 运行时安装" className="space-y-2">
+              <h3 className="text-[11px] font-semibold text-slate-600 dark:text-neutral-400">Java 运行时</h3>
+              <article className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-neutral-800 dark:bg-neutral-950/60 space-y-2">
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-neutral-100">Java 运行时安装</h4>
+                <p className="text-xs text-slate-700 dark:text-neutral-300">
+                  {runtimeInstallProgress.phase === 'downloading' ? '下载 Java 运行时'
+                    : runtimeInstallProgress.phase === 'committing' ? '校验并解压 Java 运行时'
+                      : runtimeInstallProgress.phase === 'completed' ? 'Java 运行时安装完成' : 'Java 运行时安装失败'}
+                </p>
+                {runtimeInstallProgress.phase === 'downloading' && (
+                  <progress aria-label="Java 归档下载进度" className="block w-full h-1.5 accent-emerald-500" max={100} value={Math.max(0, Math.min(100, Math.floor(runtimeInstallProgress.progress * 100)))} />
+                )}
+                {runtimeInstallProgress.errorCode && <p className="text-[11px] break-words text-rose-700 dark:text-rose-300">错误码：{runtimeInstallProgress.errorCode}</p>}
+              </article>
+            </section>
+          )}
+          <section aria-label="文件下载" className="space-y-2">
+            <h3 className="text-[11px] font-semibold text-slate-600 dark:text-neutral-400">文件下载</h3>
+            {tasks.map((task) => (
+              <article key={task.id} aria-label={`${task.name} · 文件下载`} className="p-3.5 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-2.5 shadow-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="text-xs font-semibold text-slate-900 dark:text-neutral-200 truncate">{task.name}</h4>
+                    <p className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">{downloadStageLabel(task.rawState)}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {task.rawState === 'downloading' && <button aria-label={`暂停 ${task.name}`} title="暂停下载" onClick={() => onPauseTask(task.id)} className="p-1 rounded bg-slate-200 dark:bg-neutral-800 hover:bg-slate-300 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 cursor-pointer"><Pause className="w-3 h-3" /></button>}
+                    {task.rawState === 'paused' && <button aria-label={`继续 ${task.name}`} title="继续下载" onClick={() => onResumeTask(task.id)} className="p-1 rounded bg-slate-200 dark:bg-neutral-800 hover:bg-slate-300 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 cursor-pointer"><Play className="w-3 h-3 fill-current" /></button>}
+                    {cancellableDownloadStates.has(task.rawState ?? '') && <button aria-label={`取消 ${task.name}`} title="取消下载" onClick={() => onCancelTask(task.id)} className="p-1 rounded bg-slate-200 dark:bg-neutral-800 hover:bg-rose-100 dark:hover:bg-rose-950 text-rose-600 cursor-pointer"><CircleX className="w-3 h-3" /></button>}
                   </div>
                 </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {task.status === 'completed' ? (
-                    <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> 已完成
-                    </span>
-                  ) : (
-                    <button
-                      onClick={() => onToggleTaskPause(task.id)}
-                      className="p-1 rounded bg-slate-200 dark:bg-neutral-800 hover:bg-slate-300 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 cursor-pointer"
-                    >
-                      {task.status === 'paused' ? (
-                        <Play className="w-3 h-3 fill-current" />
-                      ) : (
-                        <Pause className="w-3 h-3" />
-                      )}
-                    </button>
-                  )}
+                {task.downloadProgress != null && (
+                  <progress aria-label="下载文件进度" className="block w-full h-1.5 accent-emerald-500" max={100} value={task.downloadProgress} />
+                )}
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-neutral-400">
+                  <div className="flex flex-wrap gap-x-2">
+                    {task.totalBytes > 0 && <span>下载文件 {formatBytes(task.downloadedBytes)} / {formatBytes(task.totalBytes)}</span>}
+                    {task.totalBytes <= 0 && task.downloadedBytes > 0 && <span>已下载 {formatBytes(task.downloadedBytes)}（总大小未知）</span>}
+                    {!!task.artifactCount && <span>{task.completedCount ?? 0} / {task.artifactCount} 个文件</span>}
+                  </div>
+                  {task.rawState === 'downloading' && <span>{task.speed || '—'}</span>}
                 </div>
-              </div>
-
-              {/* Progress bar */}
-              <div className="w-full bg-slate-200 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    task.status === 'completed'
-                      ? 'bg-emerald-500'
-                      : task.status === 'failed'
-                        ? 'bg-rose-500'
-                        : task.status === 'paused'
-                          ? 'bg-slate-400 dark:bg-neutral-600'
-                          : 'bg-emerald-500 animate-pulse'
-                  }`}
-                  style={{ width: `${Math.min(100, Math.max(0, task.progress))}%` }}
-                />
-              </div>
-
-              <div className="flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-neutral-500">
-                <span>
-                  {task.totalBytes > 0
-                    ? `${(task.downloadedBytes / 1024 / 1024).toFixed(1)} / ${(task.totalBytes / 1024 / 1024).toFixed(1)} MB`
-                    : `${task.completedCount ?? 0} / ${task.artifactCount ?? 0} 项`}
-                </span>
-                <span className={task.status === 'failed' ? 'text-rose-500' : ''}>
-                  {task.status === 'downloading'
-                    ? task.speed || '—'
-                    : task.status === 'paused'
-                      ? '已暂停'
-                      : task.status === 'failed'
-                        ? task.errorMessage || '失败'
-                        : '校验通过'}
-                </span>
-              </div>
-            </div>
-          ))}
-
-          {groupedTasks.length === 0 && (
-            <div className="text-center py-20 text-slate-400 dark:text-neutral-600 space-y-2">
-              <Download className="w-8 h-8 mx-auto stroke-1" />
-              <p className="text-xs">当前没有正在进行的下载任务</p>
-            </div>
-          )}
+                {task.errorMessage && <p className="text-[11px] break-words text-rose-700 dark:text-rose-300">{task.errorMessage}</p>}
+              </article>
+            ))}
+            {tasks.length === 0 && <p className="text-xs py-3 text-slate-600 dark:text-neutral-400">暂无文件下载记录</p>}
+          </section>
         </div>
 
-        {/* 底部状态：并发与总速率均按真实任务统计，没有任务时如实显示 */}
         <div className="p-3 border-t border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950/70 text-[11px] text-slate-600 dark:text-neutral-400 flex items-center justify-between">
           <span>
-            进行中 {groupedTasks.filter((task) => task.status === 'downloading').length} 项 · 共 {groupedTasks.length} 项
+            下载未结束 {tasks.filter((task) => !terminalDownloadStates.has(task.rawState ?? '')).length} 项 · 共 {tasks.length} 项
           </span>
           <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">
-            总速率: {totalSpeed > 0 ? formatBytesPerSecond(totalSpeed) : '—'}
+            下载总速率: {totalSpeed > 0 ? `${formatBytes(totalSpeed)}/s` : '—'}
           </span>
         </div>
       </div>

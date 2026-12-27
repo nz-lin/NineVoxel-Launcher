@@ -208,4 +208,18 @@ describe('useInstances 加载、错误、超时与轮询', () => {
     })
     expect(result.current.loading).toBe(false)
   })
+
+  it('手动刷新合并进行中的列表读取，并在结束后串行补读一次', async () => {
+    let resolveList: ((value: { items: Instance[]; selectedInstanceId: string }) => void) | undefined
+    list.mockReturnValueOnce(new Promise((resolve) => { resolveList = resolve }))
+    list.mockResolvedValue({ items: [makeInstance()], selectedInstanceId: 'inst-a' })
+    const { result } = renderHook(() => useInstances())
+    const first = result.current.reload()
+    const second = result.current.reload()
+    expect(list).toHaveBeenCalledTimes(1)
+    resolveList?.({ items: [makeInstance()], selectedInstanceId: 'inst-a' })
+    await act(async () => { await Promise.all([first, second]) })
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(result.current.instances).toHaveLength(1)
+  })
 })

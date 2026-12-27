@@ -136,16 +136,16 @@ func newTestTransport(rt *stubRoundTripper, sink *fakeStagingSink, registry *Sou
 
 const officialLibraryURL = "https://libraries.minecraft.net/com/example/lib-1.0.jar"
 
-// TestTransferRejectsUnsafeSourceBeforeAnyRequest 验证地址校验发生在发请求之前。
-func TestTransferRejectsUnsafeSourceBeforeAnyRequest(t *testing.T) {
+// TestTransferRejectsNonHTTPSOrMalformedSourceBeforeAnyRequest 验证协议/结构校验发生在发请求之前。
+func TestTransferRejectsNonHTTPSOrMalformedSourceBeforeAnyRequest(t *testing.T) {
 	cases := []struct {
 		name   string
 		source string
 	}{
 		{name: "http 协议", source: "http://libraries.minecraft.net/com/x.jar"},
-		{name: "非白名单 host", source: "https://evil.example.com/com/x.jar"},
 		{name: "空地址", source: ""},
 		{name: "file 协议", source: "file:///C:/x.jar"},
+		{name: "userinfo", source: "https://user:password@cdn.example.net/com/x.jar"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -379,32 +379,61 @@ func TestTransferRejectsTooManyRedirects(t *testing.T) {
 	}
 }
 
-// TestTransferRejectsRedirectToNonWhitelistedHost 验证每一跳都要过白名单。
-func TestTransferRejectsRedirectToNonWhitelistedHost(t *testing.T) {
-	roundTripper := &stubRoundTripper{fn: func(*http.Request) (*http.Response, error) {
-		return stubResponse(302, "", 0, map[string]string{
-			"Location": "https://evil.example.com/steal.jar",
-		}), nil
+// TestTransferAllowsHttpsRedirectToRotatingMirrorCDN 验证镜像 CDN 可轮换 HTTPS 主机。
+func TestTransferAllowsHttpsRedirectToRotatingMirrorCDN(t *testing.T) {
+	roundTripper := &stubRoundTripper{fn: func(request *http.Request) (*http.Response, error) {
+		if request.URL.Hostname() == defaultMirrorHost {
+			return stubResponse(302, "", 0, map[string]string{
+				"Location": "https://mirrors.cernet.edu.cn/maven/com/example/lib-1.0.jar",
+			}), nil
+		}
+		return stubResponse(200, strings.Repeat("m", 10), 10, nil), nil
 	}}
-	sink := &fakeStagingSink{}
-	transport := newTestTransport(roundTripper, sink, nil)
+	transport := newTestTransport(roundTripper, &fakeStagingSink{}, NewSourceRegistry(true))
 
 	result := transport.Transfer(context.Background(), Task{SourceURI: officialLibraryURL, ExpectedSize: 10})
-	if result.Err == nil || result.ErrorCode != ErrorCodeSource {
-		t.Fatalf("期望白名单拒绝，实际：%v (%s)", result.Err, result.ErrorCode)
+	if result.Err != nil {
+		t.Fatalf("HTTPS CDN 重定向应可完成，实际：%v", result.Err)
 	}
-	if roundTripper.count() != 1 {
-		t.Fatalf("请求数 = %d，期望 1（第二跳不应发出）", roundTripper.count())
+	if got := roundTripper.count(); got != 2 {
+		t.Fatalf("请求数 = %d，期望镜像请求与 CDN 请求各一次", got)
+	}
+	if got := roundTripper.request(1).URL.Hostname(); got != "mirrors.cernet.edu.cn" {
+		t.Fatalf("第二跳 host = %q，期望 CDN 主机", got)
 	}
 }
 
-// TestTransferFallsBackToMirror 验证镜像回退：官方 5xx 后改用镜像候选。
-func TestTransferFallsBackToMirror(t *testing.T) {
+// TestTransferFallsBackAfterMirrorHttpsDowngrade 验证镜像的 HTTP 降级被拒后继续尝试官方。
+func TestTransferFallsBackAfterMirrorHttpsDowngrade(t *testing.T) {
 	roundTripper := &stubRoundTripper{fn: func(request *http.Request) (*http.Response, error) {
 		if request.URL.Hostname() == defaultMirrorHost {
-			return stubResponse(200, strings.Repeat("m", 20), 20, nil), nil
+			return stubResponse(302, "", 0, map[string]string{
+				"Location": "http://mirrors.cernet.edu.cn/maven/com/example/lib-1.0.jar",
+			}), nil
 		}
-		return stubResponse(503, "", 0, nil), nil
+		return stubResponse(200, strings.Repeat("o", 10), 10, nil), nil
+	}}
+	transport := newTestTransport(roundTripper, &fakeStagingSink{}, NewSourceRegistry(true))
+
+	result := transport.Transfer(context.Background(), Task{SourceURI: officialLibraryURL, ExpectedSize: 10})
+	if result.Err != nil {
+		t.Fatalf("镜像 HTTP 降级被拒后应回退官方，实际：%v", result.Err)
+	}
+	if got := roundTripper.count(); got != 2 {
+		t.Fatalf("请求数 = %d，期望镜像被拒后再请求官方", got)
+	}
+	if got := roundTripper.request(1).URL.Hostname(); got != "libraries.minecraft.net" {
+		t.Fatalf("回退 host = %q，期望 libraries.minecraft.net", got)
+	}
+}
+
+// TestTransferFallsBackToOfficial 验证镜像失败后回退官方来源。
+func TestTransferFallsBackToOfficialAfterMirrorFailure(t *testing.T) {
+	roundTripper := &stubRoundTripper{fn: func(request *http.Request) (*http.Response, error) {
+		if request.URL.Hostname() == defaultMirrorHost {
+			return stubResponse(404, "", 0, nil), nil
+		}
+		return stubResponse(200, strings.Repeat("o", 20), 20, nil), nil
 	}}
 	sink := &fakeStagingSink{}
 	transport := newTestTransport(roundTripper, sink, NewSourceRegistry(true))
@@ -419,11 +448,34 @@ func TestTransferFallsBackToMirror(t *testing.T) {
 	if roundTripper.count() != 2 {
 		t.Fatalf("请求数 = %d，期望 2（官方 + 镜像）", roundTripper.count())
 	}
-	if host := roundTripper.request(0).URL.Hostname(); host != "libraries.minecraft.net" {
-		t.Fatalf("第 1 次请求 host = %q，期望官方 host", host)
+	if host := roundTripper.request(0).URL.Hostname(); host != defaultMirrorHost {
+		t.Fatalf("第 1 次请求 host = %q，期望镜像 host", host)
 	}
-	if host := roundTripper.request(1).URL.Hostname(); host != defaultMirrorHost {
-		t.Fatalf("第 2 次请求 host = %q，期望镜像 host", host)
+	if host := roundTripper.request(1).URL.Hostname(); host != "libraries.minecraft.net" {
+		t.Fatalf("第 2 次请求 host = %q，期望官方 host", host)
+	}
+}
+
+func TestTransferReadsMirrorSettingForEachTask(t *testing.T) {
+	enabled := false
+	SetMirrorEnabledProvider(func() bool { return enabled })
+	t.Cleanup(func() { SetMirrorEnabledProvider(nil) })
+	roundTripper := &stubRoundTripper{fn: func(*http.Request) (*http.Response, error) {
+		return stubResponse(200, "ok", 2, nil), nil
+	}}
+	transport := NewHTTPTransport(HTTPTransportOptions{RoundTripper: roundTripper, Sink: &fakeStagingSink{}})
+	for _, state := range []bool{false, true} {
+		enabled = state
+		result := transport.Transfer(context.Background(), Task{SourceURI: officialLibraryURL, ExpectedSize: 2})
+		if result.Err != nil {
+			t.Fatalf("enabled=%v transfer failed: %v", state, result.Err)
+		}
+	}
+	if got := roundTripper.request(0).URL.Hostname(); got != "libraries.minecraft.net" {
+		t.Fatalf("first task host = %q, want official", got)
+	}
+	if got := roundTripper.request(1).URL.Hostname(); got != defaultMirrorHost {
+		t.Fatalf("second task host = %q, want current mirror", got)
 	}
 }
 

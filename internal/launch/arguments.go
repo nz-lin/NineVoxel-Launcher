@@ -1230,6 +1230,12 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	if err := validateResolutionOverrides(additionalGameArgs); err != nil {
 		return nil, err
 	}
+	// 26.1+ 部分加载器版本描述也含有 --width/--height；启动器又会按设置追加
+	// 一组窗口参数。实例启动配置在 additionalGameArgs 中提供了规范值，此时
+	// 版本元数据里的副本必须先移除，否则 jopt-simple 会因重复选项直接退出。
+	if hasResolutionArguments(additionalGameArgs) {
+		gameParts = withoutResolutionArguments(gameParts)
+	}
 	for _, item := range additionalJvmArgs {
 		jvmParts = append(jvmParts, ArgumentPart{Value: item, Source: argumentSourceLauncher})
 	}
@@ -1276,6 +1282,48 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	}
 
 	return plan, nil
+}
+
+// hasResolutionArguments 判断启动器附加参数是否提供了完整的宽高值。
+func hasResolutionArguments(args []string) bool {
+	width, height := false, false
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+		switch {
+		case arg == "--width" && index+1 < len(args):
+			width = true
+			index++
+		case arg == "--height" && index+1 < len(args):
+			height = true
+			index++
+		case strings.HasPrefix(arg, "--width="):
+			width = true
+		case strings.HasPrefix(arg, "--height="):
+			height = true
+		}
+	}
+	return width && height
+}
+
+// withoutResolutionArguments 移除版本元数据里的分辨率/全屏选项及其独立取值。
+func withoutResolutionArguments(parts []ArgumentPart) []ArgumentPart {
+	filtered := make([]ArgumentPart, 0, len(parts))
+	for index := 0; index < len(parts); index++ {
+		part := parts[index]
+		switch {
+		case part.Value == "--width" || part.Value == "--height":
+			// 只消费看起来像值的下一个元素；坏元数据中若紧跟另一个选项，
+			// 不能因为删分辨率而顺手吞掉 --launchTarget 等加载器参数。
+			if index+1 < len(parts) && !strings.HasPrefix(parts[index+1].Value, "-") {
+				index++
+			}
+		case part.Value == "--fullscreen" || strings.HasPrefix(part.Value, "--width=") || strings.HasPrefix(part.Value, "--height="):
+			continue
+		default:
+			filtered = append(filtered, part)
+		}
+	}
+	return filtered
 }
 
 // hasBlockingWarning 判断警告列表中是否存在 blocking 级警告。

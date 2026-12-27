@@ -37,44 +37,59 @@ export function useInstances(options: UseInstancesOptions = {}) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const mounted = useRef(false)
-  const sequence = useRef(0)
   const hasInstances = useRef(false)
+  const reloadInFlight = useRef<Promise<void> | null>(null)
+  const reloadRequested = useRef(false)
   hasInstances.current = instances.length > 0
 
   const reload = useCallback(async () => {
-    const request = ++sequence.current
+    if (reloadInFlight.current) {
+      reloadRequested.current = true
+      return reloadInFlight.current
+    }
     // 列表为空（首次加载或上次失败后的重试）时显示 loading；已有数据时刷新不闪回 loading。
     if (!hasInstances.current) setLoading(true)
-    let timer: ReturnType<typeof setTimeout> | undefined
+    const pending = (async () => {
+      do {
+        reloadRequested.current = false
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(INSTANCE_LIST_TIMEOUT_MESSAGE)), timeoutMs)
+          })
+          const list = await Promise.race([instanceService.list(), timeout])
+          if (!mounted.current) return
+          setInstances(list.items)
+          setSelectedId(list.selectedInstanceId)
+          setError(null)
+        } catch (cause) {
+          if (mounted.current) setError(errorMessage(cause))
+        } finally {
+          if (timer !== undefined) clearTimeout(timer)
+          if (mounted.current) setLoading(false)
+        }
+      } while (reloadRequested.current && mounted.current)
+    })()
+    reloadInFlight.current = pending
     try {
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error(INSTANCE_LIST_TIMEOUT_MESSAGE)), timeoutMs)
-      })
-      const list = await Promise.race([instanceService.list(), timeout])
-      if (!mounted.current || request !== sequence.current) return
-      setInstances(list.items)
-      setSelectedId(list.selectedInstanceId)
-      setError(null)
-    } catch (cause) {
-      if (mounted.current && request === sequence.current) {
-        setError(errorMessage(cause))
-      }
+      await pending
     } finally {
-      if (timer !== undefined) clearTimeout(timer)
-      if (mounted.current && request === sequence.current) setLoading(false)
+      if (reloadInFlight.current === pending) reloadInFlight.current = null
     }
   }, [timeoutMs])
 
   useEffect(() => {
     mounted.current = true
     void reload()
-    return () => { mounted.current = false; sequence.current++ }
+    return () => { mounted.current = false }
   }, [reload])
 
   const busy = instances.some(item => item.installationState === 'installing' || item.verificationInProgress === true)
   useEffect(() => {
     if (!busy) return
-    const timer = window.setInterval(() => { void reload() }, INSTANCE_POLL_INTERVAL_MS)
+    const timer = window.setInterval(() => {
+      if (!reloadInFlight.current) void reload()
+    }, INSTANCE_POLL_INTERVAL_MS)
     return () => window.clearInterval(timer)
   }, [busy, reload])
 

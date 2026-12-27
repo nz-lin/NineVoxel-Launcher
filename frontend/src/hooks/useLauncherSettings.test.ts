@@ -15,6 +15,7 @@ function buildSnapshot(overrides: Record<string, unknown> = {}) {
     windowMaximized: false,
     updateChannel: 'stable',
     downloadMirrorEnabled: true,
+    javaMirrorEnabled: false,
     launchJavaPath: 'C:/java/bin/java.exe',
     launchMaxMemoryMb: 8192,
     launchMinMemoryMb: 2048,
@@ -71,6 +72,18 @@ describe('useLauncherSettings 持久化字段', () => {
     expect(result.current.settings.resolutionWidth).toBe(1600)
     expect(result.current.settings.resolutionHeight).toBe(900)
     expect(result.current.settings.closeOnLaunch).toBe(true)
+  })
+
+  it('Java 来源独立回显并写入 TUNA 偏好', async () => {
+    snapshot = buildSnapshot({ downloadMirrorEnabled: true, javaMirrorEnabled: false })
+    const { result } = renderHook(() => useLauncherSettings())
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    expect(result.current.settings.downloadSource).toBe('bmclapi')
+    expect(result.current.settings.javaDownloadSource).toBe('official')
+    updateSingleSetting.mockClear()
+    act(() => { result.current.updateSettings({ ...result.current.settings, javaDownloadSource: 'tuna' }) })
+    await waitFor(() => expect(updateSingleSetting).toHaveBeenCalledWith('download.javaMirrorEnabled', true))
+    expect(updateSingleSetting).toHaveBeenCalledTimes(1)
   })
 
   it('修改已开放设置时逐项写入后端，未开放字段保持仅本地且不写入', async () => {

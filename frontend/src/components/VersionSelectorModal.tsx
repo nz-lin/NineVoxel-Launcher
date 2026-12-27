@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CalendarDays, Check, Loader2, RefreshCw, Search, Tag, X } from 'lucide-react';
 import { useVersions, type VersionTypeFilter } from '../hooks/useVersions';
+import { runtimeService } from '../services/runtime';
 import type { VersionSummary, VersionType } from '../types/version';
 
 interface VersionSelectorModalProps {
@@ -56,6 +57,13 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
   const [tab, setTab] = useState<SelectorTab>('release');
   const [search, setSearch] = useState('');
   const [pending, setPending] = useState(selectedVersion);
+  const [checkingJava, setCheckingJava] = useState(false);
+  const [javaNotice, setJavaNotice] = useState<{
+    version: string;
+    major: number;
+    compatibleInstalled: boolean;
+    requirementUnknown: boolean;
+  } | null>(null);
 
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -66,6 +74,40 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
   const switchTab = (next: SelectorTab) => {
     setTab(next);
     catalog.setTypeFilter(TAB_FILTERS[next]);
+  };
+
+  const inspectJavaThenSelect = async () => {
+    if (!pending || checkingJava) return;
+    setCheckingJava(true);
+    try {
+      const requirement = await runtimeService.resolveRequirement(pending);
+      let compatibleInstalled = false;
+      if (requirement.major > 0) {
+        try {
+          const runtimes = await runtimeService.list();
+          compatibleInstalled = runtimes.items.some((item) => item.compatible && item.majorVersion === requirement.major);
+        } catch {
+          // Java 列表读取失败不应阻止用户选择版本；提示仍会说明所需大版本。
+        }
+      }
+      setJavaNotice({
+        version: pending,
+        major: requirement.major,
+        compatibleInstalled,
+        requirementUnknown: requirement.major <= 0,
+      });
+    } catch {
+      // 元数据/网络暂不可用时如实提示未知，不伪造 Java 需求，也不阻止选择。
+      setJavaNotice({ version: pending, major: 0, compatibleInstalled: false, requirementUnknown: true });
+    } finally {
+      setCheckingJava(false);
+    }
+  };
+
+  const confirmVersionSelection = () => {
+    const selected = javaNotice?.version || pending;
+    onSelect(selected);
+    onClose();
   };
 
   return (
@@ -162,10 +204,6 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setPending(item.id)}
-                      onDoubleClick={() => {
-                        onSelect(item.id);
-                        onClose();
-                      }}
                       className={`w-full px-5 py-3 text-left flex items-center gap-3 transition-colors cursor-pointer ${
                         active ? 'bg-emerald-500/10' : 'hover:bg-slate-50 dark:hover:bg-neutral-800/40'
                       }`}
@@ -215,18 +253,44 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
             </button>
             <button
               type="button"
-              disabled={!pending}
-              onClick={() => {
-                onSelect(pending);
-                onClose();
-              }}
+              disabled={!pending || checkingJava}
+              onClick={() => void inspectJavaThenSelect()}
               className="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              使用此版本
+              {checkingJava ? '正在检查 Java 要求…' : '使用此版本'}
             </button>
           </div>
         </div>
       </div>
+      {javaNotice && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55" role="presentation">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="version-java-requirement-title"
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5 shadow-2xl"
+          >
+            <h4 id="version-java-requirement-title" className="text-sm font-bold text-slate-900 dark:text-neutral-100">
+              {javaNotice.requirementUnknown ? '暂时无法确认 Java 要求' : `Minecraft ${javaNotice.version} 需要 Java ${javaNotice.major}`}
+            </h4>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-neutral-400">
+              {javaNotice.requirementUnknown
+                ? '版本元数据暂不可用。你可以继续选择；开始安装前请确认网络可用。'
+                : javaNotice.compatibleInstalled
+                  ? `已找到兼容的 Java ${javaNotice.major}。选择该版本后可以继续创建实例。`
+                  : `当前没有检测到 Java ${javaNotice.major}。可以先继续创建实例，或之后从 Java 管理中安装该版本；游戏启动前需要准备好对应 Java。`}
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setJavaNotice(null)} className="px-3 py-2 rounded-lg text-xs font-semibold text-slate-700 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800">
+                返回选择
+              </button>
+              <button type="button" onClick={confirmVersionSelection} className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs">
+                继续使用此版本
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 };

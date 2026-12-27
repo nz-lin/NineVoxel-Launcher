@@ -11,6 +11,7 @@ function fullSnapshot(overrides: Record<string, unknown> = {}) {
     windowMaximized: false,
     updateChannel: 'stable',
     downloadMirrorEnabled: true,
+    javaMirrorEnabled: false,
     launchJavaPath: '',
     launchMaxMemoryMb: 8192,
     launchMinMemoryMb: 2048,
@@ -30,6 +31,13 @@ function fullSnapshot(overrides: Record<string, unknown> = {}) {
 }
 
 describe('normalizeSnapshot 启动设置字段', () => {
+  it('独立解析 Java 镜像字段，缺失时回退官方而不继承 BMCLAPI', () => {
+    const snapshot = normalizeSnapshot(fullSnapshot({ downloadMirrorEnabled: true, javaMirrorEnabled: true }) as never)
+    expect(snapshot.downloadMirrorEnabled).toBe(true)
+    expect(snapshot.javaMirrorEnabled).toBe(true)
+    const legacy = normalizeSnapshot(fullSnapshot({ downloadMirrorEnabled: true, javaMirrorEnabled: undefined }) as never)
+    expect(legacy.javaMirrorEnabled).toBe(false)
+  })
   it('解析新持久化字段并保留合法值', () => {
     const snapshot = normalizeSnapshot(fullSnapshot({
       launchMinMemoryMb: 3072,

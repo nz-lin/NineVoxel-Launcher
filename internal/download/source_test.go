@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestRewriteMirrorURLKeepsPathByteIdentical 验证镜像重写只换 host、path 逐字节不变。
+// TestRewriteMirrorURLMapsLibraries 验证 Maven 路径映射到 BMCLAPI 对应端点。
 func TestRewriteMirrorURLKeepsPathByteIdentical(t *testing.T) {
 	official := "https://libraries.minecraft.net/com/example/lib/1.0/lib-1.0.jar"
 
@@ -19,7 +19,7 @@ func TestRewriteMirrorURLKeepsPathByteIdentical(t *testing.T) {
 	if len(mirrors) != 1 {
 		t.Fatalf("镜像数量 = %d，期望 1", len(mirrors))
 	}
-	expected := "https://bmclapi2.bangbang93.com/libraries.minecraft.net/com/example/lib/1.0/lib-1.0.jar"
+	expected := "https://bmclapi2.bangbang93.com/maven/com/example/lib/1.0/lib-1.0.jar"
 	if mirrors[0] != expected {
 		t.Fatalf("镜像地址 = %q，期望 %q", mirrors[0], expected)
 	}
@@ -33,7 +33,7 @@ func TestRewriteMirrorURLRejectsUnsupportedInput(t *testing.T) {
 	}{
 		{name: "空串", official: ""},
 		{name: "http 协议", official: "http://libraries.minecraft.net/com/x.jar"},
-		{name: "非白名单 host", official: "https://example.com/com/x.jar"},
+		{name: "不支持路径映射的 host", official: "https://example.com/com/x.jar"},
 		{name: "带查询串", official: "https://libraries.minecraft.net/com/x.jar?signature=abc"},
 		{name: "带片段", official: "https://libraries.minecraft.net/com/x.jar#frag"},
 		{name: "无法解析", official: "://bad"},
@@ -81,28 +81,22 @@ func TestSourceRegistryMirrorDisabledByDefault(t *testing.T) {
 	}
 }
 
-// TestSourceRegistryMirrorEnabledPrependsMirrorAfterOfficial 验证启用后官方仍优先。
-func TestSourceRegistryMirrorEnabledPrependsMirrorAfterOfficial(t *testing.T) {
+// TestSourceRegistryMirrorEnabledKeepsUnsupportedCategoryOfficial 验证未知映射不猜镜像路径。
+func TestSourceRegistryMirrorEnabledKeepsUnsupportedCategoryOfficial(t *testing.T) {
 	registry := NewSourceRegistry(true)
-	official := "https://resources.download.minecraft.net/ab/abcdef"
+	official := "https://piston-data.mojang.com/v1/objects/e877b6a07acd633fb3bb475002175cec036e7b87/client.jar"
 
 	candidates, appErr := registry.Candidates(official)
 	if appErr != nil {
 		t.Fatalf("Candidates 返回错误：%v", appErr)
 	}
-	if len(candidates) != 2 {
-		t.Fatalf("候选数量 = %d，期望 2", len(candidates))
-	}
-	if candidates[0] != official {
-		t.Fatalf("第 1 个候选 = %q，期望官方地址优先", candidates[0])
-	}
-	if !strings.HasPrefix(candidates[1], "https://bmclapi2.bangbang93.com/resources.download.minecraft.net/") {
-		t.Fatalf("第 2 个候选 = %q，不是镜像地址", candidates[1])
+	if len(candidates) != 1 {
+		t.Fatalf("未声明 BMCLAPI 映射的 host 应只用官方源：%v", candidates)
 	}
 }
 
-// TestValidateURLRejectsNonHTTPSAndUnknownHost 覆盖白名单与协议约束。
-func TestValidateURLRejectsNonHTTPSAndUnknownHost(t *testing.T) {
+// TestValidateURLRejectsNonHTTPSInvalidURLAndCredentials 验证基本地址约束。
+func TestValidateURLRejectsNonHTTPSInvalidURLAndCredentials(t *testing.T) {
 	registry := NewSourceRegistry(false)
 	cases := []struct {
 		name string
@@ -112,12 +106,9 @@ func TestValidateURLRejectsNonHTTPSAndUnknownHost(t *testing.T) {
 		{name: "空串", raw: "", code: ErrorCodeSource},
 		{name: "http", raw: "http://libraries.minecraft.net/com/x.jar", code: ErrorCodeSource},
 		{name: "file 协议", raw: "file:///C:/x.jar", code: ErrorCodeSource},
-		{name: "非白名单 host", raw: "https://evil.example.com/x.jar", code: ErrorCodeSource},
-		{name: "相似但不同的 host", raw: "https://libraries.minecraft.net.evil.com/x.jar", code: ErrorCodeSource},
 		{name: "piston data http", raw: "http://piston-data.mojang.com/client.jar", code: ErrorCodeSource},
-		{name: "piston data lookalike", raw: "https://piston-data.mojang.com.evil.example/client.jar", code: ErrorCodeSource},
-		{name: "piston data subdomain", raw: "https://evil.piston-data.mojang.com/client.jar", code: ErrorCodeSource},
-		{name: "piston data userinfo spoof", raw: "https://piston-data.mojang.com@evil.example/client.jar", code: ErrorCodeSource},
+		{name: "缺少主机", raw: "https:///path/file.bin", code: ErrorCodeSource},
+		{name: "userinfo", raw: "https://user:password@files.example.net/file.bin", code: ErrorCodeSource},
 		{name: "无法解析", raw: "://bad", code: ErrorCodeSource},
 	}
 	for _, testCase := range cases {
@@ -136,8 +127,8 @@ func TestValidateURLRejectsNonHTTPSAndUnknownHost(t *testing.T) {
 	}
 }
 
-// TestValidateURLAcceptsOfficialHosts 验证所有官方 host 全部放行。
-func TestValidateURLAcceptsOfficialHosts(t *testing.T) {
+// TestValidateURLAllowsNewHTTPSHosts 验证 HTTPS 下载不因新增 Maven/CDN host 被固定名单挡住。
+func TestValidateURLAllowsNewHTTPSHosts(t *testing.T) {
 	registry := NewSourceRegistry(false)
 	hosts := []string{
 		"piston-meta.mojang.com",
@@ -146,6 +137,10 @@ func TestValidateURLAcceptsOfficialHosts(t *testing.T) {
 		"launchermeta.mojang.com",
 		"resources.download.minecraft.net",
 		"libraries.minecraft.net",
+		"repo.maven.apache.org",
+		"mirrors.cernet.edu.cn",
+		"new-loader-maven.example.net",
+		"libraries.minecraft.net.evil.example",
 	}
 	for _, host := range hosts {
 		raw := "https://" + host + "/path/file.bin"
@@ -155,18 +150,14 @@ func TestValidateURLAcceptsOfficialHosts(t *testing.T) {
 	}
 }
 
-// TestValidateURLOnlyAcceptsMirrorHostWhenEnabled 验证镜像 host 受开关约束。
-func TestValidateURLOnlyAcceptsMirrorHostWhenEnabled(t *testing.T) {
+// TestValidateURLAllowsHTTPSHostsRegardlessOfMirrorSetting 验证 host 名单不再参与 URL 基础校验。
+func TestValidateURLAllowsHTTPSHostsRegardlessOfMirrorSetting(t *testing.T) {
 	mirror := "https://bmclapi2.bangbang93.com/libraries.minecraft.net/com/x.jar"
 
-	disabled := NewSourceRegistry(false)
-	if appErr := disabled.ValidateURL(mirror); appErr == nil {
-		t.Fatalf("镜像关闭时镜像地址不应通过校验")
-	}
-
-	enabled := NewSourceRegistry(true)
-	if appErr := enabled.ValidateURL(mirror); appErr != nil {
-		t.Fatalf("镜像开启时镜像地址应通过校验，实际：%v", appErr)
+	for _, enabled := range []bool{false, true} {
+		if appErr := NewSourceRegistry(enabled).ValidateURL(mirror); appErr != nil {
+			t.Fatalf("mirrorEnabled=%v 时合法 HTTPS host 应通过基本校验：%v", enabled, appErr)
+		}
 	}
 }
 
@@ -229,13 +220,9 @@ func TestMirrorEnabledProviderDrivesRegistry(t *testing.T) {
 	if len(candidates) != 2 {
 		t.Fatalf("镜像开启时应有官方 + 镜像两条候选，实际 %d 条: %v", len(candidates), candidates)
 	}
-	if candidates[0] != official {
-		t.Fatalf("第一条候选必须是官方地址，实际 %q", candidates[0])
-	}
-
-	want := "https://" + defaultMirrorHost + "/libraries.minecraft.net/com/example/lib/1.0/lib-1.0.jar"
-	if candidates[1] != want {
-		t.Fatalf("镜像候选 = %q，期望 %q", candidates[1], want)
+	want := "https://" + defaultMirrorHost + "/maven/com/example/lib/1.0/lib-1.0.jar"
+	if candidates[0] != want || candidates[1] != official {
+		t.Fatalf("镜像优先、官方回退候选错误: %v", candidates)
 	}
 }
 
@@ -276,28 +263,24 @@ func TestSetMirrorEnabledProviderNilRestoresDefault(t *testing.T) {
 	}
 }
 
-func TestPistonDataDownloadCandidates(t *testing.T) {
-	const official = "https://piston-data.mojang.com/v1/objects/e877b6a07acd633fb3bb475002175cec036e7b87/client.jar"
-	for _, enabled := range []bool{false, true} {
-		registry := NewSourceRegistry(enabled)
+func TestBMCLAPIKnownResourceMappings(t *testing.T) {
+	registry := NewSourceRegistry(true)
+	cases := map[string]string{
+		"https://resources.download.minecraft.net/ab/abcdef0123456789abcdef0123456789abcdef01": "https://bmclapi2.bangbang93.com/assets/ab/abcdef0123456789abcdef0123456789abcdef01",
+		"https://libraries.minecraft.net/com/example/lib/1.0/lib.jar":                          "https://bmclapi2.bangbang93.com/maven/com/example/lib/1.0/lib.jar",
+	}
+	for official, wantMirror := range cases {
 		candidates, appErr := registry.Candidates(official)
 		if appErr != nil {
-			t.Fatalf("mirror enabled=%v: %v", enabled, appErr)
+			t.Fatalf("%s: %v", official, appErr)
 		}
-		wantCount := 1
-		if enabled {
-			wantCount = 2
+		if len(candidates) != 2 || candidates[0] != wantMirror || candidates[1] != official {
+			t.Fatalf("%s candidates = %v, want mirror then official", official, candidates)
 		}
-		if len(candidates) != wantCount || candidates[0] != official {
-			t.Fatalf("mirror enabled=%v: unexpected candidates %v", enabled, candidates)
-		}
-		if enabled && candidates[1] != "https://bmclapi2.bangbang93.com/piston-data.mojang.com/v1/objects/e877b6a07acd633fb3bb475002175cec036e7b87/client.jar" {
-			t.Fatalf("unexpected mirror URL: %s", candidates[1])
-		}
-		for _, candidate := range candidates {
-			if appErr := registry.ValidateURL(candidate); appErr != nil {
-				t.Fatalf("candidate rejected: %v", appErr)
-			}
-		}
+	}
+	unsupported := "https://piston-data.mojang.com/v1/objects/e877b6a07acd633fb3bb475002175cec036e7b87/client.jar"
+	candidates, appErr := registry.Candidates(unsupported)
+	if appErr != nil || len(candidates) != 1 || candidates[0] != unsupported {
+		t.Fatalf("unsupported mapping should use official source: %v (%v)", candidates, appErr)
 	}
 }

@@ -8,7 +8,7 @@
 //     因此「新增写盘点」为 0，字节流与偏移决策留在本文件。
 //
 // 唯一的新增网络点就是 HTTPTransport：所有请求都经 SourceRegistry 校验，
-// 只允许 https + 白名单 host（含重定向的每一跳）。
+// 只允许 HTTPS 地址；起始 host 由版本/加载器源声明，镜像重定向 host 可轮换。
 package download
 
 import (
@@ -147,6 +147,8 @@ type HTTPTransport struct {
 
 	// registry 为来源注册表。
 	registry *SourceRegistry
+	// dynamicRegistry 表示每个新任务都从设置 Provider 刷新来源开关。
+	dynamicRegistry bool
 
 	// sink 为 staging 写入接缝。
 	sink StagingSink
@@ -167,6 +169,7 @@ type HTTPTransport struct {
 // NewHTTPTransport 构造传输层实现。
 func NewHTTPTransport(opts HTTPTransportOptions) *HTTPTransport {
 	registry := opts.Registry
+	dynamicRegistry := registry == nil
 	if registry == nil {
 		// 兜底也要读 Provider（D-57）：写死 false 会让镜像开关在未显式注入
 		// Registry 的调用点永久失效。
@@ -207,28 +210,33 @@ func NewHTTPTransport(opts HTTPTransportOptions) *HTTPTransport {
 	}
 
 	return &HTTPTransport{
-		client:     client,
-		registry:   registry,
-		sink:       opts.Sink,
-		limiter:    limiter,
-		logger:     opts.Logger,
-		now:        now,
-		appVersion: appVersion,
+		client:          client,
+		registry:        registry,
+		dynamicRegistry: dynamicRegistry,
+		sink:            opts.Sink,
+		limiter:         limiter,
+		logger:          opts.Logger,
+		now:             now,
+		appVersion:      appVersion,
 	}
 }
 
 // Transfer 实现 TransferFunc：把任务描述的文件下载到 staging。
 //
-// 流程：校验地址与大小 → 本地续传决策 → 逐候选（官方→镜像）尝试 →
+// 流程：校验地址与大小 → 本地续传决策 → 逐候选（镜像→官方）尝试 →
 // 按响应决策追加/重写 → 限额流式写入 → 返回结果。
 func (t *HTTPTransport) Transfer(ctx context.Context, task Task) TransferResult {
 	startedAt := t.now()
+	registry := t.registry
+	if t.dynamicRegistry {
+		registry = NewSourceRegistryFromProvider()
+	}
 
 	source := strings.TrimSpace(task.SourceURI)
 	if source == "" {
 		return failResult(newInputError(ErrorCodeSource, messageSourceEmpty))
 	}
-	if appErr := t.registry.ValidateURL(source); appErr != nil {
+	if appErr := registry.ValidateURL(source); appErr != nil {
 		return failResult(appErr)
 	}
 	if task.ExpectedSize <= 0 {
@@ -260,7 +268,7 @@ func (t *HTTPTransport) Transfer(ctx context.Context, task Task) TransferResult 
 		}
 	}
 
-	candidates, candidateErr := t.registry.Candidates(source)
+	candidates, candidateErr := registry.Candidates(source)
 	if candidateErr != nil {
 		return failResult(candidateErr)
 	}
@@ -268,10 +276,10 @@ func (t *HTTPTransport) Transfer(ctx context.Context, task Task) TransferResult 
 	var lastFailure *Error
 	for index, candidate := range candidates {
 		label := sourceLabelOfficial
-		if index > 0 {
+		if HostOf(candidate) != HostOf(source) {
 			label = sourceLabelMirror
 		}
-		result, retryable := t.attempt(ctx, task, plan, part, candidate, label, startedAt)
+		result, retryable := t.attempt(ctx, registry, task, plan, part, candidate, label, startedAt)
 		if result.Err == nil {
 			return result
 		}
@@ -310,6 +318,7 @@ const (
 // attempt 对单个候选来源发起一次完整尝试。
 func (t *HTTPTransport) attempt(
 	ctx context.Context,
+	registry *SourceRegistry,
 	task Task,
 	plan ResumePlan,
 	part PartState,
@@ -325,7 +334,7 @@ func (t *HTTPTransport) attempt(
 		return failResult(newInputError(ErrorCodeSource, messageRequestBuildFailed)), retryableNeverFallback
 	}
 
-	client := t.clientForAttempt()
+	client := t.clientForAttempt(registry)
 	response, doErr := client.Do(request)
 	if doErr != nil {
 		// 连接失败 / 超时 / 重定向被拒 / context 取消。
@@ -334,6 +343,12 @@ func (t *HTTPTransport) attempt(
 		}
 		var denied *redirectDeniedError
 		if errors.As(doErr, &denied) {
+			t.warnTransfer(startedAt, candidate, label, 0, 0, "重定向被拒绝")
+			if label == sourceLabelMirror {
+				// 镜像跳转到非 HTTPS 地址或跳数超限时，不继续追踪该跳转，
+				// 但可尝试原始官方候选，避免一个镜像边缘节点让整组安装失败。
+				return failResult(denied.appErr), retryableFallback
+			}
 			return failResult(denied.appErr), retryableNeverFallback
 		}
 		t.warnTransfer(startedAt, candidate, label, 0, 0, "连接失败")
@@ -360,8 +375,10 @@ func (t *HTTPTransport) attempt(
 		policy := retryableFallback
 		if !failure.Retryable {
 			// 不可重试的 4xx：换源仍可能成功（镜像与官方内容一致但可用性不同），
-			// 所以这里仍然是回退，只是不再交给调度器重试。
-			policy = retryableStop
+			// 镜像缺失/未同步属于正常回退；官方的不可重试错误则停止。
+			if label != sourceLabelMirror {
+				policy = retryableStop
+			}
 		}
 		return failResult(failure), policy
 
@@ -528,11 +545,12 @@ func (t *HTTPTransport) newRequest(ctx context.Context, target string, plan Resu
 
 // clientForAttempt 返回带强制重定向校验的客户端副本。
 //
-// 即使调用方注入了自定义 client，也覆盖其 CheckRedirect：
-// 否则一个被注入的宽松 client 就能绕过「每跳都必须 https + 白名单」的约束。
-func (t *HTTPTransport) clientForAttempt() *http.Client {
+// 即使调用方注入了自定义 client，也覆盖其 CheckRedirect，保证统一的 HTTPS 与跳数约束。
+func (t *HTTPTransport) clientForAttempt(registry *SourceRegistry) *http.Client {
 	clone := *t.client
-	clone.CheckRedirect = t.checkRedirect
+	clone.CheckRedirect = func(request *http.Request, via []*http.Request) error {
+		return checkRedirect(registry, request, via)
+	}
 	return &clone
 }
 
@@ -550,15 +568,19 @@ func (e *redirectDeniedError) Error() string {
 	return e.appErr.Error()
 }
 
-// checkRedirect 对每一跳重定向做 https + 白名单校验，并限制总跳数。
+// checkRedirect 对每一跳重定向做 HTTPS 校验，并限制总跳数。
 func (t *HTTPTransport) checkRedirect(request *http.Request, via []*http.Request) error {
+	return checkRedirect(t.registry, request, via)
+}
+
+func checkRedirect(registry *SourceRegistry, request *http.Request, via []*http.Request) error {
 	if request == nil || request.URL == nil {
 		return &redirectDeniedError{appErr: newInputError(ErrorCodeSource, messageSourceInvalid)}
 	}
 	if len(via) > transferMaxRedirects {
-		return &redirectDeniedError{appErr: newInputError(ErrorCodeSource, messageSourceHostNotAllowed)}
+		return &redirectDeniedError{appErr: newInputError(ErrorCodeSource, messageSourceTooManyRedirects)}
 	}
-	if appErr := t.registry.ValidateURL(request.URL.String()); appErr != nil {
+	if appErr := registry.ValidateURL(request.URL.String()); appErr != nil {
 		return &redirectDeniedError{appErr: appErr}
 	}
 	return nil

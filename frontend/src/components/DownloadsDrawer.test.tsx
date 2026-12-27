@@ -1,0 +1,126 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { DownloadTask, Instance } from '../types/launcher'
+import type { RuntimeInstallProgress } from '../types/runtime'
+import { downloadStageLabel, DownloadsDrawer } from './DownloadsDrawer'
+
+function task(id: string, rawState: string, overrides: Partial<DownloadTask> = {}): DownloadTask {
+  return {
+    id, name: id, category: 'core', progress: 0, downloadedBytes: 512, totalBytes: 1024,
+    speed: '2 KB/s', speedBytesPerSecond: 2048, status: 'downloading', rawState,
+    downloadProgress: 50, completedCount: 1, artifactCount: 3,
+    ...overrides,
+  }
+}
+
+const baseProps = {
+  isOpen: true,
+  onClose: vi.fn(),
+  onClearCompleted: vi.fn(),
+  instances: [],
+  runtimeInstallProgress: null,
+  onPauseTask: vi.fn(),
+  onResumeTask: vi.fn(),
+  onCancelTask: vi.fn(),
+  onCancelInstall: vi.fn(),
+  operationError: null,
+}
+
+const installing: Instance = {
+  id: 'inst-forge', name: 'Forge 测试实例', loader: 'forge', loaderVersion: '47.3.12', mcVersion: '1.20.1',
+  partition: '默认分组', icon: '', playTimeMinutes: 0, lastPlayed: '', javaVersion: 'Java 17',
+  memoryMode: 'global', memoryMb: 0, jvmMode: 'global', jvmArgs: '', javaMode: 'global',
+  modsCount: 0, description: '', isFavorite: false, status: 'ready', folderPath: '', isolatedDirectory: true,
+  installationState: 'installing', installationProgress: 0.88,
+  installationStage: { phase: 'running_processors', startedAtMs: 100, current: 2, total: 4 },
+}
+
+describe('DownloadsDrawer', () => {
+  it('为九种后端阶段显示中文标签', () => {
+    expect(['queued', 'resolving', 'downloading', 'verifying', 'committing', 'completed', 'failed', 'cancelled']
+      .map(downloadStageLabel)).toEqual(['排队中', '解析任务', '下载中', '校验文件', '写入目标目录', '已完成', '失败', '已取消'])
+    expect(downloadStageLabel('paused')).toBe('已暂停')
+  })
+
+  it('显示真实下载字节、速度、文件数、错误，并调用对应任务操作', () => {
+    const pause = vi.fn()
+    const resume = vi.fn()
+    const cancel = vi.fn()
+    render(<DownloadsDrawer {...baseProps} onPauseTask={pause} onResumeTask={resume} onCancelTask={cancel} tasks={[
+      task('download', 'downloading'),
+      task('paused-task', 'paused'),
+      task('failure', 'failed', { status: 'failed', errorMessage: '哈希校验失败' }),
+      task('cancelled-task', 'cancelled', { status: 'failed' }),
+      task('committing', 'committing'),
+    ]} />)
+
+    expect(screen.getAllByText('下载文件 512 B / 1.0 KB')).toHaveLength(5)
+    expect(screen.getAllByText('1 / 3 个文件')).toHaveLength(5)
+    expect(screen.getByText('2 KB/s')).toBeTruthy()
+    expect(screen.getByText('哈希校验失败')).toBeTruthy()
+    expect(screen.getByText('已取消')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '暂停 download' }))
+    fireEvent.click(screen.getByRole('button', { name: '继续 paused-task' }))
+    fireEvent.click(screen.getByRole('button', { name: '取消 download' }))
+    expect(pause).toHaveBeenCalledWith('download')
+    expect(resume).toHaveBeenCalledWith('paused-task')
+    expect(cancel).toHaveBeenCalledWith('download')
+    expect(screen.queryByRole('button', { name: '取消 committing' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '取消 cancelled-task' })).toBeNull()
+  })
+
+  it('总大小未知时不按文件数量伪造百分比', () => {
+    render(<DownloadsDrawer {...baseProps} tasks={[
+      task('unknown-size', 'resolving', { totalBytes: 0, downloadProgress: null, progress: 33 }),
+    ]} />)
+    expect(screen.queryByRole('progressbar', { name: '下载文件进度' })).toBeNull()
+    expect(screen.getByText('1 / 3 个文件')).toBeTruthy()
+    expect(screen.getByText('已下载 512 B（总大小未知）')).toBeTruthy()
+  })
+
+  it('显示真实后端操作错误', () => {
+    render(<DownloadsDrawer {...baseProps} operationError="任务当前状态不允许取消" tasks={[]} />)
+    expect(screen.getByRole('alert').textContent).toContain('任务当前状态不允许取消')
+  })
+
+  it('已下载的计划不会覆盖 Forge 处理阶段，实例取消不调用单个下载的取消', () => {
+    const cancelInstall = vi.fn()
+    const cancelDownload = vi.fn()
+    render(<DownloadsDrawer {...baseProps} instances={[installing]} onCancelInstall={cancelInstall} onCancelTask={cancelDownload} tasks={[
+      task('游戏文件', 'completed', { status: 'completed', operationId: installing.id, downloadProgress: 100 }),
+      task('加载器依赖', 'completed', { status: 'completed', operationId: installing.id, downloadProgress: 100 }),
+    ]} />)
+
+    const installation = within(screen.getByRole('region', { name: '实例安装' }))
+    const downloads = within(screen.getByRole('region', { name: '文件下载' }))
+    expect(installation.getByText('处理加载器产物 2/4')).toBeTruthy()
+    expect(installation.getByText('整体安装进度（估算） 88%')).toBeTruthy()
+    expect(installation.queryByText('安装完成')).toBeNull()
+    expect(downloads.getAllByText('已完成')).toHaveLength(2)
+    fireEvent.click(installation.getByRole('button', { name: '取消安装 Forge 测试实例' }))
+    expect(cancelInstall).toHaveBeenCalledWith(installing)
+    expect(cancelDownload).not.toHaveBeenCalled()
+  })
+
+  it('未知阶段不显示估算比例；真实取消状态和错误可见', () => {
+    const { rerender } = render(<DownloadsDrawer {...baseProps} instances={[{ ...installing, installationStage: undefined }]} tasks={[]} />)
+    expect(screen.getByText('安装中')).toBeTruthy()
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    rerender(<DownloadsDrawer {...baseProps} instances={[{
+      ...installing, installationState: 'failed', installationError: '安装已取消，可重试安装。',
+      installationStage: { phase: 'cancelled', startedAtMs: 100 },
+    }]} tasks={[]} />)
+    expect(screen.getByText('安装已取消')).toBeTruthy()
+    expect(screen.getByText('安装已取消，可重试安装。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /取消安装/ })).toBeNull()
+  })
+
+  it('Java 运行时的阶段独立显示，不提供未接入的取消按钮', () => {
+    const runtime: RuntimeInstallProgress = { taskId: 'runtime-install-21', phase: 'committing', progress: 0.9, errorCode: '' }
+    render(<DownloadsDrawer {...baseProps} runtimeInstallProgress={runtime} tasks={[]} />)
+    const java = within(screen.getByRole('region', { name: 'Java 运行时安装' }))
+    expect(java.getByText('校验并解压 Java 运行时')).toBeTruthy()
+    expect(java.queryByRole('progressbar')).toBeNull()
+    expect(java.queryByRole('button')).toBeNull()
+  })
+})

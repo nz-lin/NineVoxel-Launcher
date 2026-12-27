@@ -29,13 +29,10 @@ export const SETTINGS_KEY = {
   windowMaximized: 'window.maximized',
   /** 更新渠道，只读占位。 */
   updateChannel: 'update.channel',
-  /**
-   * 下载镜像开关（D-37 / D-54）。
-   *
-   * 打开后：游戏内容下载走 BMCLAPI 镜像，第三方 Java 运行时（Adoptium）走清华 TUNA 镜像；
-   * Mojang 官方 Java 运行时组件不读该开关（D-50）。
-   */
+  /** Minecraft 文件的 BMCLAPI 镜像开关；没有镜像映射的文件继续走官方源。 */
   downloadMirrorEnabled: 'download.mirrorEnabled',
+  /** Adoptium 归档独立启用清华 TUNA；失败时回退官方发布源。 */
+  javaMirrorEnabled: 'download.javaMirrorEnabled',
   /**
    * 用户显式指定的 Java 可执行文件路径。
    *
@@ -103,6 +100,8 @@ export interface SettingsSnapshot {
    * 否则用户会看到「保存成功但永远是关闭」，而下载实际上已走镜像。
    */
   downloadMirrorEnabled: boolean
+  /** Adoptium 归档是否优先尝试清华 TUNA。 */
+  javaMirrorEnabled: boolean
   /**
    * 用户显式指定的 Java 可执行文件路径（`launch.javaPath`）。
    *
@@ -211,6 +210,8 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
     windowMaximized: typeof raw.windowMaximized === 'boolean' ? raw.windowMaximized : false,
     updateChannel: isUpdateChannelValue(raw.updateChannel) ? raw.updateChannel : 'stable',
     downloadMirrorEnabled: mirrorEnabled,
+    // 旧快照没有独立字段时默认官方；不能从 BMCLAPI 的开关推导。
+    javaMirrorEnabled: rawRecord['javaMirrorEnabled'] === true,
     // 路径型字段缺失时回退空串：空串本身就是「未指定」的合法语义，
     // 与 downloadMirrorEnabled 不同，这里不需要把缺字段当成契约破坏。
     launchJavaPath:

@@ -1,11 +1,10 @@
 // 本文件实现下载来源注册表与镜像重写规则（P3-05 第 14 条）。
 //
 // 边界：
-//   - 官方地址必须使用 HTTPS 且精确匹配白名单 host；
-//   - 镜像只是**默认候选**，不是信任根：它同样受 host 白名单约束，
-//     且只有「镜像开关打开」时才会进入候选列表；
-//   - 镜像 host 只出现在本文件，不得散落到 transport.go / resume.go，
-//     这样替换镜像列表只需要改一处。
+//   - 下载起点与每个重定向目标都必须是无 userinfo 的 HTTPS URL；
+//   - 不固定限制下载 host：版本/加载器可引入新 Maven 主机，镜像 CDN 也可变更；
+//   - BMCLAPI 路径映射仍只对本文件明确支持的资源类别生效，未知资源不猜路径；
+//   - 镜像候选只在开关开启时生成，失败后仍保留原始官方候选。
 package download
 
 import (
@@ -17,11 +16,6 @@ import (
 const (
 	// officialScheme 是唯一允许的下载协议。
 	officialScheme = "https"
-
-	// mirrorMountPrefix 是镜像的挂载前缀规则：镜像把官方 host 当作第一段路径，
-	// 例如 https://libraries.minecraft.net/com/x/y.jar 重写为
-	// https://bmclapi2.bangbang93.com/libraries.minecraft.net/com/x/y.jar。
-	mirrorMountPrefix = "/"
 
 	// defaultMirrorHost 是内置参考镜像 host（D-38）。
 	//
@@ -41,10 +35,11 @@ const (
 	logPathSegmentCount = 2
 )
 
-// rewritableOfficialHosts 是可被镜像重写的官方 host 白名单。
+// rewritableOfficialHosts 是可按 BMCLAPI 路径规则映射的官方 host 集合。
 //
 // Mojang 条目与 internal/version 的 manifestAllowedHosts 保持一致；
 // 加载器官方 Maven 域名也在此登记，因为它们会出现在继承版本的 libraries 中。
+// 该集合只决定是否能推导出 BMCLAPI 候选，不限制 HTTPS 文件的实际下载 host。
 var rewritableOfficialHosts = map[string]bool{
 	"piston-meta.mojang.com":           true,
 	"piston-data.mojang.com":           true,
@@ -187,7 +182,7 @@ func (r *SourceRegistry) RewriteMirrorURL(official string) ([]string, bool) {
 
 // RewriteMirrorURL 是镜像重写规则的纯函数形式（卡面第 14 条要求可单测的纯函数）。
 //
-// 它只表达「规则」：https + 官方白名单 host → 按挂载前缀重写，path 逐字节不变。
+// 它只表达「规则」：受支持的官方资源 host → 映射到 BMCLAPI 对应资源路径。
 // 是否真的启用镜像由 SourceRegistry.MirrorEnabled 决定，生产路径必须走
 // registry 方法，避免绕过开关。
 func RewriteMirrorURL(official string) ([]string, bool) {
@@ -239,11 +234,11 @@ func mirrorURL(mirrorHost string, official *url.URL) (string, bool) {
 	if officialHost == "" {
 		return "", false
 	}
-	path := official.EscapedPath()
-	if path == "" {
-		path = "/"
+	path, mapped := bmclapiPath(officialHost, official.EscapedPath())
+	if !mapped {
+		return "", false
 	}
-	rewritten := officialScheme + "://" + host + mirrorMountPrefix + officialHost + path
+	rewritten := officialScheme + "://" + host + path
 
 	parsed, err := url.Parse(rewritten)
 	if err != nil || parsed == nil {
@@ -255,13 +250,40 @@ func mirrorURL(mirrorHost string, official *url.URL) (string, bool) {
 	if !strings.EqualFold(parsed.Hostname(), host) {
 		return "", false
 	}
-	if parsed.EscapedPath() != mirrorMountPrefix+officialHost+path {
+	if parsed.EscapedPath() != path {
 		return "", false
 	}
 	return rewritten, true
 }
 
-// Candidates 返回一个官方地址的候选下载顺序：官方在前，镜像在后。
+// bmclapiPath 将 BMCLAPI 支持的 Mojang 资源类别映射到对应端点；未知类别不猜路径。
+func bmclapiPath(host, escapedPath string) (string, bool) {
+	clean := strings.TrimPrefix(escapedPath, "/")
+	parts := strings.Split(clean, "/")
+	switch host {
+	case "resources.download.minecraft.net":
+		if len(parts) != 2 || len(parts[1]) != 40 || parts[0] != parts[1][:2] {
+			return "", false
+		}
+		for _, char := range parts[1] {
+			if !strings.ContainsRune("0123456789abcdef", char) {
+				return "", false
+			}
+		}
+		// BMCLAPI assets endpoint expects the original hash layout (/ab/<hash>),
+		// not a flattened /assets/<hash> path.
+		return "/assets/" + clean, true
+	case "libraries.minecraft.net":
+		if clean == "" {
+			return "", false
+		}
+		return "/maven/" + clean, true
+	default:
+		return "", false
+	}
+}
+
+// Candidates 返回一个官方地址的候选下载顺序：启用时镜像在前，官方用于回退。
 //
 // 镜像开关关闭或地址不可重写时，只返回官方地址本身。
 func (r *SourceRegistry) Candidates(official string) ([]string, *Error) {
@@ -272,17 +294,17 @@ func (r *SourceRegistry) Candidates(official string) ([]string, *Error) {
 	if appErr := r.ValidateURL(trimmed); appErr != nil {
 		return nil, appErr
 	}
-	candidates := []string{trimmed}
 	if mirrors, ok := r.RewriteMirrorURL(trimmed); ok {
-		candidates = append(candidates, mirrors...)
+		return append(mirrors, trimmed), nil
 	}
-	return candidates, nil
+	return []string{trimmed}, nil
 }
 
-// ValidateURL 校验一个下载地址是否允许请求。
+// ValidateURL 校验下载地址的基本安全属性，不限制 host。
 //
-// 允许的集合 = https + 官方白名单 host + 已启用镜像的 host。
-// 注意镜像 host 只有在开关打开时才被接受，避免「关了镜像还能直连镜像地址」。
+// 下载 URL 来自版本或加载器元数据，可能使用新增的 Maven 域名；BMCLAPI 也可能把
+// 请求重定向到轮换的 CDN。将信任边界放在 HTTPS、合法主机名和跳数限制上，避免
+// 固定 host 列表让合法的新来源或镜像 CDN 突然不可用。
 func (r *SourceRegistry) ValidateURL(raw string) *Error {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -296,20 +318,10 @@ func (r *SourceRegistry) ValidateURL(raw string) *Error {
 		return newInputError(ErrorCodeSource, messageSourceNotHTTPS)
 	}
 	host := strings.ToLower(parsed.Hostname())
-	if host == "" {
+	if host == "" || parsed.User != nil {
 		return newInputError(ErrorCodeSource, messageSourceInvalid)
 	}
-	if rewritableOfficialHosts[host] {
-		return nil
-	}
-	if r != nil && r.mirrorEnabled {
-		for _, mirror := range r.mirrors {
-			if mirrorHostOnly(mirror.Host) == host {
-				return nil
-			}
-		}
-	}
-	return newInputError(ErrorCodeSource, messageSourceHostNotAllowed)
+	return nil
 }
 
 // mirrorHostOnly 去掉镜像 host 里可能带的端口。

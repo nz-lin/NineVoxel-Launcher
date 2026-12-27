@@ -10,6 +10,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/core"
 	"example.com/ninevoxel/launcher/internal/loader"
+	versionmeta "example.com/ninevoxel/launcher/internal/version"
 )
 
 // 本文件实现「已完整安装的版本不再重复安装」。
@@ -75,7 +76,8 @@ func (s *InstanceService) installedVersionID(identity loader.Kind, mcVersion, lo
 	if verifyErr != nil || !report.Complete() {
 		return "", false
 	}
-	if !versionLibrariesPresent(s.root, expected) {
+	// 缓存里文件齐全不代表清单齐全；物化只会复制清单列出的路径。
+	if !manifestCoversRuntimeLibraries(s.root, manifest) {
 		return "", false
 	}
 	// Fabric/Quilt 等继承版本的原版客户端 JAR 必须在 versions/<mc>/<mc>.jar。
@@ -143,46 +145,55 @@ func manifestContainsInheritedClientJar(manifest core.Manifest, mcVersion string
 	return false
 }
 
-// versionLibrariesPresent 检查版本 JSON 声明的库是否都在磁盘上。
-//
-// 只看这个版本自己的 JSON（不含继承链）：原版库由原版版本的清单负责，
-// 加载器版本的清单只应覆盖它自己声明的那部分。
-//
-// 无法读取版本 JSON 时返回 false：读不出内容就无法确认完整性，
-// 按「未安装」处理比盲目复用更安全。
+// manifestCoversRuntimeLibraries 验证该清单覆盖当前平台的继承链运行库。
+func manifestCoversRuntimeLibraries(root string, manifest core.Manifest) bool {
+	libraries, err := versionmeta.RuntimeLibraryPaths(root, manifest.VersionID, nil)
+	if err != nil {
+		return false
+	}
+	listed := make(map[string]bool, len(manifest.Files))
+	for _, file := range manifest.Files {
+		listed[file.Path] = true
+	}
+	for _, relative := range libraries {
+		if relative != "" && !listed[artifact.DirLibraries+"/"+relative] {
+			return false
+		}
+	}
+	if manifest.LoaderKind == string(loader.KindNeoForge) {
+		// NeoForge/FML 会从 libraryDirectory 按 Maven 坐标定位 universal；该主库
+		// 虽未出现在官方 version.json classpath 中，仍必须进入 manifest。
+		relative, valid := neoForgeUniversalLibraryPath(manifest.LoaderVersion)
+		coordinate := "net.neoforged:neoforge:" + strings.TrimSpace(manifest.LoaderVersion) + ":universal"
+		if !valid || (libraries[coordinate] != "" && libraries[coordinate] != strings.TrimPrefix(relative, artifact.DirLibraries+"/")) || !listed[relative] {
+			return false
+		}
+	}
+	return true
+}
+
+func neoForgeUniversalLibraryPath(loaderVersion string) (string, bool) {
+	version := strings.TrimSpace(loaderVersion)
+	if !safeVersionDirectoryName(version) {
+		return "", false
+	}
+	relative := "net/neoforged/neoforge/" + version + "/neoforge-" + version + "-universal.jar"
+	path, err := artifact.LibraryRelPath(relative)
+	return path, err == nil
+}
+
+// versionLibrariesPresent 检查继承链声明的当前平台适用库是否都在磁盘上。
 func versionLibrariesPresent(root, versionID string) bool {
-	versionDir, found, dirErr := artifact.ResolveVersionDir(root, versionID)
-	if dirErr != nil || !found {
+	libraries, err := versionmeta.RuntimeLibraryPaths(root, versionID, nil)
+	if err != nil {
 		return false
 	}
-	absolute, resolveErr := artifact.ResolveInsideRoot(root, versionDir+"/"+versionID+".json")
-	if resolveErr != nil {
-		return false
-	}
-	body, readErr := os.ReadFile(absolute)
-	if readErr != nil || len(body) == 0 {
-		return false
-	}
-
-	var document struct {
-		Libraries []struct {
-			Downloads *struct {
-				Artifact *struct {
-					Path string `json:"path"`
-				} `json:"artifact"`
-			} `json:"downloads"`
-		} `json:"libraries"`
-	}
-	if jsonErr := json.Unmarshal(body, &document); jsonErr != nil {
-		return false
-	}
-
-	for _, library := range document.Libraries {
-		if library.Downloads == nil || library.Downloads.Artifact == nil {
+	for _, declaredPath := range libraries {
+		if declaredPath == "" {
 			continue
 		}
-		relativePath, validErr := artifact.ValidateRelativePath(library.Downloads.Artifact.Path)
-		if validErr != nil || relativePath != library.Downloads.Artifact.Path {
+		relativePath, validErr := artifact.ValidateRelativePath(declaredPath)
+		if validErr != nil || relativePath != declaredPath {
 			return false
 		}
 		target, targetErr := artifact.ResolveInsideRoot(root, artifact.DirLibraries+"/"+relativePath)
@@ -236,6 +247,24 @@ func (s *InstanceService) writeCoreManifest(kind loader.Kind, mcVersion, loaderV
 	if jsonErr != nil {
 		// 版本 JSON 是启动的必需品，缺失说明安装不完整。
 		return jsonErr
+	}
+	// 清单库列表以完整继承链和当前平台规则为准。加载器版本自己的安装计划
+	// 不一定重复声明父版本库；若只记本次下载项，实例物化和重建会漏掉它们。
+	runtimeLibraries, runtimeErr := versionmeta.RuntimeLibraryPaths(s.root, versionID, nil)
+	if runtimeErr != nil {
+		return errors.New("无法解析版本继承链的运行库，不能写入完整清单")
+	}
+	for _, relative := range runtimeLibraries {
+		if relative != "" {
+			artifacts.Downloaded = append(artifacts.Downloaded, artifact.DirLibraries+"/"+relative)
+		}
+	}
+	if kind == loader.KindNeoForge {
+		universal, valid := neoForgeUniversalLibraryPath(loaderVersion)
+		if !valid {
+			return errors.New("NeoForge universal 主库版本无效，无法写入完整清单")
+		}
+		artifacts.Downloaded = append(artifacts.Downloaded, universal)
 	}
 
 	manifest, buildErr := buildCoreManifest(s.root, manifestInput{

@@ -1,11 +1,15 @@
 package instance
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/core"
+	"example.com/ninevoxel/launcher/internal/download"
 	"example.com/ninevoxel/launcher/internal/loader"
 )
 
@@ -13,6 +17,13 @@ import (
 func writeVersionJSONAt(t *testing.T, root, versionID string, body string) string {
 	t.Helper()
 	rel := "versions/" + versionID + "/" + versionID + ".json"
+	fixtureWrite(t, filepath.Join(root, filepath.FromSlash(rel)), []byte(body))
+	return rel
+}
+
+func writeLoaderVersionJSONAt(t *testing.T, root, versionID, body string) string {
+	t.Helper()
+	rel := "loaders/" + versionID + "/" + versionID + ".json"
 	fixtureWrite(t, filepath.Join(root, filepath.FromSlash(rel)), []byte(body))
 	return rel
 }
@@ -72,6 +83,216 @@ func TestWriteAndReadManifest(t *testing.T) {
 	}
 	if !report.Complete() {
 		t.Fatalf("刚写完的清单应完整：%+v", report)
+	}
+}
+
+// TestForgeManifestMaterializesInheritedRuntimeLibrary 验证父版本运行库进入加载器
+// 清单并被物化到实例核心，即使它不在本次 Forge 下载项里。
+func TestForgeManifestMaterializesInheritedRuntimeLibrary(t *testing.T) {
+	s := testService(t)
+	item, err := s.CreateInstance(testConfig("Forge 继承库物化"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const versionID = "1.20.1-forge-test"
+	writeVersionJSONAt(t, s.root, "1.20.1", `{"id":"1.20.1","libraries":[{"name":"org.example:parent-runtime:1.0","downloads":{"artifact":{"path":"org/example/parent-runtime/1.0/parent-runtime-1.0.jar"}}}]}`)
+	fixtureWrite(t, filepath.Join(s.root, "loaders", versionID, versionID+".json"), []byte(`{"id":"1.20.1-forge-test","inheritsFrom":"1.20.1","libraries":[]}`))
+	const libraryRel = "libraries/org/example/parent-runtime/1.0/parent-runtime-1.0.jar"
+	writeLibrary(t, s.root, strings.TrimPrefix(libraryRel, "libraries/"), "parent runtime")
+	if err := s.writeCoreManifest(loader.KindForge, "1.20.1", "47.4.32", versionID, installArtifacts{}); err != nil {
+		t.Fatalf("写入 Forge 清单失败：%v", err)
+	}
+	manifest, found, err := core.ReadManifest(s.root, versionID)
+	if err != nil || !found {
+		t.Fatalf("读取清单失败：found=%t err=%v", found, err)
+	}
+	listed := false
+	for _, file := range manifest.Files {
+		if file.Path == libraryRel && file.Group == core.GroupLibrary {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Fatalf("父版本运行库未列入 Forge 清单：%+v", manifest.Files)
+	}
+	if err := s.materializeInstanceCore(item.ID, versionID, true); err != nil {
+		t.Fatalf("物化 Forge 实例核心失败：%v", err)
+	}
+	instanceCore, err := s.instanceCoreRootFor(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	materialized := filepath.Join(instanceCore, filepath.FromSlash(libraryRel))
+	if _, err := os.Stat(materialized); err != nil {
+		t.Fatalf("父版本运行库未物化：%v", err)
+	}
+}
+
+func TestInstalledForgeDoesNotReuseManifestMissingCachedRuntimeLibrary(t *testing.T) {
+	s := testService(t)
+	const versionID = "1.20.1-forge-47.4.32"
+	const lib = "org/example/parent-runtime/1.0/parent-runtime-1.0.jar"
+	writeVersionJSONAt(t, s.root, "1.20.1", `{"id":"1.20.1","libraries":[{"name":"org.example:parent-runtime:1.0","downloads":{"artifact":{"path":"`+lib+`"}}}]}`)
+	fixtureWrite(t, filepath.Join(s.root, "loaders", versionID, versionID+".json"), []byte(`{"id":"1.20.1-forge-47.4.32","inheritsFrom":"1.20.1"}`))
+	writeLibrary(t, s.root, lib, "parent runtime")
+	if err := s.writeCoreManifest(loader.KindForge, "1.20.1", "47.4.32", versionID, installArtifacts{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.installedVersionID(loader.KindForge, "1.20.1", "47.4.32"); !ok {
+		t.Fatal("完整的新清单应当可以复用")
+	}
+	manifest, found, err := core.ReadManifest(s.root, versionID)
+	if err != nil || !found {
+		t.Fatalf("读取清单：found=%t err=%v", found, err)
+	}
+	files := manifest.Files[:0]
+	for _, file := range manifest.Files {
+		if file.Path != "libraries/"+lib {
+			files = append(files, file)
+		}
+	}
+	manifest.Files = files
+	if err := core.WriteManifest(s.root, manifest); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.installedVersionID(loader.KindForge, "1.20.1", "47.4.32"); ok {
+		t.Fatal("不能因为缓存里有父依赖，就复用仍然漏记该依赖的旧清单")
+	}
+}
+
+func TestNeoForgeUniversalIsManifestedAndMaterializedAsRuntimeLibrary(t *testing.T) {
+	s := testService(t)
+	item, err := s.CreateInstance(testConfig("NeoForge universal 运行库"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mcVersion = "26.4.1"
+	const loaderVersion = "26.4.1.7-beta"
+	versionID, err := loader.VersionID(loader.KindNeoForge, mcVersion, loaderVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVersionJSONAt(t, s.root, mcVersion, `{"id":"26.4.1"}`)
+	const universalRel = "libraries/net/neoforged/neoforge/26.4.1.7-beta/neoforge-26.4.1.7-beta-universal.jar"
+	writeLoaderVersionJSONAt(t, s.root, versionID, `{"id":"`+versionID+`","inheritsFrom":"26.4.1","libraries":[]}`)
+	writeLibrary(t, s.root, strings.TrimPrefix(universalRel, "libraries/"), "neoforge universal runtime")
+	if err := s.writeCoreManifest(loader.KindNeoForge, mcVersion, loaderVersion, versionID, installArtifacts{}); err != nil {
+		t.Fatalf("写入 NeoForge 清单失败：%v", err)
+	}
+	manifest, found, err := core.ReadManifest(s.root, versionID)
+	if err != nil || !found {
+		t.Fatalf("读取清单：found=%t err=%v", found, err)
+	}
+	listed := false
+	for _, file := range manifest.Files {
+		if file.Path == universalRel && file.Group == core.GroupLibrary {
+			listed = true
+		}
+	}
+	if !listed {
+		t.Fatalf("NeoForge universal 未进入运行库清单：%+v", manifest.Files)
+	}
+	if !manifestCoversRuntimeLibraries(s.root, manifest) {
+		t.Fatal("NeoForge 运行时清单应覆盖 universal 主 jar")
+	}
+	if err := s.materializeInstanceCore(item.ID, versionID, true); err != nil {
+		t.Fatalf("NeoForge universal 物化失败：%v", err)
+	}
+	instanceCore, err := s.instanceCoreRootFor(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(instanceCore, filepath.FromSlash(universalRel))); err != nil {
+		t.Fatalf("实例核心缺少 NeoForge universal：%v", err)
+	}
+	if !instanceCoreVersionInstalled(s.root, item.ID, versionID) {
+		t.Fatal("含 NeoForge universal 的新实例核心应通过完整性检查")
+	}
+}
+
+func TestLegacyNeoForgeManifestMissingUniversalIsNotReusable(t *testing.T) {
+	s := testService(t)
+	restoreLaunchRoot := launchDataRoot
+	launchDataRoot = func() (string, *artifact.Error) { return s.root, nil }
+	t.Cleanup(func() { launchDataRoot = restoreLaunchRoot })
+	item, err := s.CreateInstance(testConfig("旧 NeoForge universal 清单"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mcVersion = "26.4.1"
+	const loaderVersion = "26.4.1.7-beta"
+	versionID, err := loader.VersionID(loader.KindNeoForge, mcVersion, loaderVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVersionJSONAt(t, s.root, mcVersion, `{"id":"26.4.1"}`)
+	// Mimic the pre-fix NeoForge version JSON: it omits the universal jar even
+	// though the file exists in the shared cache and the old manifest is valid.
+	loaderJSONRel := writeLoaderVersionJSONAt(t, s.root, versionID, `{"id":"`+versionID+`","inheritsFrom":"26.4.1","libraries":[]}`)
+	writeLibrary(t, s.root, "net/neoforged/neoforge/26.4.1.7-beta/neoforge-26.4.1.7-beta-universal.jar", "cached but absent from old manifest")
+	identity, err := core.NewIdentity(core.Kind(loader.KindNeoForge), mcVersion, loaderVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionDir, pathErr := artifact.LoaderVersionDirRel(versionID)
+	if pathErr != nil {
+		t.Fatal(pathErr)
+	}
+	legacyManifest, err := buildCoreManifest(s.root, manifestInput{
+		VersionID:         versionID,
+		VersionDir:        versionDir,
+		Identity:          identity.String(),
+		LoaderKind:        string(loader.KindNeoForge),
+		LoaderVersion:     loaderVersion,
+		MCVersion:         mcVersion,
+		RecipeFingerprint: s.recipeFingerprint(loader.KindNeoForge, mcVersion, loaderVersion),
+		VersionJSON:       []string{loaderJSONRel},
+	})
+	if err != nil {
+		t.Fatalf("构建旧格式清单失败：%v", err)
+	}
+	if err := core.WriteManifest(s.root, legacyManifest); err != nil {
+		t.Fatalf("写入旧格式清单失败：%v", err)
+	}
+	manifest, found, err := core.ReadManifest(s.root, versionID)
+	if err != nil || !found {
+		t.Fatalf("读取清单：found=%t err=%v", found, err)
+	}
+	if manifestCoversRuntimeLibraries(s.root, manifest) {
+		t.Fatal("旧清单不能因共享缓存有 universal 就判为完整")
+	}
+	if _, reusable := s.installedVersionID(loader.KindNeoForge, mcVersion, loaderVersion); reusable {
+		t.Fatal("旧 NeoForge 安装不能通过已安装复用检查")
+	}
+	if err := s.materializeInstanceCore(item.ID, versionID, true); err != nil {
+		t.Fatalf("构造旧实例核心失败：%v", err)
+	}
+	if instanceCoreVersionInstalled(s.root, item.ID, versionID) {
+		t.Fatal("旧 NeoForge 实例核心不能绕过启动完整性检查")
+	}
+	s.mu.Lock()
+	item, err = s.getLocked(item.ID)
+	if err == nil {
+		item.Loader = string(loader.KindNeoForge)
+		item.LoaderVersion = loaderVersion
+		item.VersionID = versionID
+		item.InstallationState = "installed"
+		err = s.saveLocked(item)
+	}
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	repair, err := s.repairWithRunner(context.Background(), item.ID, nil, func(context.Context, string, download.TransferPlan, float64, float64) error {
+		called = true
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !repair.NeedsReinstall || called {
+		t.Fatalf("旧 NeoForge 清单应拒绝普通修复并要求重装：report=%+v repairCalled=%t", repair, called)
 	}
 }
 

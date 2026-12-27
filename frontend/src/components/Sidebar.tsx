@@ -85,7 +85,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Quick status widget */}
         <div className="p-3 rounded-lg bg-white dark:bg-neutral-950/60 border border-slate-200/80 dark:border-neutral-800/60 text-xs space-y-2 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 dark:text-neutral-400">
-            <span className="text-[11px]">网络源状态</span>
+            <span className="text-[11px]">游戏下载偏好</span>
             {/* 取值来自后端 SettingsSnapshot.downloadMirrorEnabled；未知时如实显示「未知」。 */}
             <span
               className={`flex items-center gap-1 text-[11px] font-medium ${
@@ -97,7 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }`}
             >
               <Globe className="w-3 h-3" />
-              {mirrorEnabled === true ? 'BMCLAPI 镜像' : mirrorEnabled === false ? '官方源' : '未知'}
+              {mirrorEnabled === true ? 'BMCLAPI 优先' : mirrorEnabled === false ? '官方源' : '未知'}
             </span>
           </div>
           <div className="flex items-center justify-between text-slate-500 dark:text-neutral-400">

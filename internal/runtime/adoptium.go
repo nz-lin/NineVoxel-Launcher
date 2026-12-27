@@ -32,6 +32,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
@@ -211,10 +212,27 @@ type javaVersionTuple struct {
 // 共享单例会互相污染。
 var adoptiumHTTPClientFactory = newAdoptiumHTTPClient
 
-// adoptiumMirrorEnabled 返回镜像开关状态；测试替换为固定值。
+var (
+	javaMirrorProviderMu sync.RWMutex
+	javaMirrorProvider   func() bool
+)
+
+// SetJavaMirrorEnabledProvider 注入 Adoptium 归档的镜像开关读取函数。
 //
-// 只影响第三方来源（Adoptium），Mojang 官方 Runtime 继续走 D-50 的旧规则。
-var adoptiumMirrorEnabled = readMirrorEnabledSetting
+// 设置服务不由 runtime 直接依赖；装配层注入的 Provider 每次读取最新内存快照。
+func SetJavaMirrorEnabledProvider(provider func() bool) {
+	javaMirrorProviderMu.Lock()
+	javaMirrorProvider = provider
+	javaMirrorProviderMu.Unlock()
+}
+
+// adoptiumMirrorEnabled 读取独立的 Adoptium 归档镜像开关，未注入时只用官方源。
+func adoptiumMirrorEnabled() bool {
+	javaMirrorProviderMu.RLock()
+	provider := javaMirrorProvider
+	javaMirrorProviderMu.RUnlock()
+	return provider != nil && provider()
+}
 
 // newAdoptiumHTTPClient 构造带白名单与超时的 HTTP 客户端。
 //
@@ -701,8 +719,8 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 		runtimeProgressSink(taskID, runtimeEventStateFailed, 0, downloadErr.Code)
 		return download.TaskAccepted{}, downloadErr
 	}
-	// 下载完成：再上报一次，确保进度条停在 100% 而不是被节流吞掉的中间值。
-	progress.report(runtimeEventStateDownloading, "")
+	// 文件传输结束；后面的校验、解压和写入不是下载，也还不是完成。
+	progress.report(runtimeEventStateCommitting, "")
 
 	// SHA-256 必须匹配：Adoptium 的校验值是 SHA-256，绝不能塞进 sha1 字段。
 	// 校验不通过属于「源端给了错文件」，重试也只会再拿到同一份坏文件，故不可重试。
@@ -744,7 +762,6 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 		return download.TaskAccepted{}, newInputError(ErrorCodeRuntimeUnpack, messageRuntimeArchiveExecutableMissing)
 	}
 
-	progress.report(runtimeEventStateCommitting, "")
 	if removeErr := os.RemoveAll(finalDir); removeErr != nil {
 		cleanupRuntimeStaging(stagingRoot)
 		return download.TaskAccepted{}, newSystemError(ErrorCodeRuntimeInstall, messageRuntimeCommitFailed, false)
@@ -885,22 +902,50 @@ func downloadSourceArchive(
 
 	var lastErr *AppError
 	for _, candidate := range candidates {
+		candidateHost := download.HostOf(candidate)
 		if appErr := spec.ValidateDownloadURL(candidate); appErr != nil {
 			lastErr = appErr
 			continue
+		}
+		progressBefore := int64(0)
+		if progress != nil {
+			progressBefore = progress.doneBytes
 		}
 		writer, openErr := sink.Open(ctx, task, 0, true)
 		if openErr != nil {
 			return newSystemError(ErrorCodeRuntimeInstall, messageRuntimeStagingFailed, false)
 		}
-		appErr := fetchSourceArchiveInto(ctx, client, candidate, writer, expectedSize, progress)
+		actualHost, appErr := fetchSourceArchiveInto(ctx, client, candidate, writer, expectedSize, progress)
 		if appErr == nil {
+			runtimeLog().Info("Java 归档下载来源成功", logging.Fields{
+				Event: "runtime.source.archive_attempt",
+				Attributes: map[string]string{
+					"source": spec.Name,
+					"host":   actualHost,
+				},
+			})
 			return nil
 		}
 		lastErr = appErr
+		if progress != nil {
+			// 失败候选的临时字节已被删除，不应继续计入下一候选的安装进度。
+			progress.doneBytes = progressBefore
+			progress.reportUnthrottled(runtimeEventStateDownloading, "")
+		}
+		runtimeLog().Warn("Java 归档下载来源失败，准备尝试下一来源", logging.Fields{
+			Event:     "runtime.source.archive_attempt",
+			ErrorCode: appErr.Code,
+			Attributes: map[string]string{
+				"source": spec.Name,
+				"host":   candidateHost,
+			},
+		})
 		// 半写文件必须清掉：下一次候选会用 O_TRUNC 重写，但留着脏文件会让
 		// 失败路径下的 staging 更难诊断。
 		_ = os.Remove(archivePath)
+		if ctx.Err() != nil {
+			return lastErr
+		}
 	}
 	if lastErr == nil {
 		lastErr = newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceUnreachable, true)
@@ -915,18 +960,25 @@ func downloadSourceArchive(
 type progressReader struct {
 	reader   io.Reader
 	progress *installProgress
+	onRead   func()
 }
 
 // Read 实现 io.Reader，并把本次读到的字节数计入进度。
 func (r *progressReader) Read(buffer []byte) (int, error) {
 	read, err := r.reader.Read(buffer)
 	if read > 0 {
-		r.progress.addBytes(int64(read))
+		r.onRead()
+		if r.progress != nil {
+			r.progress.addBytes(int64(read))
+		}
 	}
 	return read, err
 }
 
 // fetchSourceArchiveInto 把单个候选地址的归档写入 writer。
+// 连接及响应头由 transport 限时；响应体只要持续收到数据即允许继续下载。
+var sourceArchiveIdleTimeout = 20 * time.Second
+
 func fetchSourceArchiveInto(
 	ctx context.Context,
 	client *http.Client,
@@ -934,26 +986,28 @@ func fetchSourceArchiveInto(
 	writer download.StagingWriter,
 	expectedSize int64,
 	progress *installProgress,
-) *AppError {
+) (string, *AppError) {
 	closeWriter := func() {
 		_ = writer.Close()
 	}
-	request, buildErr := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	attemptCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	request, buildErr := http.NewRequestWithContext(attemptCtx, http.MethodGet, rawURL, nil)
 	if buildErr != nil {
 		closeWriter()
-		return newInputError(ErrorCodeRuntimeSource, messageRuntimeSourceRequestFailed)
+		return "", newInputError(ErrorCodeRuntimeSource, messageRuntimeSourceRequestFailed)
 	}
 	response, doErr := client.Do(request)
 	if doErr != nil {
 		closeWriter()
 		if ctx.Err() != nil {
-			return newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceTimeout, true)
+			return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceTimeout, true)
 		}
 		var redirectErr *sourceRedirectError
 		if errors.As(doErr, &redirectErr) {
-			return newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceRedirectRejected, false)
+			return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceRedirectRejected, false)
 		}
-		return newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceUnreachable, true)
+		return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceUnreachable, true)
 	}
 	defer func() {
 		_ = response.Body.Close()
@@ -963,44 +1017,55 @@ func fetchSourceArchiveInto(
 		closeWriter()
 		// 镜像滞后会造成 404：下一次候选（官方地址）还可能成功，因此标记可重试，
 		// 由 downloadAdoptiumArchive 决定是否换下一个候选。
-		return newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceNotFound, true)
+		return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceNotFound, true)
 	}
 	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500 {
 		closeWriter()
-		return newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceUnreachable, true)
+		return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceUnreachable, true)
 	}
 	if response.StatusCode != http.StatusOK {
 		closeWriter()
-		return newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceStatusFailed, false)
+		return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceStatusFailed, false)
+	}
+	if response.ContentLength > 0 && response.ContentLength != expectedSize {
+		closeWriter()
+		return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceSizeMismatch, true)
 	}
 
 	body := io.LimitReader(response.Body, expectedSize+1)
 	// 读取侧计数：见 progressReader 的说明。
-	var source io.Reader = body
-	if progress != nil {
-		source = &progressReader{reader: body, progress: progress}
-	}
+	idleTimeout := sourceArchiveIdleTimeout
+	idleTimer := time.AfterFunc(idleTimeout, cancel)
+	defer idleTimer.Stop()
+	source := &progressReader{reader: body, progress: progress, onRead: func() { idleTimer.Reset(idleTimeout) }}
 	written, copyErr := io.CopyBuffer(writer, source, make([]byte, adoptiumCopyBufferSize))
 	if copyErr != nil {
 		closeWriter()
-		return newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceUnreachable, true)
+		if attemptCtx.Err() != nil {
+			return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceTimeout, true)
+		}
+		return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceUnreachable, true)
 	}
 	if written > expectedSize {
 		closeWriter()
-		return newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceTooLarge, false)
+		return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceTooLarge, false)
 	}
 	if written != expectedSize {
 		closeWriter()
-		return newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceSizeMismatch, true)
+		return "", newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceSizeMismatch, true)
 	}
 	if flushErr := writer.Flush(); flushErr != nil {
 		closeWriter()
-		return newSystemError(ErrorCodeRuntimeInstall, messageRuntimeStagingFailed, false)
+		return "", newSystemError(ErrorCodeRuntimeInstall, messageRuntimeStagingFailed, false)
 	}
 	if closeErr := writer.Close(); closeErr != nil {
-		return newSystemError(ErrorCodeRuntimeInstall, messageRuntimeStagingFailed, false)
+		return "", newSystemError(ErrorCodeRuntimeInstall, messageRuntimeStagingFailed, false)
 	}
-	return nil
+	host := download.HostOf(rawURL)
+	if response.Request != nil && response.Request.URL != nil {
+		host = response.Request.URL.Hostname()
+	}
+	return host, nil
 }
 
 // GetRuntimeSourceInfo 返回某个 Java 大版本在第三方来源上的最新构建信息。
@@ -1021,15 +1086,17 @@ func GetRuntimeSourceInfo(major int) (RuntimeSourceInfo, *AppError) {
 		Arch:          release.Arch,
 		SizeBytes:     release.SizeBytes,
 		SHA256:        release.SHA256,
-		DownloadHosts: buildDownloadHosts(adoptiumMirrorEnabled()),
+		DownloadHosts: buildDownloadHosts(adoptiumDownloadCandidates(release, adoptiumMirrorEnabled())),
 	}, nil
 }
 
 // buildDownloadHosts 返回候选来源的 host 列表（不放完整地址）。
-func buildDownloadHosts(mirrorEnabled bool) []string {
-	hosts := []string{adoptiumOfficialHost}
-	if mirrorEnabled {
-		hosts = append(hosts, adoptiumMirrorHost)
+func buildDownloadHosts(candidates []string) []string {
+	hosts := make([]string, 0, len(candidates))
+	for _, candidate := range candidates {
+		if host := download.HostOf(candidate); host != "" {
+			hosts = append(hosts, host)
+		}
 	}
 	return hosts
 }
@@ -1162,14 +1229,4 @@ func sortRuntimeUpdates(items []RuntimeUpdateInfo) {
 		}
 		return items[left].RuntimeID < items[right].RuntimeID
 	})
-}
-
-// readMirrorEnabledSetting 读取镜像开关（D-57）。
-//
-// 唯一读法是下载模块的 Provider：装配层把设置服务里的
-// `download.mirrorEnabled` 包成函数注入 internal/download，
-// 本包（以及下载包）都从那里读，避免「自己再开一次数据库读同一个 key」的第二套实现。
-// 未注入 Provider 时返回 false——镜像默认关闭是安全默认。
-func readMirrorEnabledSetting() bool {
-	return download.MirrorEnabledFromProvider()
 }

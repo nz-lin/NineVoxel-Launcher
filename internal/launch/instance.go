@@ -54,6 +54,7 @@ var (
 	resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) {
 		return InstanceLaunchConfig{}, errors.New("实例启动解析器尚未初始化")
 	}
+	resolveInstanceJavaConfig  func(string) (InstanceLaunchConfig, error)
 	resolveSelectedJavaRuntime = func() (string, error) {
 		return "", errors.New("Java 运行时解析器尚未初始化")
 	}
@@ -83,6 +84,11 @@ func SetInstanceLaunchResolver(resolver func(string) (InstanceLaunchConfig, erro
 	if resolver != nil {
 		resolveInstanceLaunchConfig = resolver
 	}
+}
+
+// SetInstanceJavaResolver 注入只读配置解析器，使 Java 预检不触发核心核验或迁移。
+func SetInstanceJavaResolver(resolver func(string) (InstanceLaunchConfig, error)) {
+	resolveInstanceJavaConfig = resolver
 }
 
 // SetJavaRuntimeResolvers injects runtime-ID and selected-runtime resolution.
@@ -156,7 +162,11 @@ func ResolveInstanceJavaReadiness(instanceID string) (JavaReadiness, *Error) {
 	if id == "" {
 		return JavaReadiness{}, newInputError(ErrorCodeLaunchRequest, "请先选择要启动的实例。")
 	}
-	config, err := resolveInstanceLaunchConfig(id)
+	resolver := resolveInstanceJavaConfig
+	if resolver == nil {
+		resolver = resolveInstanceLaunchConfig
+	}
+	config, err := resolver(id)
 	if err != nil {
 		return JavaReadiness{}, newInputError(ErrorCodeLaunchRequest, err.Error())
 	}

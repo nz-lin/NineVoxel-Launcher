@@ -26,17 +26,18 @@ type instanceManifest struct {
 	SchemaVersion int    `json:"schemaVersion"`
 	ID            string `json:"id"`
 	Config
-	JavaVersion          string  `json:"javaVersion,omitempty"`
-	InstallationState    string  `json:"installationState,omitempty"`
-	InstallationProgress float64 `json:"installationProgress,omitempty"`
-	InstallationError    string  `json:"installationError,omitempty"`
-	InstallTaskID        string  `json:"installTaskId,omitempty"`
-	VersionID            string  `json:"versionId,omitempty"`
-	CreatedAtMS          int64   `json:"createdAtMs"`
-	TrashedAtMS          int64   `json:"trashedAtMs,omitempty"`
-	LastPlayedMS         int64   `json:"lastPlayedMs,omitempty"`
-	PlayTimeSeconds      int64   `json:"playTimeSeconds,omitempty"`
-	LastOutcome          string  `json:"lastOutcome,omitempty"`
+	JavaVersion          string             `json:"javaVersion,omitempty"`
+	InstallationState    string             `json:"installationState,omitempty"`
+	InstallationProgress float64            `json:"installationProgress,omitempty"`
+	InstallationError    string             `json:"installationError,omitempty"`
+	InstallationStage    *InstallationStage `json:"installationStage,omitempty"`
+	InstallTaskID        string             `json:"installTaskId,omitempty"`
+	VersionID            string             `json:"versionId,omitempty"`
+	CreatedAtMS          int64              `json:"createdAtMs"`
+	TrashedAtMS          int64              `json:"trashedAtMs,omitempty"`
+	LastPlayedMS         int64              `json:"lastPlayedMs,omitempty"`
+	PlayTimeSeconds      int64              `json:"playTimeSeconds,omitempty"`
+	LastOutcome          string             `json:"lastOutcome,omitempty"`
 	needsRewrite         bool
 }
 
@@ -49,6 +50,7 @@ func manifestFromInstance(item Instance, trashedAtMS int64) instanceManifest {
 		InstallationState:    item.InstallationState,
 		InstallationProgress: item.InstallationProgress,
 		InstallationError:    item.InstallationError,
+		InstallationStage:    item.InstallationStage,
 		InstallTaskID:        item.InstallTaskID,
 		VersionID:            item.VersionID,
 		CreatedAtMS:          item.CreatedAtMS,
@@ -68,6 +70,7 @@ func (m instanceManifest) toInstance(folderPath string) Instance {
 		InstallationState:    m.InstallationState,
 		InstallationProgress: m.InstallationProgress,
 		InstallationError:    m.InstallationError,
+		InstallationStage:    m.InstallationStage,
 		InstallTaskID:        m.InstallTaskID,
 		VersionID:            m.VersionID,
 		CreatedAtMS:          m.CreatedAtMS,

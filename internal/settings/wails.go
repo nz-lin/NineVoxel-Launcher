@@ -106,6 +106,9 @@ type SnapshotDTO struct {
 	// 用户勾选保存后刷新会回到「关闭」，而下载其实已走镜像。
 	DownloadMirrorEnabled bool `json:"downloadMirrorEnabled"`
 
+	// JavaMirrorEnabled 对应 `download.javaMirrorEnabled`，独立于 Minecraft 的镜像开关。
+	JavaMirrorEnabled bool `json:"javaMirrorEnabled"`
+
 	// LaunchJavaPath 对应 `launch.javaPath`：用户显式指定的 Java 可执行文件路径。
 	//
 	// 空串表示未指定，此时启动器只用自己下载安装的运行时，不探测本机 Java。
@@ -201,6 +204,7 @@ func toDTO(source SettingsSnapshot) SnapshotDTO {
 		WindowMaximized:        source.WindowMaximized,
 		UpdateChannel:          source.UpdateChannel,
 		DownloadMirrorEnabled:  source.DownloadMirrorEnabled,
+		JavaMirrorEnabled:      source.JavaMirrorEnabled,
 		LaunchJavaPath:         source.LaunchJavaPath,
 		LaunchMaxMemoryMb:      source.LaunchMaxMemoryMb,
 		LaunchMinMemoryMb:      source.LaunchMinMemoryMb,

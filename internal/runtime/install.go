@@ -285,7 +285,6 @@ func fetchRuntimeDocument(ctx context.Context, rawURL string, maxBytes int) ([]b
 // runtimeTransferFactory 构造传输函数，测试可替换。
 var runtimeTransferFactory = func(stagingRoot string) download.TransferFunc {
 	transport := download.NewHTTPTransport(download.HTTPTransportOptions{
-		Registry:   runtimeSourceRegistry(),
 		Sink:       &runtimeStagingSink{stagingRoot: stagingRoot},
 		Logger:     runtimeTransportLogger{},
 		AppVersion: runtimeAppVersionForTransport,
@@ -421,6 +420,12 @@ func (p *installProgress) report(state, errorCode string) {
 		progress = 1
 	}
 	runtimeProgressSink(p.taskID, state, progress, errorCode)
+}
+
+// reportUnthrottled 在候选切换后立即同步回退后的真实进度。
+func (p *installProgress) reportUnthrottled(state, errorCode string) {
+	p.lastEmitMs = p.now() - runtimeProgressThrottleMs
+	p.report(state, errorCode)
 }
 
 // InstallRuntime 安装官方 Java Runtime。

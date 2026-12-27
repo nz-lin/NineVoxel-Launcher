@@ -1,5 +1,5 @@
 import { errorMessage } from '../services/errors'
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Settings,
   Cpu,
@@ -111,6 +111,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   selectedInstanceId
 }) => {
   const [localSettings, setLocalSettings] = useState<LauncherSettings>(settings);
+  /** 最大堆内存输入草稿；只有确认有效后才写入设置。 */
+  const [maxMemoryDraft, setMaxMemoryDraft] = useState(String(settings.maxMemoryMb));
+  /** 最近一次已提交的最大内存，用于避免 Enter + blur 双重保存。 */
+  const savedMaxMemoryRef = useRef(settings.maxMemoryMb);
+  /** 最小堆内存输入草稿；只接受不超过最大堆内存的有效值。 */
+  const [minMemoryDraft, setMinMemoryDraft] = useState(String(settings.minMemoryMb));
+  const savedMinMemoryRef = useRef(settings.minMemoryMb);
+  const [memoryError, setMemoryError] = useState('');
   const [savedBadge, setSavedBadge] = useState(false);
   /** 核心重建的确认框、进行状态与结果提示。 */
   const [confirmRebuildOpen, setConfirmRebuildOpen] = useState(false);
@@ -141,8 +149,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // 否则滑块 thumb 会跑到轨道外面。
   // 兜底：上游任何一环给出非有限值（旧快照、脏数据、HMR 混合状态）时，
   // 回落默认值，绝不让 NaN 泄漏到界面。
-  const storedMemoryMb = Number.isFinite(localSettings.maxMemoryMb)
-    ? localSettings.maxMemoryMb
+  const previewMemoryMb = Number(maxMemoryDraft);
+  const storedMemoryMb = Number.isInteger(previewMemoryMb) && previewMemoryMb >= MIN_MEMORY_MB && previewMemoryMb <= memoryCeilingMb
+    ? previewMemoryMb
+    : Number.isFinite(localSettings.maxMemoryMb) ? localSettings.maxMemoryMb
     : FALLBACK_MAX_MEMORY_MB;
   const memoryValueMb = Math.min(Math.max(storedMemoryMb, MIN_MEMORY_MB), memoryCeilingMb);
 
@@ -150,7 +160,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   // 应当以库里的值为准，而不是停留在初始默认值。
   useEffect(() => {
     setLocalSettings(settings);
+    setMaxMemoryDraft(String(settings.maxMemoryMb));
+    savedMaxMemoryRef.current = settings.maxMemoryMb;
+    setMinMemoryDraft(String(settings.minMemoryMb));
+    savedMinMemoryRef.current = settings.minMemoryMb;
   }, [settings]);
+
+  useEffect(() => {
+    if (!saveError) return;
+    // 持久化失败后允许用户再次提交相同数值，不能把失败请求当作已保存。
+    savedMaxMemoryRef.current = settings.maxMemoryMb;
+    savedMinMemoryRef.current = settings.minMemoryMb;
+  }, [saveError, settings.maxMemoryMb, settings.minMemoryMb]);
 
   // 只在后端确认写入成功（时间戳变化）后才提示「已自动保存」。
   // 早先用 saving 的 true→false 边沿判定，两次 setState 被 React 合并时
@@ -167,6 +188,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleSave = (updated: LauncherSettings) => {
     setLocalSettings(updated);
     onUpdateSettings(updated);
+  };
+
+  /** 校验并保存全局最大堆内存，避免空串或 NaN 进入设置库。 */
+  const saveMaxMemory = (raw: string) => {
+    const value = Number(raw);
+    const lowerBound = Math.max(MIN_MEMORY_MB, localSettings.minMemoryMb);
+    if (!Number.isInteger(value) || value < lowerBound || value > memoryCeilingMb) {
+      setMaxMemoryDraft(String(savedMaxMemoryRef.current));
+      setMemoryError(`最大内存必须在 ${lowerBound}–${memoryCeilingMb} MB 之间。`);
+      return;
+    }
+    setMemoryError('');
+    setMaxMemoryDraft(String(value));
+    if (value === savedMaxMemoryRef.current) return;
+    savedMaxMemoryRef.current = value;
+    handleSave({ ...localSettings, maxMemoryMb: value });
+  };
+
+  /** 保存最小堆内存并确保不超过当前最大堆内存。 */
+  const saveMinMemory = (raw: string) => {
+    const value = Number(raw);
+    const upperBound = Math.min(memoryCeilingMb, localSettings.maxMemoryMb);
+    if (!Number.isInteger(value) || value < 512 || value > upperBound) {
+      setMinMemoryDraft(String(savedMinMemoryRef.current));
+      setMemoryError(`内存下限必须在 512–${upperBound} MB 之间。`);
+      return;
+    }
+    setMemoryError('');
+    setMinMemoryDraft(String(value));
+    if (value === savedMinMemoryRef.current) return;
+    savedMinMemoryRef.current = value;
+    handleSave({ ...localSettings, minMemoryMb: value });
   };
 
   // 重建期间订阅后端进度事件；不在重建时不解绑也行，但常驻订阅会为
@@ -266,18 +319,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </h1>
           <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
-            仅主题、Java 路径、默认最大内存与下载镜像开关会写入设置库；标注「尚未支持」的控件不会生效也不会保存。
+            更改会自动保存；暂不可用的选项会标明。
           </p>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-semibold">
-              来源：global 全局设置（SQLite 持久化，启动时读取）
-            </span>
-            {unsupportedFields.length > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-semibold">
-                temporary / 尚未支持：{unsupportedFields.join('、')}（仅本次会话，不保存）
-              </span>
-            )}
-          </div>
         </div>
       </div>
 
@@ -287,9 +330,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="flex items-center gap-2.5">
             <Palette className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">界面主题外观 (Theme Appearance)</h2>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">主题</h2>
               <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                支持深色（Dark）与浅色（Light）模式即时无缝切换
+                选择深色或浅色主题
               </p>
             </div>
           </div>
@@ -359,9 +402,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex items-center gap-2.5">
               <Coffee className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">Java Runtime 独立隔离环境</h2>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">Java 运行时</h2>
                 <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  本地存储目录: <code className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">数据根/runtimes/</code>
+                  启动器会自动管理已安装的 Java。
                 </p>
               </div>
             </div>
@@ -379,7 +422,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
               >
                 <Coffee className="w-3.5 h-3.5" />
-                <span>进入 Java 管理中心</span>
+                <span>管理 Java</span>
               </button>
             </div>
           </div>
@@ -427,7 +470,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="accent-emerald-500"
               />
               <span>
-                启动游戏时若缺失指定大版本 Java，自动从镜像源静默下载到 javaruntime/
+                缺少所需 Java 版本时自动下载
                 {unsupported.has('autoDownloadJava') && <em className="ml-2 not-italic text-amber-600 dark:text-amber-400">尚未支持（仅本次会话）</em>}
               </span>
             </label>
@@ -440,42 +483,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex items-center gap-2.5">
               <HardDrive className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">多实例沙盒存储路径</h2>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">游戏数据文件夹</h2>
                 <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  每个实例在此目录下拥有专属隔离文件夹，存档、模组、配置相互独立
+                  实例、存档、模组和设置保存在这里
                 </p>
               </div>
             </div>
 
-            <button
-              onClick={() => onOpenFolder(localSettings.instancesDirectory)}
-              disabled={unsupported.has('instancesDirectory')}
-              className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-400" />
-              <span>打开 instances 文件夹</span>
-            </button>
-          </div>
-
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-between text-xs">
-            <div className="space-y-0.5 font-mono">
-              <span className="text-slate-500 dark:text-neutral-400">实例根目录: </span>
-              <span className="text-slate-800 dark:text-neutral-200 font-semibold">{localSettings.instancesDirectory}</span>
-            </div>
-            <span className="text-[11px] text-slate-500 dark:text-neutral-500">
-              {unsupported.has('instancesDirectory') ? '尚未支持修改（当前为设计占位）' : '实例独立核心目录'}
-            </span>
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
-            <p>
-              每个实例默认拥有独立的 core 目录（versions、loaders、libraries、assets、core-index）；
-              启动只读取实例自己的核心，数据根下的核心目录仅作为下载缓存。
-            </p>
-            <p>
-              删除实例不会立即释放核心磁盘空间：版本目录会保留到没有实例引用为止，
-              可用下方「清理未使用核心」手动回收。
-            </p>
+            <p>每个实例都有自己的游戏文件、存档和设置。文件夹位置暂不支持更改。</p>
+            <p>删除实例后，未被其他实例使用的文件可在下方清理。</p>
           </div>
         </div>
 
@@ -570,7 +589,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="flex items-center gap-2.5">
             <Cpu className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">默认内存分配与 JVM 垃圾回收优化</h2>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">内存与 JVM</h2>
               <p className="text-[11px] text-slate-500 dark:text-neutral-400">
                 {totalMemoryMb && totalMemoryMb > 0
                   ? `本机物理内存总计: ${totalMemoryMb} MB (${(totalMemoryMb / 1024).toFixed(1)} GB)`
@@ -581,26 +600,47 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-xs text-slate-700 dark:text-neutral-300 font-semibold">全局默认最大分配内存</span>
-              <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                {memoryValueMb} MB ({(memoryValueMb / 1024).toFixed(1)} GB)
-              </span>
+                <label htmlFor="global-max-memory" className="text-xs text-slate-700 dark:text-neutral-300 font-semibold">最大内存</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="global-max-memory"
+                    type="number"
+                    min={MIN_MEMORY_MB}
+                    max={memoryCeilingMb}
+                    step={1}
+                    inputMode="numeric"
+                    value={maxMemoryDraft}
+                    onChange={(event) => setMaxMemoryDraft(event.currentTarget.value)}
+                    onBlur={(event) => saveMaxMemory(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        saveMaxMemory(event.currentTarget.value);
+                        event.currentTarget.blur();
+                      }
+                    }}
+                    aria-label="最大内存（MB）"
+                    className="w-28 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono text-slate-800 dark:text-neutral-200"
+                  />
+                  <span className="font-mono text-[11px] text-slate-500 dark:text-neutral-400">MB / {(memoryValueMb / 1024).toFixed(1)} GB</span>
+                </div>
             </div>
 
             {/* 拖动过程中只更新本地草稿：range 每移动一格都会触发 onChange，
                 若每格都写设置库，拖一次会产生几十次写入。松手或键盘抬起时才落盘。 */}
             <input
               type="range"
+              aria-label="调整最大内存"
               min={MIN_MEMORY_MB}
               max={memoryCeilingMb}
-              step="512"
+              step={1}
               value={memoryValueMb}
-              onChange={(e) => setLocalSettings({ ...localSettings, maxMemoryMb: Number(e.target.value) })}
+              onChange={(e) => setMaxMemoryDraft(e.currentTarget.value)}
               onPointerUp={(e) =>
-                handleSave({ ...localSettings, maxMemoryMb: Number(e.currentTarget.value) })
+                saveMaxMemory(e.currentTarget.value)
               }
               onKeyUp={(e) =>
-                handleSave({ ...localSettings, maxMemoryMb: Number(e.currentTarget.value) })
+                saveMaxMemory(e.currentTarget.value)
               }
               className="w-full accent-emerald-500 cursor-pointer"
             />
@@ -608,7 +648,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             {/* 刻度按真实数值比例定位；首尾贴边，避免文字被容器裁掉。 */}
             <div className="relative h-4">
               {memoryTicks.map((tick, index) => {
-                const ratio = (tick.mb - MIN_MEMORY_MB) / (memoryCeilingMb - MIN_MEMORY_MB);
+                const ratio = (tick.mb - MIN_MEMORY_MB) / Math.max(1, memoryCeilingMb - MIN_MEMORY_MB);
                 const shift =
                   index === 0
                     ? 'translateX(0)'
@@ -631,32 +671,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {/* 最小内存下限：与全局/实例内存配合，低于下限时启动前提升 */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-neutral-800 text-xs">
             <div>
-              <span className="text-slate-700 dark:text-neutral-200 font-semibold">最小内存下限（MiB）</span>
-              <span className="ml-2 text-[10px] text-slate-500 dark:text-neutral-500">来源：global · 启动时生效</span>
+              <label htmlFor="global-min-memory" className="text-slate-700 dark:text-neutral-200 font-semibold">内存分配下限（MB）</label>
+              <p className="text-slate-500 dark:text-neutral-400">低于此值的内存设置会在启动时提高至此值。</p>
             </div>
             <input
+              id="global-min-memory"
               type="number"
               min={512}
-              max={memoryCeilingMb}
-              step={512}
-              value={Number.isFinite(localSettings.minMemoryMb) ? localSettings.minMemoryMb : 2048}
+              max={Math.min(memoryCeilingMb, localSettings.maxMemoryMb)}
+              step={1}
+              value={minMemoryDraft}
               disabled={unsupported.has('minMemoryMb')}
-              onChange={(e) => setLocalSettings({ ...localSettings, minMemoryMb: Number(e.target.value) })}
-              onBlur={(e) => handleSave({ ...localSettings, minMemoryMb: Number(e.currentTarget.value) })}
+              onChange={(event) => setMinMemoryDraft(event.currentTarget.value)}
+              onBlur={(event) => saveMinMemory(event.currentTarget.value)}
+              onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
               className="w-28 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono text-slate-800 dark:text-neutral-200 disabled:opacity-50"
             />
           </div>
+          {memoryError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{memoryError}</p>}
 
           {/* JVM Presets */}
           <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-neutral-800">
             <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block">
-              垃圾收集器预设 (GC Preset)
+              JVM 预设
               {unsupported.has('jvmPreset') && <span className="ml-2 font-normal text-amber-600 dark:text-amber-400">尚未支持（仅本次会话）</span>}
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {[
                 { id: 'aikar' as const, name: "Aikar's Flags", desc: '经典 Minecraft 调优，稳定帧率' },
-                { id: 'zgc' as const, name: 'Generational ZGC', desc: 'Java 21 现代化低延迟，停顿 <1ms' },
+                { id: 'zgc' as const, name: 'Generational ZGC', desc: '需要兼容的 Java 版本' },
                 { id: 'standard' as const, name: '标准 G1GC', desc: '官方默认回收策略' },
               ].map((preset) => (
                 <button
@@ -683,33 +726,57 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="flex items-center gap-2.5">
             <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">下载源与网络镜像</h2>
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">选择距离您网络延迟最低的资源同步线路</p>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">下载源</h2>
+              <p className="text-[11px] text-slate-500 dark:text-neutral-400">优先使用所选来源，无法获取时回退到官方源；不同资源可能使用各自的发布渠道。</p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {[
-              { id: 'bmclapi' as const, name: 'BMCLAPI 智能镜像', speed: '5-15 ms', desc: '中国大陆多线 BGP 节点 (推荐)' },
-              { id: 'official' as const, name: 'Mojang 官方源', speed: '120-180 ms', desc: '官方全量资源库，海外直连' },
-            ].map((src) => (
-              <div
-                key={src.id}
-                onClick={() => handleSave({ ...localSettings, downloadSource: src.id })}
-                className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
+          <fieldset disabled={saving} className="disabled:opacity-60">
+            <legend className="mb-2 text-xs font-semibold text-slate-800 dark:text-neutral-200">Minecraft 文件</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { id: 'bmclapi' as const, name: 'BMCLAPI 优先', desc: '优先尝试支持的镜像资源，未收录或失败时回退到官方源' },
+                { id: 'official' as const, name: '仅官方源', desc: '使用 Minecraft 文件各自的官方地址' },
+              ].map((src) => (
+                <label key={src.id} className={`flex items-start gap-2.5 p-3.5 rounded-xl border cursor-pointer transition-all ${
                   localSettings.downloadSource === src.id
                     ? 'bg-emerald-500/15 border-emerald-500/50 ring-1 ring-emerald-500/20'
                     : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800 dark:text-neutral-200">{src.name}</span>
-                  <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold">{src.speed}</span>
-                </div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1">{src.desc}</div>
-              </div>
-            ))}
-          </div>
+                }`}>
+                  <input type="radio" name="minecraft-download-source" checked={localSettings.downloadSource === src.id}
+                    onChange={() => handleSave({ ...localSettings, downloadSource: src.id })} className="mt-0.5 accent-emerald-500" />
+                  <span>
+                    <span className="block text-xs font-bold text-slate-800 dark:text-neutral-200">{src.name}</span>
+                    <span className="block text-[11px] text-slate-500 dark:text-neutral-400 mt-1">{src.desc}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset disabled={saving} className="disabled:opacity-60">
+            <legend className="mb-2 text-xs font-semibold text-slate-800 dark:text-neutral-200">Java 下载源（Adoptium / Temurin）</legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { id: 'official' as const, name: '官方发布源（默认）', desc: '从 GitHub Releases 下载 Adoptium 的官方归档' },
+                { id: 'tuna' as const, name: '清华 TUNA 优先', desc: '优先尝试清华镜像；不可用时回退到官方发布源' },
+              ].map((src) => (
+                <label key={src.id} className={`flex items-start gap-2.5 p-3.5 rounded-xl border cursor-pointer transition-all ${
+                  localSettings.javaDownloadSource === src.id
+                    ? 'bg-emerald-500/15 border-emerald-500/50 ring-1 ring-emerald-500/20'
+                    : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+                }`}>
+                  <input type="radio" name="java-download-source" checked={localSettings.javaDownloadSource === src.id}
+                    onChange={() => handleSave({ ...localSettings, javaDownloadSource: src.id })} className="mt-0.5 accent-emerald-500" />
+                  <span>
+                    <span className="block text-xs font-bold text-slate-800 dark:text-neutral-200">{src.name}</span>
+                    <span className="block text-[11px] text-slate-500 dark:text-neutral-400 mt-1">{src.desc}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] text-slate-500 dark:text-neutral-400">只影响新的 Adoptium 归档下载，与 BMCLAPI 无关。其他 Java 发行版使用各自的发布源。</p>
+          </fieldset>
         </div>
 
         {/* Section 5: Window & Behavior */}
@@ -717,8 +784,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="flex items-center gap-2.5">
             <Monitor className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">游戏视窗与启动器行为</h2>
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">控制游戏启动时的分辨率以及启动器后台状态</p>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">启动选项</h2>
+              <p className="text-[11px] text-slate-500 dark:text-neutral-400">设置游戏窗口和启动器行为</p>
             </div>
           </div>
 
@@ -746,7 +813,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </label>
 
             <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-700 dark:text-neutral-300">
-              <span className="font-semibold">游戏窗口分辨率 <span className="ml-1 font-normal text-[10px] text-slate-500 dark:text-neutral-500">来源：global · 启动时作为 --width/--height</span></span>
+              <span className="font-semibold">游戏窗口分辨率</span>
               <label className="flex items-center gap-1.5">
                 <span className="text-slate-500 dark:text-neutral-400">宽</span>
                 <input
@@ -817,4 +884,3 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     </div>
   );
 };
-

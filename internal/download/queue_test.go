@@ -158,7 +158,7 @@ func (c *concurrencyTracker) Peak() int {
 	return c.peak
 }
 
-// TestPerHostConcurrencyLimit 投 10 个同主机任务，同时运行数不得超过 2。
+// TestPerHostConcurrencyLimit 投 10 个同主机任务，动态窗口可升高但不超过 4。
 func TestPerHostConcurrencyLimit(t *testing.T) {
 	tracker := &concurrencyTracker{}
 	items := make([]PlanItem, 0, 10)
@@ -176,7 +176,7 @@ func TestPerHostConcurrencyLimit(t *testing.T) {
 		Transfer: func(context.Context, Task) TransferResult {
 			tracker.enter()
 			defer tracker.exit()
-			time.Sleep(2 * time.Millisecond)
+			time.Sleep(12 * time.Millisecond)
 			return TransferResult{Downloaded: 16, TotalSize: 16}
 		},
 	})
@@ -188,12 +188,14 @@ func TestPerHostConcurrencyLimit(t *testing.T) {
 	if len(children) != 10 {
 		t.Fatalf("子任务数量 = %d，期望 10", len(children))
 	}
-	if peak := tracker.Peak(); peak > 2 {
-		t.Fatalf("同主机并发峰值 = %d，超过上限 2", peak)
+	if peak := tracker.Peak(); peak > defaultPerHostConcurrency {
+		t.Fatalf("同主机并发峰值 = %d，超过上限 %d", peak, defaultPerHostConcurrency)
+	} else if peak <= initialPerHostConcurrency {
+		t.Fatalf("同主机并发峰值 = %d，成功后应能动态升高", peak)
 	}
 }
 
-// TestGlobalConcurrencyLimit 投 10 个不同主机任务，同时运行数不得超过 4。
+// TestGlobalConcurrencyLimit 投 10 个不同主机任务，同时运行数不得超过 8。
 func TestGlobalConcurrencyLimit(t *testing.T) {
 	tracker := &concurrencyTracker{}
 	items := make([]PlanItem, 0, 10)
@@ -220,11 +222,66 @@ func TestGlobalConcurrencyLimit(t *testing.T) {
 		t.Fatalf("入队失败：%s", enqueueErr.Code)
 	}
 	waitForAllChildrenTerminal(t, queue, 10*time.Second)
-	if peak := tracker.Peak(); peak > 4 {
-		t.Fatalf("全局并发峰值 = %d，超过上限 4", peak)
+	if peak := tracker.Peak(); peak > defaultGlobalConcurrency {
+		t.Fatalf("全局并发峰值 = %d，超过上限 %d", peak, defaultGlobalConcurrency)
 	}
 	if peak := tracker.Peak(); peak < 2 {
 		t.Fatalf("并发峰值 = %d，调度几乎串行，说明闸门实现有误", peak)
+	}
+}
+
+func TestAdaptiveConcurrencyIsBoundedAndRespondsToResults(t *testing.T) {
+	queue := NewQueue(QueueOptions{GlobalConcurrency: defaultGlobalConcurrency + 20})
+	hostWindow := func(host string) int {
+		queue.mu.Lock()
+		defer queue.mu.Unlock()
+		return queue.hostConcurrencyLocked(host)
+	}
+	if queue.options.GlobalConcurrency != defaultGlobalConcurrency {
+		t.Fatalf("全局硬上限 = %d，期望被限制到 %d", queue.options.GlobalConcurrency, defaultGlobalConcurrency)
+	}
+	if queue.adaptiveConcurrency != initialGlobalConcurrency {
+		t.Fatalf("初始并发 = %d，期望 %d", queue.adaptiveConcurrency, initialGlobalConcurrency)
+	}
+
+	for range defaultGlobalConcurrency {
+		queue.observeTransferSuccess("host-a.example")
+	}
+	if queue.adaptiveConcurrency != defaultGlobalConcurrency {
+		t.Fatalf("连续成功后的并发 = %d，期望封顶 %d", queue.adaptiveConcurrency, defaultGlobalConcurrency)
+	}
+	if got := hostWindow("host-a.example"); got != defaultPerHostConcurrency {
+		t.Fatalf("host A 并发 = %d，期望封顶 %d", got, defaultPerHostConcurrency)
+	}
+	if got := hostWindow("host-b.example"); got != initialPerHostConcurrency {
+		t.Fatalf("host B 不应跟着 A 的成功升高，实际 %d", got)
+	}
+
+	queue.observeTransferFailure("host-a.example")
+	if queue.adaptiveConcurrency != defaultGlobalConcurrency/2 {
+		t.Fatalf("可重试失败后的并发 = %d，期望减半到 %d", queue.adaptiveConcurrency, defaultGlobalConcurrency/2)
+	}
+	if got := hostWindow("host-a.example"); got != defaultPerHostConcurrency/2 {
+		t.Fatalf("host A 失败后并发 = %d，期望减半到 %d", got, defaultPerHostConcurrency/2)
+	}
+	if got := hostWindow("host-b.example"); got != initialPerHostConcurrency {
+		t.Fatalf("host A 的失败不应压低 host B，并发为 %d", got)
+	}
+	for range 10 {
+		queue.observeTransferFailure("host-a.example")
+	}
+	if queue.adaptiveConcurrency != 1 {
+		t.Fatalf("连续失败后的并发 = %d，期望保留最小值 1", queue.adaptiveConcurrency)
+	}
+	if got := hostWindow("host-a.example"); got != 1 {
+		t.Fatalf("host A 连续失败后的并发 = %d，期望保留最小值 1", got)
+	}
+	queue.observeTransferSuccess("host-a.example")
+	if queue.adaptiveConcurrency != 2 {
+		t.Fatalf("成功恢复后的并发 = %d，期望逐步增加到 2", queue.adaptiveConcurrency)
+	}
+	if got := hostWindow("host-a.example"); got != 2 {
+		t.Fatalf("host A 成功恢复后的并发 = %d，期望逐步增加到 2", got)
 	}
 }
 

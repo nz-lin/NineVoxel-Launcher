@@ -1456,6 +1456,62 @@ func TestBuildPlanIncludesDefaultResolutionWarning(t *testing.T) {
 	}
 }
 
+// TestBuildPlanReplacesLoaderWindowArguments 验证加载器参数与启动器窗口设置不会重复。
+func TestBuildPlanReplacesLoaderWindowArguments(t *testing.T) {
+	root := t.TempDir()
+	id := "neoforge-test"
+	writeVersionJSON(t, root, id, `{"id":"neoforge-test","type":"release","mainClass":"Main","arguments":{"game":["--width","854","--height","480","--launchTarget","forge_client"]}}`)
+	writeClientJar(t, root, id, id)
+
+	merged := &mergedVersion{
+		ID: id, MainClass: "Main", ClientJarID: id,
+		GameArguments: []json.RawMessage{[]byte(`"--width"`), []byte(`"854"`), []byte(`"--height"`), []byte(`"480"`), []byte(`"--launchTarget"`), []byte(`"forge_client"`)},
+	}
+	plan, planErr := buildLaunchPlan(root, root, id, merged, nil, []string{"--width", "854", "--height", "480"})
+	if planErr != nil {
+		t.Fatalf("构建计划失败：%v", planErr)
+	}
+
+	widthCount, heightCount, targetCount := 0, 0, 0
+	values := make([]string, 0, len(plan.GameArguments))
+	for _, argument := range plan.GameArguments {
+		values = append(values, argument.Value)
+		if argument.Value == "--width" {
+			widthCount++
+		}
+		if argument.Value == "--height" {
+			heightCount++
+		}
+		if argument.Value == "--launchTarget" {
+			targetCount++
+		}
+	}
+	if widthCount != 1 || heightCount != 1 {
+		t.Fatalf("窗口参数必须各出现一次，实际 game args = %v", values)
+	}
+	if targetCount != 1 || !strings.Contains(strings.Join(values, " "), "forge_client") {
+		t.Fatalf("Forge/NeoForge launchTarget 不应被移除，实际 game args = %v", values)
+	}
+}
+
+func TestWithoutResolutionArgumentsDoesNotDropLoaderOptionWhenValueMissing(t *testing.T) {
+	parts := []ArgumentPart{
+		{Value: "--width"},
+		{Value: "--launchTarget"},
+		{Value: "forge_client"},
+		{Value: "--height"},
+		{Value: "480"},
+	}
+	got := withoutResolutionArguments(parts)
+	values := make([]string, 0, len(got))
+	for _, part := range got {
+		values = append(values, part.Value)
+	}
+	if strings.Join(values, " ") != "--launchTarget forge_client" {
+		t.Fatalf("缺少宽度值时不得吞掉加载器参数，实际 %v", values)
+	}
+}
+
 // TestBuildPlanRejectsInvalidResolutionOverride 验证非法分辨率覆盖返回 LAUNCH_ARGS_001。
 func TestBuildPlanRejectsInvalidResolutionOverride(t *testing.T) {
 	root := t.TempDir()

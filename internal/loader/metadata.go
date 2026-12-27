@@ -419,6 +419,14 @@ func fetchMetadataDocument(ctx context.Context, root string, kind Kind, minecraf
 	return body, false, nil
 }
 
+type metadataHTTPStatusError struct {
+	status int
+}
+
+func (e *metadataHTTPStatusError) Error() string {
+	return fmt.Sprintf("加载器官方服务返回异常状态 %d。", e.status)
+}
+
 func fetchMetadataBytes(ctx context.Context, endpoint string, maxBytes int64) ([]byte, error) {
 	requestCtx, cancel := context.WithTimeout(ctx, metadataRequestTimeout)
 	defer cancel()
@@ -434,7 +442,7 @@ func fetchMetadataBytes(ctx context.Context, endpoint string, maxBytes int64) ([
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("加载器官方服务返回异常状态 %d。", response.StatusCode)
+		return nil, &metadataHTTPStatusError{status: response.StatusCode}
 	}
 	if response.ContentLength > maxBytes {
 		return nil, errors.New("加载器官方响应超出允许大小。")

@@ -58,7 +58,7 @@ const (
 
 	// OfficialAssetObjectBaseURL 是官方资源对象的基址。
 	//
-	// 本常量只用于**拼接 URL 字符串**，不做任何网络请求；白名单校验
+	// 本常量只用于**拼接 URL 字符串**，不做任何网络请求；HTTPS 校验
 	// 由 `artifact` 与下载源层（P3-05）负责。镜像重写属于 P3-05 的
 	// SourceRegistry，本文件不感知。
 	OfficialAssetObjectBaseURL = "https://resources.download.minecraft.net/"

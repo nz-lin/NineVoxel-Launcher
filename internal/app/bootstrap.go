@@ -104,8 +104,6 @@ func RegisterDownloadService(in Bootstrap) Bootstrap {
 	// 是一个闭包，读的是设置服务的内存快照（不做磁盘 IO），因此下载在每次
 	// 选择候选地址前调用它都能拿到用户最新的开关值。
 	//
-	// 注入必须在注册服务之前完成：runtime 包（P3-14）的镜像判断也读同一个
-	// Provider，两处共用一份读法，不留第二套「自己开数据库读 key」的实现。
 	download.SetMirrorEnabledProvider(func() bool {
 		return settings.BoolSetting(settings.KeyDownloadMirrorEnabled, false)
 	})
@@ -134,6 +132,10 @@ func RegisterRuntimeService(in Bootstrap) Bootstrap {
 	// 因此用户改完设置后下一次探测就能看到新值。
 	runtime.SetPreferredJavaPathProvider(func() string {
 		return settings.StringSetting(settings.KeyLaunchJavaPath, "")
+	})
+	// Adoptium 归档使用独立的设置；不改变 Minecraft 的 BMCLAPI 开关。
+	runtime.SetJavaMirrorEnabledProvider(func() bool {
+		return settings.BoolSetting(settings.KeyJavaMirrorEnabled, false)
 	})
 
 	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService、
@@ -198,7 +200,14 @@ func Options(in Bootstrap) application.Options {
 	// version -> launch 的既有依赖形成环。绝对游戏目录与 Java 路径只在
 	// 后端闭包内流转。
 	launch.SetInstanceLaunchResolver(func(instanceID string) (launch.InstanceLaunchConfig, error) {
-		config, err := instance.ResolveLaunchConfig(instanceID)
+		config, err := instance.ResolveLaunchConfigForStart(instanceID)
+		if err != nil {
+			return launch.InstanceLaunchConfig{}, err
+		}
+		return instanceToLaunchConfig(config), nil
+	})
+	launch.SetInstanceJavaResolver(func(instanceID string) (launch.InstanceLaunchConfig, error) {
+		config, err := instance.ResolveJavaLaunchConfig(instanceID)
 		if err != nil {
 			return launch.InstanceLaunchConfig{}, err
 		}

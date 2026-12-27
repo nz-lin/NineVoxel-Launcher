@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,9 @@ import (
 // 已完整安装的版本直接复用：核心版本由所有实例共用，因此「复制 5 个同版本
 // 实例」只应付一次安装代价。复用判据是核心安装清单（见 coreinstall.go）。
 func (s *InstanceService) install(ctx context.Context, item Instance) error {
+	if err := s.reportInstallationStage(item.ID, installResolving, 0, 0, 0); err != nil {
+		return err
+	}
 	kind, err := loader.ParseKind(item.Loader)
 	if err != nil {
 		return err
@@ -53,11 +57,19 @@ func (s *InstanceService) install(ctx context.Context, item Instance) error {
 //
 // 返回本次安装落盘的产物，供调用方构建清单。
 func (s *InstanceService) installPreparedVersion(ctx context.Context, item Instance, versionID string, maxProgress float64) (installArtifacts, error) {
+	if err := s.reportInstallationStage(item.ID, installResolving, 0, 0, 0); err != nil {
+		return installArtifacts{}, err
+	}
 	prepared, err := version.PrepareInstallation(versionID)
 	if err != nil {
 		return installArtifacts{}, fmt.Errorf("解析版本安装信息失败：%w", err)
 	}
-	return s.installPreparedRange(ctx, item, prepared, s.runPlan, maxProgress)
+	artifacts, err := s.installPreparedRange(ctx, item, prepared, s.runPlan, maxProgress)
+	if err != nil {
+		return artifacts, err
+	}
+	// 调用方随后依据实际产物校验文件并写核心清单。
+	return artifacts, s.reportInstallationStage(item.ID, installVerifying, 0.92, 0, 0)
 }
 
 // installPrepared 使用调用方提供的下载函数安装给定计划（测试注入点）。
@@ -74,6 +86,9 @@ func (s *InstanceService) installPreparedRange(ctx context.Context, item Instanc
 	if maxProgress <= 0 || maxProgress > 1 {
 		maxProgress = 1
 	}
+	if err := s.reportInstallationStage(item.ID, installDownloadingGame, 0, 0, 0); err != nil {
+		return artifacts, err
+	}
 	if err := runPlan(ctx, item.ID, prepared.Plan, 0, 0.35*maxProgress); err != nil {
 		return artifacts, err
 	}
@@ -81,6 +96,9 @@ func (s *InstanceService) installPreparedRange(ctx context.Context, item Instanc
 		artifacts.Downloaded = append(artifacts.Downloaded, planItem.TargetRelPath)
 	}
 
+	if err := s.reportInstallationStage(item.ID, installCheckingAssets, 0.35*maxProgress, 0, 0); err != nil {
+		return artifacts, err
+	}
 	index, appErr := download.LoadAssetIndex(s.root, prepared.AssetIndexID)
 	if appErr != nil {
 		return artifacts, appErr
@@ -93,6 +111,9 @@ func (s *InstanceService) installPreparedRange(ctx context.Context, item Instanc
 		return artifacts, appErr
 	}
 	if len(expansion.Items) > 0 {
+		if err := s.reportInstallationStage(item.ID, installDownloadingAssets, 0.35*maxProgress, 0, 0); err != nil {
+			return artifacts, err
+		}
 		assets := download.TransferPlan{VersionID: item.MCVersion, PlanHash: prepared.Plan.PlanHash + "-assets", Items: expansion.Items}
 		if err := runPlan(ctx, item.ID, assets, 0.35*maxProgress, 0.5*maxProgress); err != nil {
 			return artifacts, err
@@ -117,6 +138,11 @@ func (s *InstanceService) installPreparedRange(ctx context.Context, item Instanc
 	if prepared.AssetIndexID != "" {
 		if rel, pathErr := artifact.AssetIndexRelPath(prepared.AssetIndexID); pathErr == nil {
 			artifacts.AssetIndex = rel
+		}
+	}
+	if len(prepared.Files) > 0 {
+		if err := s.reportInstallationStage(item.ID, installPreparingNatives, 0, 0, 0); err != nil {
+			return artifacts, err
 		}
 	}
 	for _, file := range prepared.Files {
@@ -148,7 +174,7 @@ func (s *InstanceService) installPreparedRange(ctx context.Context, item Instanc
 	}
 	// 资源对象下载后已经在 `assets/objects/` 的最终位置，无需再复制到别处。
 	// 旧式虚拟布局（`resources/`）在本启动器不支持，已在上面显式拒绝。
-	return artifacts, s.progress(item.ID, "", 0.99*maxProgress, prepared.JavaMajor)
+	return artifacts, s.progress(item.ID, "", 0.9*maxProgress, prepared.JavaMajor)
 }
 
 // installArtifacts 汇总一次安装落盘到核心的全部产物路径（相对核心根）。
@@ -241,6 +267,13 @@ func (s *InstanceService) progress(id, task string, value float64, javaMajor int
 	item, err := s.getLocked(id)
 	if err != nil {
 		return err
+	}
+	if item.InstallationStage != nil && item.InstallationState == "installing" {
+		if item.InstallationStage.Phase == installCancelling {
+			return context.Canceled
+		}
+		// 子下载计划的进度会随总量估计变化；整体估算不得倒退或提前到 100%。
+		value = math.Max(item.InstallationProgress, math.Min(value, 0.99))
 	}
 	item.InstallationProgress = value
 	if task != "" {

@@ -98,9 +98,18 @@ func TestInstallAssemblesClientLibrariesAssetsAndNatives(t *testing.T) {
 	for _, file := range preparedFiles {
 		fixtureWrite(t, filepath.Join(s.root, filepath.FromSlash(file.rel)), file.body)
 	}
-	phases := 0
+	phases := []string{}
 	fakeRun := func(ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
-		phases++
+		s.mu.Lock()
+		snapshot, readErr := s.getLocked(id)
+		s.mu.Unlock()
+		if readErr != nil {
+			return readErr
+		}
+		if snapshot.InstallationStage == nil || snapshot.InstallationProgress >= 1 {
+			return fmt.Errorf("下载时缺少实际阶段，或被误记为安装完成：%+v", snapshot)
+		}
+		phases = append(phases, snapshot.InstallationStage.Phase)
 		for _, entry := range plan.Items {
 			if entry.ExpectedSHA1 != hash {
 				t.Fatalf("unexpected asset %+v", entry)
@@ -130,8 +139,11 @@ func TestInstallAssemblesClientLibrariesAssetsAndNatives(t *testing.T) {
 	if list.Items[0].InstallationState != "installed" {
 		t.Fatalf("install failed: %+v", list.Items[0])
 	}
-	if phases != 2 {
-		t.Fatalf("expected artifacts and asset phases; got %d", phases)
+	if len(phases) != 2 || phases[0] != installDownloadingGame || phases[1] != installDownloadingAssets {
+		t.Fatalf("版本文件与资源的真实阶段未按顺序设置：%v", phases)
+	}
+	if stage := list.Items[0].InstallationStage; stage == nil || stage.Phase != installCompleted || stage.StartedAtMS == 0 {
+		t.Fatalf("安装完成阶段未通过列表读取：%+v", stage)
 	}
 	// 资源全部落在共享核心；natives 属于实例目录。
 	for relative, want := range map[string]string{

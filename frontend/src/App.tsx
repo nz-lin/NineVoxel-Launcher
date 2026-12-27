@@ -133,6 +133,8 @@ export default function App() {
   // 只有本次界面真正发起并观察到的启动才提示退出，避免应用重启后把
   // 上一次会话的终态快照误当成刚结束的游戏。
   const activeLaunchObservedRef = useRef(false);
+  const launchAttemptRef = useRef(false);
+  const [locallyPreparingInstanceId, setLocallyPreparingInstanceId] = useState('');
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [javaManagerOpen, setJavaManagerOpen] = useState(false);
   /** 启动被「缺少 Java」拦下时记录待重试的实例与版本要求。 */
@@ -246,6 +248,9 @@ export default function App() {
    * 仍不满足，应当如实报错，而不是再弹一次同一个对话框形成循环。
    */
   const startInstanceGame = async (instance: Instance, allowJavaPrompt = true) => {
+    if (launchAttemptRef.current) return;
+    launchAttemptRef.current = true;
+    setLocallyPreparingInstanceId(instance.id);
     if (instance.installationState !== 'installed') {
       showToast(
         instance.installationState === 'damaged' || instance.installationState === 'incomplete'
@@ -253,6 +258,8 @@ export default function App() {
           : '请先在实例列表完成游戏资源安装。',
       );
       setCurrentTab('instances');
+      launchAttemptRef.current = false;
+      setLocallyPreparingInstanceId('');
       return;
     }
     if (allowJavaPrompt) {
@@ -269,6 +276,8 @@ export default function App() {
             showToast(`未找到 Java ${readiness.requiredJavaMajor}，已按设置自动开始下载`)
             downloadRuntimeRef.current(readiness.requiredJavaMajor, 'adoptium')
           }
+          launchAttemptRef.current = false;
+          setLocallyPreparingInstanceId('');
           return;
         }
       } catch {
@@ -284,6 +293,9 @@ export default function App() {
       showToast(`正在启动 ${instance.name}。`);
     } catch (cause) {
       reportError(cause);
+    } finally {
+      launchAttemptRef.current = false;
+      setLocallyPreparingInstanceId('');
     }
   };
 
@@ -506,14 +518,15 @@ export default function App() {
   const handleDownloadRuntime = (majorVersion: number, vendor: string) => {
     void (async () => {
       try {
-        const accepted = await runtimeService.installSource({
+        showToast(`正在准备安装 Java ${majorVersion}…`);
+        await runtimeService.installSource({
           majorVersion,
           vendor,
           acceptLicense: true,
         });
-        showToast(`已开始下载 ${vendor} Java ${majorVersion}，任务 ${accepted.taskId}`);
-        // 安装完成后后端会把运行时写进 java_runtimes，这里先刷新一次列表。
-        void javaRuntimesState.reload(true);
+        showToast(`Java ${majorVersion} 已就绪`);
+        // InstallRuntimeSource 在完成校验、解包及落库后才返回。
+        void javaRuntimesState.reload(false);
       } catch (cause) {
         const message = errorMessage(cause);
         showToast(`下载失败：${message}`);
@@ -544,19 +557,16 @@ export default function App() {
       .catch(reportError);
   };
 
-  const handleToggleTaskPause = (id: string) => {
-    const task = downloadTasks.find((t) => t.id === id);
-    if (!task) return;
-    // 计划任务的父状态会一直是 queued，实际由子任务推进；这里按展示状态判断，
-    // 仅在校验/提交阶段禁止暂停。
-    const rawState = task.rawState ?? '';
-    if (task.status === 'downloading' && rawState !== 'verifying' && rawState !== 'committing') {
-      void downloadTasksState.pause(id);
-    } else if (task.status === 'paused') {
-      void downloadTasksState.resume(id);
-    } else {
-      showToast(`任务当前状态为「${task.rawState ?? task.status}」，不能暂停或恢复`);
-    }
+  const handlePauseDownloadTask = (id: string) => {
+    void downloadTasksState.pause(id).catch(reportError);
+  };
+
+  const handleResumeDownloadTask = (id: string) => {
+    void downloadTasksState.resume(id).catch(reportError);
+  };
+
+  const handleCancelDownloadTask = (id: string) => {
+    void downloadTasksState.cancel(id).catch(reportError);
   };
 
   return (
@@ -608,6 +618,7 @@ export default function App() {
               globalMemoryMb={settings.maxMemoryMb}
               onSelectInstance={handleSelectInstance}
               onLaunchGame={handleLaunchGame}
+              locallyPreparing={locallyPreparingInstanceId === currentInstance.id}
               onStopGame={handleStopGame}
               onForceStopGame={() => setPendingForceStop(true)}
               launchPhase={launchProcess.phase}
@@ -628,18 +639,9 @@ export default function App() {
               globalMemoryMb={settings.maxMemoryMb}
               onSelectCurrent={handleSelectInstance}
               onLaunchInstance={(inst) => {
-                void (async () => {
-                  try {
-                    await instanceService.select(inst.id);
-                    await instancesState.reload();
-                  } catch (cause) {
-                    reportError(cause);
-                    return;
-                  }
-                  setCurrentTab('launch');
-                  await startInstanceGame(inst);
-                })();
+                void startInstanceGame(inst);
               }}
+              launchingInstanceId={locallyPreparingInstanceId}
               onOpenManageInstance={(inst) => setDetailInstance(inst)}
               onOpenCreateModal={() => setCreateModalOpen(true)}
               onOpenTrash={() => setTrashOpen(true)}
@@ -697,7 +699,7 @@ export default function App() {
                   onClick={() => setAccountModalOpen(true)}
                   className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs shadow-md transition-all cursor-pointer"
                 >
-                  打开完整账号档案管理器
+                  管理账号
                 </button>
               </div>
             </div>
@@ -730,6 +732,7 @@ export default function App() {
           onCreate={handleCreateInstance}
           groups={groupsState.groups}
           defaultGroup={groupsState.defaultGroup}
+          globalMemoryMb={settings.maxMemoryMb}
         />
       )}
 
@@ -834,8 +837,14 @@ export default function App() {
         isOpen={downloadsOpen}
         onClose={() => setDownloadsOpen(false)}
         tasks={downloadTasks}
+        instances={instances}
+        runtimeInstallProgress={javaRuntimesState.installProgress}
         onClearCompleted={handleClearCompletedDownloads}
-        onToggleTaskPause={handleToggleTaskPause}
+        onPauseTask={handlePauseDownloadTask}
+        onResumeTask={handleResumeDownloadTask}
+        onCancelTask={handleCancelDownloadTask}
+        onCancelInstall={handleCancelInstall}
+        operationError={downloadTasksState.error}
       />
 
       {/* Floating Toast Notification */}

@@ -58,15 +58,16 @@ type Config struct {
 
 type Instance struct {
 	Config
-	ID                   string  `json:"id"`
-	FolderPath           string  `json:"folderPath"`
-	JavaVersion          string  `json:"javaVersion"`
-	InstallationState    string  `json:"installationState"`
-	InstallationProgress float64 `json:"installationProgress"`
-	InstallationError    string  `json:"installationError"`
-	InstallTaskID        string  `json:"installTaskId"`
-	VersionID            string  `json:"versionId"`
-	CreatedAtMS          int64   `json:"createdAtMs"`
+	ID                   string             `json:"id"`
+	FolderPath           string             `json:"folderPath"`
+	JavaVersion          string             `json:"javaVersion"`
+	InstallationState    string             `json:"installationState"`
+	InstallationProgress float64            `json:"installationProgress"`
+	InstallationError    string             `json:"installationError"`
+	InstallationStage    *InstallationStage `json:"installationStage,omitempty"`
+	InstallTaskID        string             `json:"installTaskId"`
+	VersionID            string             `json:"versionId"`
+	CreatedAtMS          int64              `json:"createdAtMs"`
 	// 内容统计来自实例目录真实扫描（不是前端写死的 0）。
 	ModsCount         int `json:"modsCount"`
 	ShaderCount       int `json:"shaderCount"`
@@ -166,8 +167,12 @@ type InstanceService struct {
 	verificationCache map[string]CoreVerificationCache
 	// verificationGenerations 按实例递增，使修复/重建/删除时晚到的后台结果作废。
 	verificationGenerations map[string]uint64
-	// verificationInFlight 标记正在后台核验的实例，避免重复遍历。
-	verificationInFlight map[string]bool
+	// verificationInFlight 保存后台任务的取消句柄，避免同实例重复扫描。
+	verificationInFlight map[string]*coreVerificationRun
+	// verificationGates 串行化同一实例的后台核验与正式启动核验。
+	verificationGates map[string]chan struct{}
+	// verificationLaunchActive 阻止列表轮询在正式启动核验期间排入第二次扫描。
+	verificationLaunchActive map[string]int
 }
 
 var openInstanceDirectory = func(target string) error { return platform.Current.Directory.OpenDirectory(target) }
@@ -268,6 +273,7 @@ func (s *InstanceService) openLocked() error {
 		if item.InstallationState == "installing" {
 			item.InstallationState = "failed"
 			item.InstallationError = "上次安装已中断，请重试安装。"
+			item.setInstallationStage(installFailed, 0, 0)
 			if err := s.saveLocked(item); err != nil {
 				closeOwnedDB()
 				s.db = nil
@@ -1156,6 +1162,7 @@ func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 	item.InstallationError = ""
 	item.InstallationProgress = 0
 	item.InstallTaskID = ""
+	item.InstallationStage = &InstallationStage{Phase: installQueued, StartedAtMS: time.Now().UnixMilli()}
 	if err := s.saveLocked(item); err != nil {
 		return Instance{}, err
 	}
@@ -1195,14 +1202,22 @@ func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 		}
 		if installCtx.Err() != nil {
 			latest.InstallationState = "failed"
-			latest.InstallationError = "安装已取消，可重试安装。"
+			if latest.InstallationStage != nil && latest.InstallationStage.Phase == installCancelling {
+				latest.InstallationError = "安装已取消，可重试安装。"
+				latest.setInstallationStage(installCancelled, 0, 0)
+			} else {
+				latest.InstallationError = "安装已中断，请重试安装。"
+				latest.setInstallationStage(installFailed, 0, 0)
+			}
 		} else if err != nil {
 			latest.InstallationState = "failed"
 			latest.InstallationError = err.Error()
+			latest.setInstallationStage(installFailed, 0, 0)
 		} else {
 			latest.InstallationState = "installed"
 			latest.InstallationError = ""
 			latest.InstallationProgress = 1
+			latest.setInstallationStage(installCompleted, 0, 0)
 		}
 		if saveErr := s.saveLocked(latest); saveErr != nil {
 			return
@@ -1216,7 +1231,7 @@ func (s *InstanceService) startInstallLocked(item Instance) (Instance, error) {
 
 // CancelInstall 取消一个正在排队/下载/执行的实例安装任务。
 // 取消会同时终止该实例操作组下的下载队列任务；后台 worker 会在清理后
-// 将状态写为 failed（可重试），由前端轮询或实例列表刷新观察。
+// 将实例写为可重试的 failed，并通过独立安装阶段明确区分取消与失败。
 func (s *InstanceService) CancelInstall(req IDRequest) (Instance, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
@@ -1233,8 +1248,18 @@ func (s *InstanceService) CancelInstall(req IDRequest) (Instance, error) {
 		s.mu.Unlock()
 		return item, errors.New("该实例没有正在进行的安装任务")
 	}
-	s.mu.Unlock()
+	if item.InstallationStage != nil && item.InstallationStage.Phase == installCancelling {
+		s.mu.Unlock()
+		return item, nil
+	}
+	item.setInstallationStage(installCancelling, 0, 0)
+	if err := s.saveLocked(item); err != nil {
+		s.mu.Unlock()
+		return item, err
+	}
+	// 持锁取消，避免 worker 在「正在取消」保存后、收到上下文信号前记为成功。
 	cancel()
+	s.mu.Unlock()
 	_ = download.CancelDownloadOperation(item.ID)
 	return item, nil
 }

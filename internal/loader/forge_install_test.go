@@ -114,6 +114,9 @@ func prepareRoot(t *testing.T, mcVersion string) (string, string) {
 	if err := os.WriteFile(jarPath, []byte("vanilla-jar-bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(jarPath), mcVersion+".json"), []byte(`{"id":"`+mcVersion+`"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	return root, jarPath
 }
 
@@ -464,12 +467,6 @@ func buildInstallerWithProfileLibraries(t *testing.T, versionID, mcVersion strin
 // 运行时素材，不在 version.json.libraries（运行期 classpath）里。
 // 它需要下载但不应进清单，否则重建会永久保留一份运行期用不到的文件。
 func TestProcessorOnlyCoordinates(t *testing.T) {
-	version := forgeVersionDocument{
-		Libraries: []forgeLibraryDocument{
-			{Name: "net.neoforged:neoforge:26.3.0.101:universal"},
-			{Name: "net.neoforged:bus:8.0.5"},
-		},
-	}
 	profile := forgeInstallProfile{
 		Libraries: []forgeLibraryDocument{
 			// 独占于 install_profile → 仅安装期
@@ -481,7 +478,12 @@ func TestProcessorOnlyCoordinates(t *testing.T) {
 			{Name: "  "},
 		},
 	}
-	got := processorOnlyCoordinates(version, profile)
+	versionJSON := []byte(`{"id":"neoforge-26.3.0.101","libraries":[{"name":"net.neoforged:neoforge:26.3.0.101:universal","downloads":{"artifact":{"path":"net/neoforged/neoforge/26.3.0.101/neoforge-26.3.0.101-universal.jar"}}}]}`)
+	root, _ := prepareRoot(t, "26.3")
+	got, err := processorOnlyCoordinates(root, "neoforge-26.3.0.101", versionJSON, profile)
+	if err != nil {
+		t.Fatalf("解析运行时库失败：%v", err)
+	}
 	if !got["net.neoforged.installertools:installertools:4.0.17:fatjar"] {
 		t.Fatal("installertools 应识别为仅安装期使用")
 	}
@@ -494,12 +496,38 @@ func TestProcessorOnlyCoordinates(t *testing.T) {
 	}
 }
 
+// TestProcessorOnlyCoordinatesIncludesInheritedRuntimeLibraries 验证父版本运行库
+// 不能被误判为 processor 专用素材。
+func TestProcessorOnlyCoordinatesIncludesInheritedRuntimeLibraries(t *testing.T) {
+	root, _ := prepareRoot(t, "1.20.1")
+	parentDir := filepath.Join(root, "versions", "1.20.1")
+	if err := os.MkdirAll(parentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	parent := `{"id":"1.20.1","libraries":[{"name":"org.example:parent-runtime:1.0"}]}`
+	if err := os.WriteFile(filepath.Join(parentDir, "1.20.1.json"), []byte(parent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	child := []byte(`{"id":"forge-child","inheritsFrom":"1.20.1","libraries":[]}`)
+	profile := forgeInstallProfile{Libraries: []forgeLibraryDocument{
+		{Name: "org.example:parent-runtime:1.0"},
+		{Name: "org.example:processor-only:2.0"},
+	}}
+	got, err := processorOnlyCoordinates(root, "forge-child", child, profile)
+	if err != nil {
+		t.Fatalf("解析继承链失败：%v", err)
+	}
+	if got["org.example:parent-runtime:1.0"] || !got["org.example:processor-only:2.0"] {
+		t.Fatalf("仅安装期依赖分类错误：%v", got)
+	}
+}
+
 // TestPlanForgeInstallMarksInstallOnlyLibraries 验证计划里带有安装期专用标记。
 func TestPlanForgeInstallMarksInstallOnlyLibraries(t *testing.T) {
 	stubProcessorJar(t)
 	root, vanillaJar := prepareRoot(t, "26.3")
 	installer := buildInstallerWithProfileLibraries(t, "neoforge-26.3.0.101", "26.3",
-		// install_profile：processor 素材
+		// install_profile：processor 素材 + NeoForge 主 universal jar。
 		[]map[string]any{{
 			"name": "net.neoforged.installertools:installertools:4.0.17:fatjar",
 			"downloads": map[string]any{"artifact": map[string]any{
@@ -507,6 +535,14 @@ func TestPlanForgeInstallMarksInstallOnlyLibraries(t *testing.T) {
 				"url":  "https://maven.neoforged.net/releases/net/neoforged/installertools/installertools/4.0.17/installertools-4.0.17-fatjar.jar",
 				"sha1": strings.Repeat("a", 40),
 				"size": 814132,
+			}},
+		}, {
+			"name": "net.neoforged:neoforge:26.3.0.101:universal",
+			"downloads": map[string]any{"artifact": map[string]any{
+				"path": "net/neoforged/neoforge/26.3.0.101/neoforge-26.3.0.101-universal.jar",
+				"url":  "https://maven.neoforged.net/releases/net/neoforged/neoforge/26.3.0.101/neoforge-26.3.0.101-universal.jar",
+				"sha1": strings.Repeat("c", 40),
+				"size": 7291405,
 			}},
 		}},
 		// version.json：运行期 classpath
@@ -526,9 +562,9 @@ func TestPlanForgeInstallMarksInstallOnlyLibraries(t *testing.T) {
 	}
 	defer CleanupTempDir(plan)
 
-	// 两个库都要下载。
-	if len(plan.Libraries) != 2 {
-		t.Fatalf("库数量 = %d，期望 2", len(plan.Libraries))
+	// installertools、bus 与 universal 三个库都要下载。
+	if len(plan.Libraries) != 3 {
+		t.Fatalf("库数量 = %d，期望 3", len(plan.Libraries))
 	}
 	// 只有 installertools 标记为仅安装期。
 	if len(plan.InstallOnlyLibraries) != 1 {
@@ -537,6 +573,21 @@ func TestPlanForgeInstallMarksInstallOnlyLibraries(t *testing.T) {
 	expected := "libraries/net/neoforged/installertools/installertools/4.0.17/installertools-4.0.17-fatjar.jar"
 	if plan.InstallOnlyLibraries[0] != expected {
 		t.Fatalf("仅安装期标记 = %q，期望 %q", plan.InstallOnlyLibraries[0], expected)
+	}
+	universal := "libraries/net/neoforged/neoforge/26.3.0.101/neoforge-26.3.0.101-universal.jar"
+	for _, library := range plan.InstallOnlyLibraries {
+		if library == universal {
+			t.Fatal("NeoForge universal 主 jar 不得标记为仅安装期")
+		}
+	}
+	var planned forgeVersionDocument
+	if err := json.Unmarshal(plan.VersionJSON, &planned); err != nil {
+		t.Fatal(err)
+	}
+	for _, library := range planned.Libraries {
+		if isNeoForgeUniversalLibrary(library.Name) {
+			t.Fatal("NeoForge universal 应由 FML 从 libraryDirectory 定位，不得改写官方 version.json/classpath")
+		}
 	}
 }
 

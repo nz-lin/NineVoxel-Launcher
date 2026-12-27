@@ -17,6 +17,16 @@ func UseHTTP11(transport *http.Transport) *http.Transport {
 		transport = &http.Transport{}
 	}
 	transport.ForceAttemptHTTP2 = false
+	// 克隆传输可能继承包含 h2 的 TLS 配置。只禁用 HTTP/2 handler 仍会让
+	// TLS 协商出 h2，随后被 HTTP/1.1 解码器误读，因此显式只公布 h1。
+	tlsConfig := transport.TLSClientConfig
+	if tlsConfig == nil {
+		tlsConfig = &tls.Config{}
+	} else {
+		tlsConfig = tlsConfig.Clone()
+	}
+	tlsConfig.NextProtos = []string{"http/1.1"}
+	transport.TLSClientConfig = tlsConfig
 	// TLSNextProto 非 nil 会关闭 net/http 的自动 HTTP/2 配置。
 	transport.TLSNextProto = make(map[string]func(string, *tls.Conn) http.RoundTripper)
 	return transport

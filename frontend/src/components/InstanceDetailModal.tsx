@@ -173,6 +173,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   /** 内存来源：默认跟随全局，与后端「模式为空即跟随全局」保持一致。 */
   const [memoryMode, setMemoryMode] = useState<'global' | 'custom'>(instance.memoryMode ?? 'global');
   const [memoryMb, setMemoryMb] = useState(instance.memoryMb || 4096);
+  const [memoryDraft, setMemoryDraft] = useState(String(instance.memoryMb || 4096));
   /** JVM 参数来源：默认跟随全局。 */
   const [jvmMode, setJvmMode] = useState<'global' | 'custom'>(instance.jvmMode ?? 'global');
   const [jvmArgs, setJvmArgs] = useState(instance.jvmArgs);
@@ -241,6 +242,12 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
     setCurrentLoader(instance.loader);
     setLoaderVersion(instance.loaderVersion);
   }, [instance.loader, instance.loaderVersion]);
+
+  useEffect(() => {
+    const value = instance.memoryMb || 4096;
+    setMemoryMb(value);
+    setMemoryDraft(String(value));
+  }, [instance.id, instance.memoryMb]);
 
   useEffect(() => {
     if (!loaderInstallOpen) return;
@@ -568,6 +575,11 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   // --- Save / Persist All Changes ---
   const handleSaveAll = async () => {
     if (saving) return;
+    const parsedMemory = Number(memoryDraft);
+    if (memoryMode === 'custom' && (!Number.isInteger(parsedMemory) || parsedMemory < 512 || parsedMemory > 1048576)) {
+      setSaveError('请输入 512–1048576 MB 之间的整数。');
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -578,7 +590,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         isFavorite: favorite,
         partition: partitionName,
         memoryMode,
-        memoryMb,
+        memoryMb: memoryMode === 'custom' ? parsedMemory : memoryMb,
         jvmMode,
         jvmArgs,
         javaMode,
@@ -625,7 +637,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 font-mono flex items-center gap-2">
-                <span>隔离沙盒: {instance.folderPath}</span>
+                <span>实例文件夹：{instance.folderPath}</span>
                 <span className="text-emerald-600 dark:text-emerald-400 font-sans font-medium">· 互不影响</span>
               </p>
             </div>
@@ -766,7 +778,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                       )}
                     </div>
                     <p className="text-xs text-slate-600 dark:text-neutral-400 mt-1">
-                      基于独立实例目录隔离运行，更换或卸载加载器不会影响其它游戏版本。
+                      更换或卸载加载器不会影响其他实例。
                     </p>
                   </div>
 
@@ -1452,17 +1464,36 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   <>
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] text-slate-500 dark:text-neutral-400">此实例专属内存</span>
-                      <span className="font-mono text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                        {memoryMb} MB ({(memoryMb / 1024).toFixed(1)} GB)
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          aria-label="实例最大内存（MB）"
+                          min={512}
+                          max={1048576}
+                          step={1}
+                          value={memoryDraft}
+                          onChange={(event) => {
+                            const raw = event.currentTarget.value;
+                            setMemoryDraft(raw);
+                            const value = Number(raw);
+                            if (Number.isInteger(value) && value >= 512 && value <= 1048576) setMemoryMb(value);
+                          }}
+                          className="w-28 px-2 py-1 rounded-lg bg-white dark:bg-neutral-900 border border-slate-300 dark:border-neutral-700 font-mono text-xs text-slate-800 dark:text-neutral-200"
+                        />
+                        <span className="font-mono text-[11px] text-slate-500 dark:text-neutral-400">MB ({(memoryMb / 1024).toFixed(1)} GB)</span>
+                      </div>
                     </div>
                     <input
                       type="range"
+                      aria-label="调整实例内存"
                       min="512"
-                      max="65536"
-                      step="256"
+                      max={Math.max(65536, memoryMb)}
+                      step={1}
                       value={memoryMb}
-                      onChange={(e) => setMemoryMb(Number(e.target.value))}
+                      onChange={(e) => {
+                        setMemoryDraft(e.currentTarget.value);
+                        setMemoryMb(Number(e.currentTarget.value));
+                      }}
                       className="w-full accent-emerald-500 cursor-pointer"
                     />
                   </>

@@ -44,13 +44,13 @@ function config(input: InstanceConfig): Config {
 }
 
 export function toInstance(item: StoredInstance): Instance {
-  // 核验状态字段由后端列表快速路径派生；旧绑定生成物可能尚未包含它们，
-  // 这里显式放宽读取并在缺失时给出安全默认值。
-  const verified = item as StoredInstance & {
+  // 核验与安装阶段是可选快照字段；兼容后端还未提供阶段的历史实例和旧绑定声明。
+  const snapshot = item as StoredInstance & {
     verificationStatus?: string
     verificationInProgress?: boolean
     verificationCheckedAtMs?: number
     verificationProblemCount?: number
+    installationStage?: Instance['installationStage']
   }
   return {
     ...item, loader: item.loader as Instance['loader'], loaderVersion: item.loaderVersion || '', installedLoaders: [],
@@ -63,10 +63,14 @@ export function toInstance(item: StoredInstance): Instance {
     resourcePackCount: item.resourcePackCount ?? 0,
     status: 'ready', isolatedDirectory: true,
     installationState: item.installationState as Instance['installationState'],
-    verificationStatus: (verified.verificationStatus as Instance['verificationStatus']) ?? 'unknown',
-    verificationInProgress: verified.verificationInProgress === true,
-    verificationCheckedAtMs: verified.verificationCheckedAtMs ?? undefined,
-    verificationProblemCount: verified.verificationProblemCount ?? 0,
+    installationProgress: item.installationProgress,
+    installationError: item.installationError || undefined,
+    installTaskId: item.installTaskId || undefined,
+    installationStage: snapshot.installationStage ?? undefined,
+    verificationStatus: (snapshot.verificationStatus as Instance['verificationStatus']) ?? 'unknown',
+    verificationInProgress: snapshot.verificationInProgress === true,
+    verificationCheckedAtMs: snapshot.verificationCheckedAtMs ?? undefined,
+    verificationProblemCount: snapshot.verificationProblemCount ?? 0,
     // 后端用枚举存储，前端用字符串字面量做展示与分支判断；
     // 空值（旧数据）统一归为「跟随全局」，与后端归一化行为一致。
     memoryMode: item.memoryMode === 'custom' ? 'custom' : 'global',

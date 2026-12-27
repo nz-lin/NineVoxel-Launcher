@@ -35,9 +35,11 @@ const (
 // 注入临时数据根、假 API 地址或自定义 HTTP 客户端，避免访问真实网络。
 type Service struct {
 	// mu 串行化内容目录与索引的写操作；搜索和扫描不持有它，避免网络阻塞界面。
-	mu        sync.Mutex
-	root      string
-	apiBase   string
+	mu      sync.Mutex
+	root    string
+	apiBase string
+	// clientMu 保护惰性 HTTP 客户端初始化；Wails 可并发调用同一服务。
+	clientMu  sync.Mutex
 	client    *http.Client
 	now       func() time.Time
 	userAgent string
@@ -240,6 +242,8 @@ func (s *Service) requestUserAgent() string {
 }
 
 func (s *Service) httpClient() *http.Client {
+	s.clientMu.Lock()
+	defer s.clientMu.Unlock()
 	if s.client != nil {
 		return s.client
 	}

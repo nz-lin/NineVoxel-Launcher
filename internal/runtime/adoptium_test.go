@@ -189,7 +189,6 @@ type adoptiumTestFixture struct {
 	oldProbeList  func() (RuntimeList, *AppError)
 	oldProgress   func(taskID, state string, progress float64, errorCode string)
 	oldClient     func() *http.Client
-	oldMirror     func() bool
 }
 
 // newAdoptiumTestFixture 建立临时数据根、临时数据库与假网络，并在清理时全部还原。
@@ -212,7 +211,6 @@ func newAdoptiumTestFixture(t *testing.T, server *adoptiumTestServer) *adoptiumT
 		oldProbeList:  runtimeLocalProbeList,
 		oldProgress:   runtimeProgressSink,
 		oldClient:     adoptiumHTTPClientFactory,
-		oldMirror:     adoptiumMirrorEnabled,
 	}
 
 	resetRuntimeDatabaseForTest(t)
@@ -239,7 +237,7 @@ func newAdoptiumTestFixture(t *testing.T, server *adoptiumTestServer) *adoptiumT
 	adoptiumHTTPClientFactory = func() *http.Client {
 		return &http.Client{Transport: adoptiumRoundTripper(server.roundTrip), CheckRedirect: checkAdoptiumRedirect}
 	}
-	adoptiumMirrorEnabled = func() bool { return fixture.mirrorEnabled }
+	SetJavaMirrorEnabledProvider(func() bool { return fixture.mirrorEnabled })
 
 	t.Cleanup(func() {
 		runtimeDataRoot = fixture.oldDataRoot
@@ -247,7 +245,7 @@ func newAdoptiumTestFixture(t *testing.T, server *adoptiumTestServer) *adoptiumT
 		runtimeLocalProbeList = fixture.oldProbeList
 		runtimeProgressSink = fixture.oldProgress
 		adoptiumHTTPClientFactory = fixture.oldClient
-		adoptiumMirrorEnabled = fixture.oldMirror
+		SetJavaMirrorEnabledProvider(nil)
 		resetRuntimeDatabaseForTest(t)
 	})
 
@@ -775,6 +773,55 @@ func TestInstallRuntimeFromSourceSucceeds(t *testing.T) {
 	}
 }
 
+func TestInstallRuntimeFromSourceUsesIndependentMirrorWithOfficialFallback(t *testing.T) {
+	requireAdoptiumPlatform(t)
+	executableRel := "bin/java"
+	switch runtime.GOOS {
+	case "windows":
+		executableRel = "bin/java.exe"
+	case "darwin":
+		executableRel = "Contents/Home/bin/java"
+	}
+	archive := adoptiumTestZip(t, map[string]string{"jdk-21.0.13+9/" + executableRel: "java"})
+	link := "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/a.zip"
+	metadata := adoptiumTestAssetsBody(t, link, adoptiumTestSHA256(archive), int64(len(archive)))
+	for _, tc := range []struct {
+		name       string
+		gameMirror bool
+		javaMirror bool
+		want       []string
+	}{
+		{"仅开启 BMCLAPI", true, false, []string{adoptiumOfficialHost}},
+		{"仅开启 Java 镜像并回退", false, true, []string{adoptiumMirrorHost, adoptiumOfficialHost}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			download.SetMirrorEnabledProvider(func() bool { return tc.gameMirror })
+			t.Cleanup(func() { download.SetMirrorEnabledProvider(nil) })
+			var hosts []string
+			fixture := newAdoptiumTestFixture(t, &adoptiumTestServer{
+				handler: func(req *http.Request) (*http.Response, error) {
+					host := req.URL.Hostname()
+					if host == adoptiumAPIHost {
+						return adoptiumTestResponse(req, http.StatusOK, metadata), nil
+					}
+					hosts = append(hosts, host)
+					if host == adoptiumOfficialHost {
+						return adoptiumTestResponse(req, http.StatusOK, archive), nil
+					}
+					return adoptiumTestResponse(req, http.StatusNotFound, nil), nil
+				},
+			})
+			fixture.mirrorEnabled = tc.javaMirror
+			if _, appErr := InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true}); appErr != nil {
+				t.Fatal(appErr)
+			}
+			if strings.Join(hosts, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("归档请求顺序 %v，期望 %v", hosts, tc.want)
+			}
+		})
+	}
+}
+
 // TestInstallRuntimeFromSourceRejectsChecksumMismatch 验证 sha256 不匹配时拒绝落盘并清理 staging。
 func TestInstallRuntimeFromSourceRejectsChecksumMismatch(t *testing.T) {
 	requireAdoptiumPlatform(t)
@@ -1028,46 +1075,36 @@ func TestGetRuntimeSourceInfo(t *testing.T) {
 	if appErr != nil {
 		t.Fatalf("镜像开启时获取来源信息失败: %v", appErr)
 	}
-	if len(mirrored.DownloadHosts) != 2 {
-		t.Errorf("镜像开启时来源 host 数量 = %d，期望 2", len(mirrored.DownloadHosts))
+	if len(mirrored.DownloadHosts) != 2 || mirrored.DownloadHosts[0] != adoptiumMirrorHost || mirrored.DownloadHosts[1] != adoptiumOfficialHost {
+		t.Errorf("镜像开启时来源 host = %v，期望镜像优先、官方回退", mirrored.DownloadHosts)
 	}
 
 	_, appErr = GetRuntimeSourceInfo(0)
 	requireCode(t, appErr, ErrorCodeRuntimeRequirement)
 }
 
-// TestReadMirrorEnabledSetting 验证镜像开关的唯一读法来自下载模块的 Provider。
-//
-// P3-15（D-57）之后本包不再自己打开设置存储读 key：装配层把设置服务里的
-// `download.mirrorEnabled` 包成函数注入 internal/download，本包与下载包共用
-// 同一个读法。这里验证三件事：未注入时默认关闭（安全默认）、注入后跟随、
-// 运行期切换能立刻生效（不需要重建任何对象）。
-func TestReadMirrorEnabledSetting(t *testing.T) {
-	// 把间接变量指回真实读法：fixture 会把它替换成固定值，会掩盖真实行为。
-	original := adoptiumMirrorEnabled
-	adoptiumMirrorEnabled = download.MirrorEnabledFromProvider
+// TestAdoptiumMirrorSettingIndependentOfGameDownloads 验证运行时热读取的独立性。
+func TestAdoptiumMirrorSettingIndependentOfGameDownloads(t *testing.T) {
+	SetJavaMirrorEnabledProvider(nil)
+	download.SetMirrorEnabledProvider(func() bool { return true })
 	t.Cleanup(func() {
-		adoptiumMirrorEnabled = original
+		SetJavaMirrorEnabledProvider(nil)
 		download.SetMirrorEnabledProvider(nil)
 	})
 
-	// 未注入 Provider：必须关闭。镜像只是加速手段，缺失配置时不该启用。
-	download.SetMirrorEnabledProvider(nil)
-	if got := readMirrorEnabledSetting(); got {
-		t.Error("未注入 Provider 时应关闭镜像")
-	}
-	if got := adoptiumMirrorEnabled(); got {
-		t.Error("调用方使用的间接变量也应看到关闭状态")
+	if adoptiumMirrorEnabled() {
+		t.Fatal("仅开启 BMCLAPI 不应让 Adoptium 走镜像")
 	}
 
-	download.SetMirrorEnabledProvider(func() bool { return true })
-	if got := readMirrorEnabledSetting(); !got {
-		t.Error("Provider 返回 true 时应开启镜像")
-	}
-
-	// 运行期切换：用户改设置后不重启也应生效，说明没有缓存住首次结果。
+	javaEnabled := true
+	SetJavaMirrorEnabledProvider(func() bool { return javaEnabled })
 	download.SetMirrorEnabledProvider(func() bool { return false })
-	if got := readMirrorEnabledSetting(); got {
-		t.Error("Provider 切回 false 后应关闭镜像")
+	if !adoptiumMirrorEnabled() {
+		t.Fatal("关闭 BMCLAPI 不应禁用已启用的 Java 镜像")
+	}
+
+	javaEnabled = false
+	if adoptiumMirrorEnabled() {
+		t.Fatal("后续任务应读到 Java 已切回官方源")
 	}
 }

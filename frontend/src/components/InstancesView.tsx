@@ -24,6 +24,7 @@ interface InstancesViewProps {
   currentInstanceId: string;
   onSelectCurrent: (instance: Instance) => void;
   onLaunchInstance: (instance: Instance) => void;
+  launchingInstanceId?: string;
   onOpenManageInstance: (instance: Instance) => void;
   onOpenCreateModal: () => void;
   onOpenTrash: () => void;
@@ -49,6 +50,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   currentInstanceId,
   onSelectCurrent,
   onLaunchInstance,
+  launchingInstanceId = '',
   onOpenManageInstance,
   onOpenCreateModal,
   onOpenTrash,
@@ -99,7 +101,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100">实例管理</h1>
             <span className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" /> 实例隔离
+              <ShieldCheck className="w-3.5 h-3.5" /> 存档互不影响
             </span>
           </div>
         </div>
@@ -116,7 +118,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               title="按分组模块聚合展示"
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>分组聚合</span>
+              <span>按分组</span>
             </button>
             <button
               onClick={() => setViewMode('grid')}
@@ -126,7 +128,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               title="普通网格展示"
             >
               <Grid className="w-3.5 h-3.5" />
-              <span>全量平铺</span>
+              <span>网格视图</span>
             </button>
           </div>
 
@@ -152,7 +154,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             className="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-98 transition-all shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
-            <span>新建隔离实例</span>
+            <span>新建实例</span>
           </button>
         </div>
       </div>
@@ -264,7 +266,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
   function renderInstanceCard(inst: Instance) {
     const isCurrent = inst.id === currentInstanceId;
-    const verificationBusy = inst.verificationInProgress === true;
+    const locallyLaunching = launchingInstanceId === inst.id;
     const state = inst.installationState;
     const problemCount = Math.max(inst.verificationProblemCount ?? 0, 1);
     const statusText = state === 'installing'
@@ -272,17 +274,15 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       : state === 'failed'
         ? `安装失败：${inst.installationError || '未知原因，请重试'}`
         : state === 'damaged'
-          ? `核心文件损坏（${problemCount} 个文件异常），请校验修复或重新安装${verificationBusy ? '；正在校验核心…' : ''}`
+          ? `核心文件损坏（${problemCount} 个文件异常），请校验修复或重新安装`
           : state === 'incomplete'
-            ? `核心文件不完整（${problemCount} 个文件异常或缺失），请校验修复或重新安装${verificationBusy ? '；正在校验核心…' : ''}`
+            ? `核心文件不完整（${problemCount} 个文件异常或缺失），请校验修复或重新安装`
             : state === 'installed'
-              ? (verificationBusy ? '正在校验核心…' : '游戏资源已安装')
+              ? '游戏资源已安装'
               : '尚未安装游戏资源';
     const statusTone = state === 'failed' || state === 'damaged' || state === 'incomplete'
       ? 'text-rose-500'
-      : verificationBusy
-        ? 'text-amber-600 dark:text-amber-400'
-        : 'text-slate-500';
+      : 'text-slate-500';
     const primaryLabel = state === 'installing'
       ? '安装中…'
       : state === 'failed'
@@ -290,7 +290,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         : state === 'damaged' || state === 'incomplete'
           ? '重新安装'
           : state === 'installed'
-            ? (verificationBusy ? '正在校验核心…' : '启动')
+              ? (locallyLaunching ? '正在准备启动…' : '启动')
             : '安装';
 
     return (
@@ -352,7 +352,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           </p>
           <div className="mt-2 text-[10px] font-mono text-slate-500 dark:text-neutral-500 truncate flex items-center gap-1">
             <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>独立沙盒: {inst.folderPath}</span>
+               <span>实例文件夹：{inst.folderPath}</span>
           </div>
         </div>
 
@@ -392,9 +392,6 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         <div className="mb-3 text-xs space-y-2" role="status">
           <p className={statusTone}>{statusText}</p>
           {state === 'installing' && <progress aria-label="实例安装进度" className="w-full h-1.5 accent-emerald-500" max={1} value={inst.installationProgress ?? 0} />}
-          {verificationBusy && state === 'installed' && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">后台正在校验核心完整性，不影响其他实例操作。</p>
-          )}
         </div>
         {/* Bottom Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -439,7 +436,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           {/* Primary Launch Action */}
           <button
             onClick={() => state === 'installed' ? onLaunchInstance(inst) : onRetryInstall(inst)}
-            disabled={state === 'installing' || (state === 'installed' && verificationBusy)}
+            disabled={state === 'installing' || locallyLaunching}
             className="px-3.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-neutral-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait"
           >
             <Play className="w-3.5 h-3.5 fill-current" />

@@ -106,7 +106,10 @@ func sharedDownloadQueue() (*Queue, *Error) {
 			downloadQueueErr = newSystemError(ErrorCodeCommit, messageCommitFailed, false)
 			return
 		}
-		transport := NewHTTPTransport(HTTPTransportOptions{Sink: NewStagingSink(root)})
+		transport := NewHTTPTransport(HTTPTransportOptions{
+			Sink:   NewStagingSink(root),
+			Logger: downloadLog(),
+		})
 		committer := NewCommitter(CommitOptions{DataRoot: root})
 		queue := NewQueue(QueueOptions{
 			MaxRetries: defaultMaxRetries,

@@ -64,6 +64,12 @@ export interface Instance {
   installationState?: 'not_installed' | 'installing' | 'installed' | 'failed' | 'damaged' | 'incomplete';
   installationProgress?: number;
   installationError?: string;
+  installationStage?: {
+    phase: string;
+    startedAtMs: number;
+    current?: number;
+    total?: number;
+  };
   installTaskId?: string;
   /** 最近一次核心完整性核验结果：ok / damaged / incomplete / unknown。 */
   verificationStatus?: 'ok' | 'damaged' | 'incomplete' | 'unknown';
@@ -188,12 +194,15 @@ export interface DownloadTask {
   speed: string; // e.g. "8.4 MB/s"
   /** 瞬时速度的原始数值，用于底部总速率求和。 */
   speedBytesPerSecond?: number;
-  /** 同一次安装的操作分组标识；相同值会在下载中心合并为一条。 */
+  /** 同一实例操作的分组标识；文件下载列表仍逐项显示各下载计划。 */
   operationId?: string;
+  /** 旧版顶栏使用的粗粒度状态；任务中心直接使用 rawState。 */
   status: 'downloading' | 'completed' | 'paused' | 'failed';
   targetFolder?: string;
   /** 后端原始状态（九态之一），保留用于展示排队/校验/提交等细节。 */
   rawState?: string;
+  /** 后端下载字节进度；总大小未知时为空，不能用文件数伪造百分比。 */
+  downloadProgress?: number | null;
   /** 已完成制品数（父任务为已完成子任务数）。 */
   completedCount?: number;
   /** 制品总数。 */
@@ -221,6 +230,8 @@ export interface CrashDiagnosis {
 
 export interface LauncherSettings {
   downloadSource: 'official' | 'bmclapi';
+  /** Adoptium 归档的独立下载偏好；其他 Java 发行版仍用其官方来源。 */
+  javaDownloadSource: 'official' | 'tuna';
   javaPath: string;
   maxMemoryMb: number;
   minMemoryMb: number;

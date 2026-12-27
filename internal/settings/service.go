@@ -71,12 +71,11 @@ type SettingsSnapshot struct {
 	// UpdateChannel 对应 `update.channel`（只读占位）。
 	UpdateChannel string `json:"updateChannel"`
 
-	// DownloadMirrorEnabled 对应 `download.mirrorEnabled`（D-57 / D-54）。
-	//
-	// 该值决定游戏内容下载与第三方 Java 运行时（Adoptium）是否改走国内镜像；
-	// Mojang 官方 Java 运行时组件不读它。界面需要用真实值回显开关，
-	// 否则「保存后刷新回到关闭」会让用户误以为没生效，而下载其实已走镜像。
+	// DownloadMirrorEnabled 对应 `download.mirrorEnabled`，只影响有映射的 Minecraft 文件。
 	DownloadMirrorEnabled bool `json:"downloadMirrorEnabled"`
+
+	// JavaMirrorEnabled 对应 `download.javaMirrorEnabled`，只影响 Adoptium 归档候选顺序。
+	JavaMirrorEnabled bool `json:"javaMirrorEnabled"`
 
 	// LaunchJavaPath 对应 `launch.javaPath`：用户显式指定的 Java 可执行文件路径。
 	//
@@ -262,6 +261,7 @@ func (s *Service) buildSnapshotLocked() SettingsSnapshot {
 		WindowMaximized:        boolValue(s.snapshot, KeyWindowMaximized, false),
 		UpdateChannel:          stringValue(s.snapshot, KeyUpdateChannel, ChannelStable),
 		DownloadMirrorEnabled:  boolValue(s.snapshot, KeyDownloadMirrorEnabled, false),
+		JavaMirrorEnabled:      boolValue(s.snapshot, KeyJavaMirrorEnabled, false),
 		LaunchJavaPath:         stringValue(s.snapshot, KeyLaunchJavaPath, ""),
 		LaunchMaxMemoryMb:      intValue(s.snapshot, KeyLaunchMaxMemoryMb, 8192),
 		LaunchMinMemoryMb:      intValue(s.snapshot, KeyLaunchMinMemoryMb, 2048),

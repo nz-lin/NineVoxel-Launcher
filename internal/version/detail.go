@@ -388,6 +388,76 @@ func loadInstallVersion(root, versionID string) (*installMergedVersion, installL
 	return merged, status, warnings, nil
 }
 
+// RuntimeLibraryPaths 返回继承链中适用于当前平台的运行库坐标及 Maven 相对路径。
+// overlayJSON 可提供尚未写入磁盘的链首版本 JSON，其继承节点从 root 读取。
+func RuntimeLibraryPaths(root, versionID string, overlayJSON []byte) (map[string]string, error) {
+	var first *installVersionJSON
+	if len(overlayJSON) > 0 {
+		var parsed installVersionJSON
+		if err := json.Unmarshal(overlayJSON, &parsed); err != nil {
+			return nil, fmt.Errorf("版本 JSON 无法解析：%w", err)
+		}
+		if parsed.ID == "" {
+			parsed.ID = versionID
+		}
+		first = &parsed
+	}
+
+	var merged *installMergedVersion
+	if first == nil {
+		var status installLoadStatus
+		var appErr *AppError
+		merged, status, _, appErr = loadInstallVersion(root, versionID)
+		if appErr != nil {
+			return nil, fmt.Errorf("版本继承链无法解析：%s", appErr.Message)
+		}
+		if status == installStatusUnsupported {
+			return nil, fmt.Errorf("版本继承链不完整")
+		}
+	} else {
+		merged = newInstallMerged(first, versionID)
+		if first.InheritsFrom != "" {
+			parent, status, _, appErr := loadInstallVersion(root, first.InheritsFrom)
+			if appErr != nil {
+				return nil, fmt.Errorf("父版本无法解析：%s", appErr.Message)
+			}
+			if status == installStatusUnsupported {
+				return nil, fmt.Errorf("父版本继承链不完整")
+			}
+			mergeInstallParent(merged, &installVersionJSON{
+				ReleaseTime: parent.ReleaseTime, MainClass: parent.MainClass, Assets: parent.Assets,
+				AssetIndex: parent.AssetIndex, Downloads: &installDownloadsJSON{Client: parent.ClientDownload},
+				Libraries: parent.Libraries, MinecraftArguments: parent.MinecraftArguments,
+				Arguments: parent.Arguments, JavaVersion: &installJavaVersionJSON{MajorVersion: parent.JavaMajorVersion, Component: parent.JavaComponent},
+				Logging: parent.Logging,
+			})
+		}
+	}
+
+	paths := make(map[string]string, len(merged.Libraries))
+	facts := currentPlatformFacts()
+	for _, library := range merged.Libraries {
+		name := strings.TrimSpace(library.Name)
+		if !libraryAppliesToPlatform(library.Rules, facts) {
+			continue
+		}
+		key := name
+		if key == "" {
+			key = fmt.Sprintf("\x00%d", len(paths))
+		}
+		paths[key] = ""
+		if library.Downloads == nil || library.Downloads.Artifact == nil {
+			continue
+		}
+		path := strings.TrimSpace(library.Downloads.Artifact.Path)
+		if path == "" {
+			continue
+		}
+		paths[key] = strings.TrimPrefix(path, installMavenPrefix)
+	}
+	return paths, nil
+}
+
 // readInstallVersionJSON 读取单个版本的 JSON 文件并做基础校验。
 //
 // 文件位置固定为 `<数据根>/versions/<id>/<id>.json`（由 artifact.VersionRelPath 生成），

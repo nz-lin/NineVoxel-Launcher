@@ -77,13 +77,19 @@ type TransferPlan struct {
 // 用接缝既保持解耦，也让本卡能在离线环境下用假计划测试。
 type PlanSource func(ctx context.Context, req StartDownloadPlanRequest) (TransferPlan, *Error)
 
-// 队列默认参数（D-31 已冻结）。
+// 队列默认参数与动态调度边界。
 const (
-	// defaultGlobalConcurrency 为全局并发上限。
-	defaultGlobalConcurrency = 4
+	// defaultGlobalConcurrency 为全局并发硬上限。
+	defaultGlobalConcurrency = 8
 
-	// defaultPerHostConcurrency 为同一主机并发上限。
-	defaultPerHostConcurrency = 2
+	// initialGlobalConcurrency 为队列启动时的保守并发数。
+	initialGlobalConcurrency = 2
+
+	// defaultPerHostConcurrency 为同一主机并发硬上限。
+	defaultPerHostConcurrency = 4
+
+	// initialPerHostConcurrency 为新主机的保守并发数。
+	initialPerHostConcurrency = 2
 
 	// defaultMaxRetries 为失败后的最大重试次数。
 	defaultMaxRetries = 3
@@ -119,10 +125,10 @@ const hostUnknownBucket = "unknown"
 
 // QueueOptions 是队列构造参数，测试通过它注入更小的退避基准与假接缝。
 type QueueOptions struct {
-	// GlobalConcurrency 为全局并发上限，≤0 时取默认值 4。
+	// GlobalConcurrency 为全局并发硬上限，≤0 时取默认值 8，最大不超过 8。
 	GlobalConcurrency int
 
-	// PerHostConcurrency 为同主机并发上限，≤0 时取默认值 2。
+	// PerHostConcurrency 为同主机并发硬上限，≤0 时取默认值 4，且不超过 4。
 	PerHostConcurrency int
 
 	// MaxRetries 为最大重试次数；0 表示禁用重试，<0 时取默认值 3。
@@ -182,6 +188,10 @@ type Queue struct {
 	running map[string]struct{}
 	// hostRunning 为各主机当前运行数。
 	hostRunning map[string]int
+	// hostAdaptiveConcurrency 独立记录各主机的动态并发值。
+	hostAdaptiveConcurrency map[string]int
+	// adaptiveConcurrency 是 AIMD 调度当前允许的全局并发数。
+	adaptiveConcurrency int
 	// cancels 保存运行中任务的取消函数。
 	cancels map[string]context.CancelFunc
 	// progress 保存进度事件节流状态。
@@ -204,17 +214,19 @@ func NewQueue(options QueueOptions) *Queue {
 	normalized := normalizeQueueOptions(options)
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Queue{
-		options:     normalized,
-		tasks:       make(map[string]*Task, 64),
-		ownedPlans:  make(map[string]bool),
-		seq:         make(map[string]int64, 64),
-		running:     make(map[string]struct{}, 8),
-		hostRunning: make(map[string]int, 8),
-		cancels:     make(map[string]context.CancelFunc, 8),
-		progress:    make(map[string]*progressState, 64),
-		ctx:         ctx,
-		cancel:      cancel,
-		kick:        make(chan struct{}, 1),
+		options:                 normalized,
+		tasks:                   make(map[string]*Task, 64),
+		ownedPlans:              make(map[string]bool),
+		seq:                     make(map[string]int64, 64),
+		running:                 make(map[string]struct{}, 8),
+		hostRunning:             make(map[string]int, 8),
+		hostAdaptiveConcurrency: make(map[string]int, 8),
+		adaptiveConcurrency:     min(initialGlobalConcurrency, normalized.GlobalConcurrency),
+		cancels:                 make(map[string]context.CancelFunc, 8),
+		progress:                make(map[string]*progressState, 64),
+		ctx:                     ctx,
+		cancel:                  cancel,
+		kick:                    make(chan struct{}, 1),
 	}
 }
 
@@ -223,7 +235,13 @@ func normalizeQueueOptions(options QueueOptions) QueueOptions {
 	if options.GlobalConcurrency <= 0 {
 		options.GlobalConcurrency = defaultGlobalConcurrency
 	}
+	if options.GlobalConcurrency > defaultGlobalConcurrency {
+		options.GlobalConcurrency = defaultGlobalConcurrency
+	}
 	if options.PerHostConcurrency <= 0 {
+		options.PerHostConcurrency = defaultPerHostConcurrency
+	}
+	if options.PerHostConcurrency > defaultPerHostConcurrency {
 		options.PerHostConcurrency = defaultPerHostConcurrency
 	}
 	if options.PerHostConcurrency > options.GlobalConcurrency {
@@ -412,7 +430,7 @@ func (q *Queue) pickLocked() (*Task, bool) {
 	if len(q.pending) == 0 {
 		return nil, false
 	}
-	if len(q.running) >= q.options.GlobalConcurrency {
+	if len(q.running) >= q.adaptiveConcurrency {
 		return nil, false
 	}
 	candidates := make([]string, len(q.pending))
@@ -438,15 +456,23 @@ func (q *Queue) pickLocked() (*Task, bool) {
 			continue
 		}
 		host := hostOf(task.SourceURI)
-		if q.hostRunning[host] >= q.options.PerHostConcurrency {
+		if q.hostRunning[host] >= q.hostConcurrencyLocked(host) {
 			continue
 		}
-		if len(q.running) >= q.options.GlobalConcurrency {
+		if len(q.running) >= q.adaptiveConcurrency {
 			return nil, false
 		}
 		return task, true
 	}
 	return nil, false
+}
+
+// hostConcurrencyLocked 返回主机当前并发窗口；调用方必须持有 q.mu。
+func (q *Queue) hostConcurrencyLocked(host string) int {
+	if limit, exists := q.hostAdaptiveConcurrency[host]; exists {
+		return limit
+	}
+	return min(initialPerHostConcurrency, q.options.PerHostConcurrency)
 }
 
 // removePendingLocked 从待调度列表移除指定任务。
@@ -508,7 +534,7 @@ func (q *Queue) runTask(task Task) {
 		return
 	}
 
-	if !q.transferWithRetry(taskCtx, task.ID) {
+	if !q.transferWithRetry(taskCtx, task.ID, hostOf(task.SourceURI)) {
 		return
 	}
 	if taskCtx.Err() != nil {
@@ -546,7 +572,7 @@ func (q *Queue) runTask(task Task) {
 }
 
 // transferWithRetry 执行传输并在失败时按退避重试；返回是否成功。
-func (q *Queue) transferWithRetry(ctx context.Context, id string) bool {
+func (q *Queue) transferWithRetry(ctx context.Context, id, host string) bool {
 	transfer := q.options.Transfer
 	if transfer == nil {
 		q.failTask(id, newExternalError(ErrorCodeNetwork, messageTransferNotImplemented, false))
@@ -567,8 +593,12 @@ func (q *Queue) transferWithRetry(ctx context.Context, id string) bool {
 			return false
 		}
 		if result.Err == nil {
+			q.observeTransferSuccess(host)
 			q.applyTransferResult(id, result)
 			return true
+		}
+		if result.Retryable {
+			q.observeTransferFailure(host)
 		}
 		if !result.Retryable || retries >= q.options.MaxRetries {
 			q.failTask(id, transferFailureError(result))
@@ -580,6 +610,37 @@ func (q *Queue) transferWithRetry(ctx context.Context, id string) bool {
 			return false
 		}
 	}
+}
+
+// observeTransferSuccess 逐步增加全局与对应主机的并发，始终不超过各自硬上限。
+func (q *Queue) observeTransferSuccess(host string) {
+	q.mu.Lock()
+	if q.adaptiveConcurrency < q.options.GlobalConcurrency {
+		q.adaptiveConcurrency++
+	}
+	if limit := q.hostConcurrencyLocked(host); limit < q.options.PerHostConcurrency {
+		q.hostAdaptiveConcurrency[host] = limit + 1
+	}
+	q.mu.Unlock()
+}
+
+// observeTransferFailure 在可重试传输失败时减半全局与对应主机并发，最低保留一个任务。
+func (q *Queue) observeTransferFailure(host string) {
+	q.mu.Lock()
+	if q.adaptiveConcurrency > 1 {
+		q.adaptiveConcurrency /= 2
+		if q.adaptiveConcurrency < 1 {
+			q.adaptiveConcurrency = 1
+		}
+	}
+	if limit := q.hostConcurrencyLocked(host); limit > 1 {
+		limit /= 2
+		if limit < 1 {
+			limit = 1
+		}
+		q.hostAdaptiveConcurrency[host] = limit
+	}
+	q.mu.Unlock()
 }
 
 // transferFailureError preserves the structured error returned by the real

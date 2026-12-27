@@ -99,6 +99,15 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 		report.Reason = "该版本缺少安装清单，请重新安装"
 		return report, nil
 	}
+	// 旧 Forge 清单可能把 install_profile 中的父版本运行库误标为安装期素材，
+	// 因而 manifest 本身没有那条路径。声明扫描发现缺库时明确要求重装，
+	// 防止空修复成功，也避免把用户的 mods/saves 纳入任何清理操作。
+	kind := loader.Kind(manifest.LoaderKind)
+	if (kind == loader.KindForge || kind == loader.KindNeoForge) && !manifestCoversRuntimeLibraries(coreRoot, manifest) {
+		report.NeedsReinstall = true
+		report.Reason = "安装清单缺少运行库，请重新安装加载器"
+		return report, nil
+	}
 
 	verify, verifyErr := core.VerifyManifest(coreRoot, manifest, core.VerifyFull)
 	if verifyErr != nil {

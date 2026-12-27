@@ -272,6 +272,18 @@ func seedInstalledVersion(t *testing.T, s *InstanceService, instanceID string, k
 	if err != nil {
 		t.Fatal(err)
 	}
+	files := []core.ManifestFile{jsonFile, libFile}
+	if kind == loader.KindNeoForge {
+		// NeoForge/FML 按 libraryDirectory 坐标查找 universal；该文件不在
+		// version.json classpath 中，但隔离核心清单必须显式覆盖它。
+		universalRel := "libraries/net/neoforged/neoforge/" + loaderVersion + "/neoforge-" + loaderVersion + "-universal.jar"
+		writeCacheFile(t, s.root, universalRel, "universal-"+versionID)
+		universalFile, fileErr := core.NewManifestFile(s.root, universalRel, core.GroupLibrary)
+		if fileErr != nil {
+			t.Fatal(fileErr)
+		}
+		files = append(files, universalFile)
+	}
 	manifest := core.Manifest{
 		SchemaVersion: 2,
 		Identity:      "test-" + versionID,
@@ -281,7 +293,7 @@ func seedInstalledVersion(t *testing.T, s *InstanceService, instanceID string, k
 		LoaderVersion: loaderVersion,
 		MCVersion:     mcVersion,
 		InstalledAtMs: 1,
-		Files:         []core.ManifestFile{jsonFile, libFile},
+		Files:         files,
 	}
 	if err := core.WriteManifest(s.root, manifest); err != nil {
 		t.Fatal(err)

@@ -111,7 +111,7 @@ func TestDependencyPlanClassifiesReplaceKeepOptionalAndEmbedded(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	plan, err := fx.service.PlanInstall(installRequest(testInstanceID, KindMod, "ROOT"))
 	if err != nil {
@@ -205,7 +205,7 @@ func TestDependencyConflictAndCycleAreReported(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	plan, err := fx.service.PlanInstall(installRequest(testInstanceID, KindMod, "ROOT"))
 	if err == nil || !strings.Contains(err.Error(), "依赖版本冲突") {
@@ -249,7 +249,7 @@ func TestInstallRejectsProjectTypeMismatchAndExplicitVersionFromOtherProject(t *
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	if _, err := fx.service.InstallProject(installRequest(testInstanceID, KindMod, "FAKESHADER")); err == nil || !strings.Contains(err.Error(), "不一致") {
 		t.Fatalf("project_type 与 kind 不一致应拒绝，实际 %v", err)
@@ -435,7 +435,7 @@ func TestContentTaskProgressAndCancellation(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	task, err := fx.service.StartInstallTask(installRequest(testInstanceID, KindMod, "SLOW"))
 	if err != nil {
@@ -541,7 +541,7 @@ func TestContentTasksRunInParallelAcrossInstancesAndSerializePerInstance(t *test
 	}))
 	defer server.Close()
 	svc.apiBase = server.URL
-	svc.client = server.Client()
+	setTestHTTPClient(svc, server.Client())
 
 	taskA1, err := svc.StartInstallTask(installRequest(idA, KindMod, "A"))
 	if err != nil {
@@ -627,7 +627,7 @@ func TestScanReconcilesDiskAndIndexAndContentTrashLifecycle(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 	result, err := fx.service.InstallProject(installRequest(testInstanceID, KindMod, "REMOTE"))
 	if err != nil {
 		t.Fatalf("安装远端模组失败: %v", err)
@@ -772,7 +772,7 @@ func TestSearchCacheOfflineFallbackAndCancellation(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	fx.service.now = func() time.Time { return clock }
 
@@ -867,7 +867,7 @@ func TestContentTaskCancelDuringWriteRollsBackCleanly(t *testing.T) {
 			}))
 			defer server.Close()
 			fx.service.apiBase = server.URL
-			fx.service.client = server.Client()
+			setTestHTTPClient(fx.service, server.Client())
 
 			var taskID string
 			contentWriteHook = func(step string) {
@@ -962,7 +962,7 @@ func TestContentTaskEventsReportLifecycle(t *testing.T) {
 	}))
 	defer server.Close()
 	fx.service.apiBase = server.URL
-	fx.service.client = server.Client()
+	setTestHTTPClient(fx.service, server.Client())
 
 	var mu sync.Mutex
 	seen := make([]ContentTaskChangedPayload, 0, 8)

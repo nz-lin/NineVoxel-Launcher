@@ -381,6 +381,7 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 	// 启动阶段是瞬时的，ctx 的生命周期管理反而会制造「上下文取消误杀
 	// 仍在运行的游戏进程」的风险。超时与终止完全交给 P2-06 的 supervisor。
 	command := newOSCommand(javaPath, args...)
+	configureGameProcess(command)
 
 	// 工作目录：显式设置，第二步已确认存在且为目录。
 	command.Dir = plan.WorkingDirectory

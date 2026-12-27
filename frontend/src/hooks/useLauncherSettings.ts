@@ -1,17 +1,8 @@
 /**
  * 启动器设置的状态钩子。
  *
- * 设计稿的 `SettingsView` 原本是纯本地状态（`INITIAL_SETTINGS` 里写死
- * `downloadSource: 'bmclapi'`、`theme: 'dark'`，改完只更新 React state，
- * 关掉应用就丢）。这里把它接到后端 `SettingsService`：
- *
- * - 主题 → `appearance.theme`
- * - 下载线路 → `download.mirrorEnabled`
- *
- * 其余字段（内存分配、JVM 参数、实例目录、分辨率等）后端目前没有对应的
- * 设置项——它们属于实例能力（P5-A）或尚未进入阶段的模块。这些字段**保持
- * 本地状态**，并在 `unsupportedFields` 里如实列出，不做「看起来保存成功」
- * 的假象。
+ * 设置服务分别持久化 Minecraft 下载源与 Adoptium 归档来源。
+ * 不支持持久化的字段在 `unsupportedFields` 中列出。
  */
 import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,7 +21,6 @@ import {
  *
  * 这些字段属于实例能力（P5-A）或尚未进入阶段的模块。列出来是为了让界面
  * 可以如实提示「此项仅本次运行有效」，而不是让用户以为已经存进设置库。
- * （会真正持久化的只有 `theme`、`downloadSource`、`javaPath` 与 `maxMemoryMb` 四项。）
  */
 export const LOCAL_ONLY_FIELDS = [
   'instancesDirectory',
@@ -71,6 +61,7 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     // 实际呈现的主题，避免界面显示与实际观感不一致。
     theme: resolveTheme(snapshot.theme),
     downloadSource: snapshot.downloadMirrorEnabled ? 'bmclapi' : 'official',
+    javaDownloadSource: snapshot.javaMirrorEnabled ? 'tuna' : 'official',
     // 后端存的是绝对路径；空串表示「未指定」，此时启动器只用自己安装的运行时。
     javaPath: snapshot.launchJavaPath,
     // 兜底：快照字段在「旧后端二进制 + 新前端」或 HMR 混合状态下可能缺失，
@@ -136,6 +127,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
   const persistedRef = useRef<{
     theme: string;
     mirror: boolean;
+    javaMirror: boolean;
     javaPath: string;
     maxMemoryMb: number;
     minMemoryMb: number;
@@ -162,6 +154,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         persistedRef.current = {
           theme: snapshot.theme,
           mirror: snapshot.downloadMirrorEnabled,
+          javaMirror: snapshot.javaMirrorEnabled,
           javaPath: snapshot.launchJavaPath,
           maxMemoryMb: snapshot.launchMaxMemoryMb,
           minMemoryMb: snapshot.launchMinMemoryMb,
@@ -209,6 +202,13 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     if (previous === null || previous.mirror !== wantsMirror) {
       tasks.push(async () => {
         await updateSingleSetting(SETTINGS_KEY.downloadMirrorEnabled, wantsMirror);
+      });
+    }
+
+    const wantsJavaMirror = next.javaDownloadSource === 'tuna';
+    if (previous === null || previous.javaMirror !== wantsJavaMirror) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.javaMirrorEnabled, wantsJavaMirror);
       });
     }
 
@@ -277,6 +277,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         persistedRef.current = {
           theme: next.theme,
           mirror: wantsMirror,
+          javaMirror: wantsJavaMirror,
           javaPath: next.javaPath,
           maxMemoryMb: next.maxMemoryMb,
           minMemoryMb: next.minMemoryMb,
@@ -326,4 +327,3 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     lastSavedAt,
   };
 }
-

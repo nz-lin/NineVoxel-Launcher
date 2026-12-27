@@ -2,6 +2,8 @@ package instance
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -49,6 +51,28 @@ func TestInstallSkipsWhenManifestComplete(t *testing.T) {
 	}
 	if updated.VersionID != item.MCVersion {
 		t.Fatalf("版本 ID 期望 %q，实际 %q", item.MCVersion, updated.VersionID)
+	}
+}
+
+// TestVersionLibrariesPresentChecksInheritedLibraries 验证运行库存在性检查覆盖继承链。
+func TestVersionLibrariesPresentChecksInheritedLibraries(t *testing.T) {
+	s := testService(t)
+	parentID := "1.20.1"
+	loaderID := "1.20.1-forge-test"
+	writeVersionJSONAt(t, s.root, parentID, `{"id":"1.20.1","libraries":[{"name":"org.example:parent-runtime:1.0","downloads":{"artifact":{"path":"org/example/parent-runtime/1.0/parent-runtime-1.0.jar"}}}]}`)
+	writeVersionJSONAt(t, s.root, loaderID, `{"id":"1.20.1-forge-test","inheritsFrom":"1.20.1","libraries":[]}`)
+	if versionLibrariesPresent(s.root, loaderID) {
+		t.Fatal("父版本运行库缺失时不应判定完整")
+	}
+	library := filepath.Join(s.root, "libraries", "org", "example", "parent-runtime", "1.0", "parent-runtime-1.0.jar")
+	if err := os.MkdirAll(filepath.Dir(library), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(library, []byte("runtime library"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !versionLibrariesPresent(s.root, loaderID) {
+		t.Fatal("父版本运行库存在时应判定完整")
 	}
 }
 
