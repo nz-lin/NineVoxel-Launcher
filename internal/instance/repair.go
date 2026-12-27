@@ -120,6 +120,13 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 	nativesDeclared := s.versionDeclaresNatives(versionID)
 	nativesReady := !nativesDeclared || s.nativesReady(instanceID)
 	if verify.Complete() && nativesReady {
+		// 核心完整时仍检查 pre-1.6 的实例级 resources 派生目录；它不在
+		// 核心清单内，但缺失/损坏时可以从已校验核心重新同步。
+		copied, syncErr := s.syncMapToResources(instanceID, versionID)
+		if syncErr != nil {
+			return report, syncErr
+		}
+		report.Repaired += copied
 		return report, nil
 	}
 
@@ -177,7 +184,10 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 	}
 
 	// 资源对象：交给资源展开流程，它会跳过仍然有效的对象，只补缺失与损坏。
-	if manifest.Assets != nil && anyPathIn(problems, assetsPrefix) {
+	// 旧式 virtual 派生文件也在这一步重建：它们不在 prepared.Plan 中，而是
+	// 由核心对象按索引重新组装后复制回实例核心。
+	legacyVirtualProblems := manifest.Assets != nil && anyPathIn(problems, "assets/virtual/")
+	if manifest.Assets != nil && (anyPathIn(problems, assetsPrefix) || legacyVirtualProblems) {
 		if progress != nil {
 			progress("正在恢复游戏资源", 0.7)
 		}
@@ -206,6 +216,23 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 				}
 			}
 			report.Repaired += len(expansion.Items)
+		}
+		if index.Virtual || index.MapToResources {
+			if _, assembleErr := assembleLegacyAssetsAt(s.root, index); assembleErr != nil {
+				return report, assembleErr
+			}
+			for _, file := range manifest.Files {
+				if !strings.HasPrefix(file.Path, "assets/virtual/") {
+					continue
+				}
+				if _, broken := problems[file.Path]; !broken {
+					continue
+				}
+				if copyErr := core.CopyFile(s.root, coreRoot, file.Path); copyErr != nil {
+					return report, fmt.Errorf("无法写入实例核心旧式资源：%w", copyErr)
+				}
+				report.Repaired++
+			}
 		}
 	}
 
@@ -253,6 +280,12 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 		report.Reason = "部分文件无法恢复，请重新安装"
 		return report, nil
 	}
+	// 核心已恢复完整；重新同步 pre-1.6 的实例资源目录。
+	copied, syncErr := s.syncMapToResources(instanceID, versionID)
+	if syncErr != nil {
+		return report, syncErr
+	}
+	report.Repaired += copied
 
 	// 修复成功后重写清单：文件内容已变化，旧哈希不再有效。
 	if writeErr := s.writeCoreManifest(

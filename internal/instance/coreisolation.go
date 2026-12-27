@@ -106,7 +106,13 @@ func (s *InstanceService) materializeInstanceCore(instanceID, versionID string, 
 		VersionID:    versionID,
 		AllowPartial: !strict,
 	})
-	return materializeErr
+	if materializeErr != nil {
+		return materializeErr
+	}
+	if _, syncErr := s.syncMapToResources(instanceID, versionID); syncErr != nil {
+		return syncErr
+	}
+	return nil
 }
 
 // ensureInstanceCoreMaterialized 确保实例 core 已有该版本的安装清单；

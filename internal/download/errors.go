@@ -413,7 +413,4 @@ const (
 
 	// messageAssetVirtualSourceMissing 用于虚拟组装时对象缺失。
 	messageAssetVirtualSourceMissing = "部分资源对象尚未下载，虚拟目录只组装了已有的对象。"
-
-	// messageAssetMapToResourcesIgnored 用于 map_to_resources 被忽略。
-	messageAssetMapToResourcesIgnored = "该索引要求 map_to_resources 布局，当前阶段不启用，已忽略。"
 )

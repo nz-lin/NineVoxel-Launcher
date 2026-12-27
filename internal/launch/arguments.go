@@ -285,8 +285,9 @@ func buildPlaceholderTable(ctx *buildContext) map[string]placeholderValue {
 	table["game_directory"] = placeholderValue{value: ctx.gameRoot, isPath: true}
 	// `${assets_root}` 缺失后果：游戏无声音与语言文件。
 	table["assets_root"] = placeholderValue{value: joinGamePath(ctx.resourceRoot, dirAssets), isPath: true}
-	// `${game_assets}` 是旧版（1.7 之前）写法，语义等同 assets_root。
-	table["game_assets"] = placeholderValue{value: joinGamePath(ctx.resourceRoot, dirAssets), isPath: true}
+	// `${game_assets}` 是旧版写法：1.6.4 的 virtual 与 1.4.7/1.5.2 的
+	// map_to_resources 需要各自的实际目录，不能一律指向 objects 根。
+	table["game_assets"] = placeholderValue{value: gameAssetsDirectory(ctx.gameRoot, ctx.resourceRoot, ctx.assetsIndexID), isPath: true}
 
 	// 分隔符类：由平台决定，不写死字面量。
 	// `${classpath_separator}` 缺失后果：classpath 无法被正确切分。
@@ -1116,6 +1117,12 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 		// 先按 rules 过滤掉不适用于当前平台的库（其他平台的 native 变体等）。
 		// 不过滤会把它们算成「缺失」，在 Windows 上产生大量无关警告并阻塞启动。
 		if !libraryAppliesToCurrentPlatform(library) {
+			continue
+		}
+		// 旧版仅提供 natives 分类器的平台库（lwjgl-platform、jinput-platform
+		// 等）只用于解压到 natives 目录，本来就没有主 JAR，不应算作缺失，
+		// 也不能把虚构的主 JAR 路径加入 classpath。
+		if libraryIsNativeOnly(library) {
 			continue
 		}
 		relative := libraryRelativePath(library)

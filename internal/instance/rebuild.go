@@ -223,6 +223,9 @@ func (s *InstanceService) rebuildInstanceCore(ctx context.Context, instanceID st
 	if err != nil {
 		return result, err
 	}
+	if _, syncErr := s.syncMapToResources(instanceID, versionID); syncErr != nil {
+		return result, syncErr
+	}
 	return result, nil
 }
 

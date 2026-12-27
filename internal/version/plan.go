@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/gamejava"
 )
 
 // ResolverVersion 是安装计划解析器的版本标识。
@@ -576,6 +577,14 @@ func buildJavaRequirement(plan *installPlan, merged *installMergedVersion, facts
 		requirement.Major = merged.JavaMajorVersion
 		requirement.Component = merged.JavaComponent
 		requirement.Source = "metadata"
+		return requirement
+	}
+	// 旧版正式版（1.6.4、1.7.10 等）的官方 JSON 不一定带 javaVersion；
+	// 与启动选 Java 共用同一条保守基线，避免安装阶段把可运行版本误判为
+	// “计划不完整”。快照、加载器版本 id 或非正式版本号仍返回 0。
+	if baseline := gamejava.LegacyBaselineForRelease(merged.ID); baseline > 0 {
+		requirement.Major = baseline
+		requirement.Source = "legacy"
 		return requirement
 	}
 	plan.Warnings = append(plan.Warnings, planWarning{

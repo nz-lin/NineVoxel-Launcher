@@ -74,10 +74,6 @@ const (
 
 	// WarningAssetVirtualSourceMissing 表示虚拟组装时对象源文件缺失。
 	WarningAssetVirtualSourceMissing = "ASSET_VIRTUAL_SOURCE_MISSING"
-
-	// WarningAssetMapToResourcesIgnored 表示索引要求 map_to_resources，
-	// 但 D-29 已冻结 P3 不启用该布局，因此本次安装忽略该字段。
-	WarningAssetMapToResourcesIgnored = "ASSET_MAP_TO_RESOURCES_IGNORED"
 )
 
 // AssetObject 是资产索引中的一个逻辑条目。
@@ -118,7 +114,8 @@ type AssetIndex struct {
 	// Virtual 表示索引要求使用虚拟布局。
 	Virtual bool
 
-	// MapToResources 表示索引声明了 map_to_resources（P3 不启用）。
+	// MapToResources 表示索引声明了 map_to_resources，需要把对象按逻辑名
+	// 复制到实例游戏目录的 resources。
 	MapToResources bool
 
 	// Warnings 是解析期的非致命提示。
@@ -145,7 +142,7 @@ type assetIndexDocument struct {
 	// Virtual 表示该索引要求虚拟布局。
 	Virtual bool `json:"virtual"`
 
-	// MapToResources 表示该索引要求把资源复制到版本目录（P3 不启用）。
+	// MapToResources 表示该索引要求把资源复制到实例游戏目录的 resources。
 	MapToResources bool `json:"map_to_resources"`
 }
 
@@ -336,13 +333,8 @@ func ParseAssetIndex(raw []byte, expected AssetIndexExpectation) (AssetIndex, *E
 			Message: messageAssetTotalSizeMismatch,
 		})
 	}
-	if index.MapToResources {
-		// D-29：P3 不启用 map_to_resources，只提示并忽略，绝不写资源目录。
-		index.Warnings = append(index.Warnings, AssetIndexWarning{
-			Code:    WarningAssetMapToResourcesIgnored,
-			Message: messageAssetMapToResourcesIgnored,
-		})
-	}
+	// virtual 与 map_to_resources 现在由安装/修复/启动流程实际消费：
+	// 安装器会把对象按逻辑名组装进派生目录；这里只保留标志，不再提示“已忽略”。
 	return index, nil
 }
 

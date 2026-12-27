@@ -231,8 +231,9 @@ func TestParseAssetIndexWarnsTotalSizeMismatch(t *testing.T) {
 	}
 }
 
-// TestParseAssetIndexWarnsMapToResources 校验 map_to_resources 只提示不启用。
-func TestParseAssetIndexWarnsMapToResources(t *testing.T) {
+// TestParseAssetIndexReadsMapToResources 校验 map_to_resources 标志被读取且
+// 不再产生“已忽略”告警（安装/修复/启动现在会实际消费该布局）。
+func TestParseAssetIndexReadsMapToResources(t *testing.T) {
 	hash := strings.Repeat("1", 40)
 	raw := assetBuildIndexJSON(t, map[string]assetIndexObjectEntry{
 		"a.txt": assetEntry(hash, 1),
@@ -245,8 +246,8 @@ func TestParseAssetIndexWarnsMapToResources(t *testing.T) {
 	if !index.MapToResources {
 		t.Fatal("map_to_resources 标志未被读取")
 	}
-	if len(index.Warnings) != 1 || index.Warnings[0].Code != WarningAssetMapToResourcesIgnored {
-		t.Fatalf("应提示 map_to_resources 被忽略: %+v", index.Warnings)
+	if len(index.Warnings) != 0 {
+		t.Fatalf("受支持的布局不应再报告被忽略: %+v", index.Warnings)
 	}
 }
 
@@ -964,8 +965,9 @@ func TestCopyAssetFileFailure(t *testing.T) {
 // TestParseAssetIndexWarnsAreCopiedToSummary 校验告警被复制进摘要（避免切片别名）。
 func TestParseAssetIndexWarnsAreCopiedToSummary(t *testing.T) {
 	hash := strings.Repeat("7", 40)
-	raw := assetBuildIndexJSON(t, map[string]assetIndexObjectEntry{"a.txt": assetEntry(hash, 1)}, false, true)
-	index, parseErr := ParseAssetIndex(raw, AssetIndexExpectation{IndexID: "1.21"})
+	raw := assetBuildIndexJSON(t, map[string]assetIndexObjectEntry{"a.txt": assetEntry(hash, 1)}, false, false)
+	// 声明总大小与实际不符会产生非致命告警，用它验证摘要与索引不共享切片。
+	index, parseErr := ParseAssetIndex(raw, AssetIndexExpectation{IndexID: "1.21", DeclaredTotalSize: 999})
 	if parseErr != nil {
 		t.Fatalf("解析索引失败: %v", parseErr)
 	}

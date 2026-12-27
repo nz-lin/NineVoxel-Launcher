@@ -54,10 +54,8 @@ type AssetIndexSummary struct {
 	// Virtual 表示该索引要求使用虚拟布局组装。
 	Virtual bool `json:"virtual"`
 
-	// MapToResources 表示索引声明了 map_to_resources。
-	//
-	// D-29 已冻结：P3 不启用该布局，本字段只用于兼容矩阵展示，
-	// 上层**不得**据此写入 `versions/<id>/resources/`。
+	// MapToResources 表示索引声明了 map_to_resources；安装/修复/启动流程
+	// 会据此把对象按逻辑名同步到实例游戏目录的 resources。
 	MapToResources bool `json:"mapToResources"`
 
 	// Warnings 是解析期非致命提示。

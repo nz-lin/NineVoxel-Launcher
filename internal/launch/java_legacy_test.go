@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"example.com/ninevoxel/launcher/internal/gamejava"
 )
 
 // TestLegacyJavaMajorForRelease 验证没有 javaVersion 的旧正式版仍能得到
@@ -24,8 +26,8 @@ func TestLegacyJavaMajorForRelease(t *testing.T) {
 		{"1.7.10-pre4", 0},
 		{"", 0},
 	} {
-		if got := legacyJavaMajorForRelease(testCase.version); got != testCase.want {
-			t.Errorf("legacyJavaMajorForRelease(%q) = %d，期望 %d", testCase.version, got, testCase.want)
+		if got := gamejava.LegacyBaselineForRelease(testCase.version); got != testCase.want {
+			t.Errorf("LegacyBaselineForRelease(%q) = %d，期望 %d", testCase.version, got, testCase.want)
 		}
 	}
 }

@@ -1047,6 +1047,26 @@ func libraryHasNatives(library libraryJSON) bool {
 	return false
 }
 
+// libraryIsNativeOnly 判断一个库是否只提供原生分类器、没有需要进入
+// classpath 的主 JAR。
+//
+// 旧版 Minecraft（如 1.7.10 的 lwjgl-platform、jinput-platform、Twitch
+// 平台库）在 `downloads` 中只有 `classifiers`，没有 `artifact`。它们只应
+// 被解压到 natives 目录，不能按 Maven 坐标虚构一个不存在的主 JAR 再报缺失；
+// 相反，没有 `downloads` 信息的历史库仍按 Maven 坐标推导主 JAR，必须照常
+// 检查。判定只看声明形态，不按库名硬编码。
+func libraryIsNativeOnly(library libraryJSON) bool {
+	if library.Downloads == nil {
+		return false
+	}
+	// 声明了 artifact（即使 path 为空）的库仍按主 JAR 处理，交给后续路径解析
+	// 或校验暴露问题；这里只排除确实没有主制品的库。
+	if library.Downloads.Artifact != nil {
+		return false
+	}
+	return libraryHasNatives(library)
+}
+
 // checkLibraries 检查全部库的存在性。
 //
 // 只做 `os.Stat` 存在性判断：**不读 jar 内容、不校验 SHA-1、不下载**。
@@ -1062,6 +1082,11 @@ func checkLibraries(root string, libraries []libraryJSON) (required int, present
 		// 先按 rules 过滤掉不适用于当前平台的库，再检查存在性。
 		// 不过滤会把其他平台的 native 变体算成「必需但缺失」，让健康版本被误判为不可启动。
 		if !libraryAppliesToCurrentPlatform(library) {
+			continue
+		}
+		// 只有 natives 分类器的库不进 classpath，也不要求存在主 JAR。
+		// 原生 JAR 的存在性由安装/修复与 natives 目录检查负责。
+		if libraryIsNativeOnly(library) {
 			continue
 		}
 		relative := libraryRelativePath(library)

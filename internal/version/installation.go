@@ -50,10 +50,16 @@ func PrepareInstallation(versionID string) (Installation, error) {
 	if appErr != nil {
 		return Installation{}, appErr
 	}
-	if len(plan.Warnings) > 0 {
-		return Installation{}, fmt.Errorf("版本安装计划不完整：%s", plan.Warnings[0].Message)
+	for _, warning := range plan.Warnings {
+		// Java 需求未知只影响启动时选择 Java，并不阻止客户端、库与资源下载。
+		// 成长中的旧版/快照或自定义版本 id 仍保留该提示，由启动预检提示用户
+		// 选择 Java；其他下载/路径/继承问题继续阻断安装，避免写出残缺核心。
+		if warning.Code == WarningJavaVersionUnknown {
+			continue
+		}
+		return Installation{}, fmt.Errorf("版本安装计划不完整：%s", warning.Message)
 	}
-	result := Installation{Plan: download.TransferPlan{VersionID: versionID, PlanHash: plan.PlanHash}, JavaMajor: merged.JavaMajorVersion}
+	result := Installation{Plan: download.TransferPlan{VersionID: versionID, PlanHash: plan.PlanHash}, JavaMajor: plan.JavaVersion.Major}
 	if merged.AssetIndex != nil {
 		result.AssetIndexID = merged.AssetIndex.ID
 	}

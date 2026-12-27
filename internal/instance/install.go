@@ -103,9 +103,6 @@ func (s *InstanceService) installPreparedRange(ctx context.Context, item Instanc
 	if appErr != nil {
 		return artifacts, appErr
 	}
-	if index.MapToResources {
-		return artifacts, errors.New("此版本要求旧式 resources 布局，当前尚不支持")
-	}
 	expansion, appErr := download.ExpandAssetObjects(s.root, index, download.AssetExpandOptions{VerifyExisting: true})
 	if appErr != nil {
 		return artifacts, appErr
@@ -140,6 +137,11 @@ func (s *InstanceService) installPreparedRange(ctx context.Context, item Instanc
 			artifacts.AssetIndex = rel
 		}
 	}
+	if index.Virtual || index.MapToResources {
+		if err := s.assembleLegacyAssetsForInstall(&artifacts, index); err != nil {
+			return artifacts, err
+		}
+	}
 	if len(prepared.Files) > 0 {
 		if err := s.reportInstallationStage(item.ID, installPreparingNatives, 0, 0, 0); err != nil {
 			return artifacts, err
@@ -172,8 +174,8 @@ func (s *InstanceService) installPreparedRange(ctx context.Context, item Instanc
 			return artifacts, err
 		}
 	}
-	// 资源对象下载后已经在 `assets/objects/` 的最终位置，无需再复制到别处。
-	// 旧式虚拟布局（`resources/`）在本启动器不支持，已在上面显式拒绝。
+	// 现代资源对象下载后已经在 `assets/objects/` 的最终位置；旧式
+	// virtual/map_to_resources 布局的派生文件已在上面组装并记入清单。
 	return artifacts, s.progress(item.ID, "", 0.9*maxProgress, prepared.JavaMajor)
 }
 
