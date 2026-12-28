@@ -18,3 +18,21 @@ func TestForgeVersionIDWithoutHyphenNormalizesToCanonical(t *testing.T) {
 		t.Fatal("其它 Minecraft 版本的加载器目录不得接受")
 	}
 }
+
+func TestNeoForgeUniversalLibraryRecognizesLegacy1201Coordinate(t *testing.T) {
+	if !isNeoForgeUniversalLibrary("net.neoforged:forge:1.20.1-47.1.106:universal") {
+		t.Fatal("NeoForge 1.20.1 的旧 universal 坐标必须作为运行期主库保留")
+	}
+	if !isNeoForgeUniversalLibrary("net.neoforged:neoforge:26.3.0.101:universal") {
+		t.Fatal("新版 NeoForge universal 坐标必须继续识别")
+	}
+	for _, name := range []string{
+		"net.neoforged:forge:47.1.106:universal",
+		"net.neoforged:forge:1.20.1-47.1.106:client",
+		"net.minecraftforge:forge:1.20.1-47.1.106:universal",
+	} {
+		if isNeoForgeUniversalLibrary(name) {
+			t.Fatalf("不应把其它坐标误判为 NeoForge universal：%s", name)
+		}
+	}
+}

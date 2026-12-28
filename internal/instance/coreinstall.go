@@ -163,8 +163,8 @@ func manifestCoversRuntimeLibraries(root string, manifest core.Manifest) bool {
 	if manifest.LoaderKind == string(loader.KindNeoForge) {
 		// NeoForge/FML 会从 libraryDirectory 按 Maven 坐标定位 universal；该主库
 		// 虽未出现在官方 version.json classpath 中，仍必须进入 manifest。
-		relative, valid := neoForgeUniversalLibraryPath(manifest.LoaderVersion)
-		coordinate := "net.neoforged:neoforge:" + strings.TrimSpace(manifest.LoaderVersion) + ":universal"
+		relative, valid := neoForgeUniversalLibraryPath(manifest.MCVersion, manifest.LoaderVersion)
+		coordinate := neoForgeUniversalCoordinate(manifest.MCVersion, manifest.LoaderVersion)
 		if !valid || (libraries[coordinate] != "" && libraries[coordinate] != strings.TrimPrefix(relative, artifact.DirLibraries+"/")) || !listed[relative] {
 			return false
 		}
@@ -172,14 +172,31 @@ func manifestCoversRuntimeLibraries(root string, manifest core.Manifest) bool {
 	return true
 }
 
-func neoForgeUniversalLibraryPath(loaderVersion string) (string, bool) {
+// neoForgeUniversalLibraryPath 返回 FML 运行期按 Maven 坐标定位的 universal
+// 主库路径。1.20.1 使用 net.neoforged:forge:1.20.1-<版本>:universal（坐标里的
+// 版本带 MC 前缀），后续版本才改为 net.neoforged:neoforge:<版本>:universal。
+func neoForgeUniversalLibraryPath(minecraftVersion, loaderVersion string) (string, bool) {
 	version := strings.TrimSpace(loaderVersion)
 	if !safeVersionDirectoryName(version) {
 		return "", false
 	}
+	if strings.TrimSpace(minecraftVersion) == "1.20.1" {
+		artifactVersion := "1.20.1-" + version
+		relative := "net/neoforged/forge/" + artifactVersion + "/forge-" + artifactVersion + "-universal.jar"
+		path, err := artifact.LibraryRelPath(relative)
+		return path, err == nil
+	}
 	relative := "net/neoforged/neoforge/" + version + "/neoforge-" + version + "-universal.jar"
 	path, err := artifact.LibraryRelPath(relative)
 	return path, err == nil
+}
+
+func neoForgeUniversalCoordinate(minecraftVersion, loaderVersion string) string {
+	version := strings.TrimSpace(loaderVersion)
+	if strings.TrimSpace(minecraftVersion) == "1.20.1" {
+		return "net.neoforged:forge:1.20.1-" + version + ":universal"
+	}
+	return "net.neoforged:neoforge:" + version + ":universal"
 }
 
 // versionLibrariesPresent 检查继承链声明的当前平台适用库是否都在磁盘上。
@@ -260,7 +277,7 @@ func (s *InstanceService) writeCoreManifest(kind loader.Kind, mcVersion, loaderV
 		}
 	}
 	if kind == loader.KindNeoForge {
-		universal, valid := neoForgeUniversalLibraryPath(loaderVersion)
+		universal, valid := neoForgeUniversalLibraryPath(mcVersion, loaderVersion)
 		if !valid {
 			return errors.New("NeoForge universal 主库版本无效，无法写入完整清单")
 		}

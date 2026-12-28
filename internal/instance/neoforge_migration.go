@@ -22,7 +22,7 @@ func upgradeLegacyNeoForgeRuntime(root, instanceID, versionID string) (bool, err
 	if err != nil || !found || manifest.LoaderKind != string(loader.KindNeoForge) {
 		return false, nil
 	}
-	relative, valid := neoForgeUniversalLibraryPath(manifest.LoaderVersion)
+	relative, valid := neoForgeUniversalLibraryPath(manifest.MCVersion, manifest.LoaderVersion)
 	if !valid {
 		return false, nil
 	}

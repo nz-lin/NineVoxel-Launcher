@@ -324,6 +324,16 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 		VersionJSON:        versionBody,
 		MinecraftJarSource: minecraftJarPath,
 	}
+	if kind == KindForge && *profile.Spec == 0 && len(profile.Processors) > 0 {
+		// 1.13–1.16.5 的 spec 0 安装器也内嵌 version.json 声明、URL 为空的
+		// 裸加载器 jar。processor 只生成 *-client.jar，不能替代它；必须在
+		// 下载与执行前从已校验的安装器解出，并记入产物清单。
+		extracted, extractErr := extractEmbeddedVersionLibraries(root, versionDocument.Libraries, archive.File)
+		if extractErr != nil {
+			return ForgeInstallPlan{}, extractErr
+		}
+		plan.ExtractedArtifacts = extracted
+	}
 
 	resolver, resolveErr := newForgeValueResolver(root, installerPath, minecraftJarPath, profile)
 	if resolveErr != nil {
@@ -438,7 +448,14 @@ func planLoaderLibraries(plan *ForgeInstallPlan, kind Kind, profile forgeInstall
 
 func isNeoForgeUniversalLibrary(name string) bool {
 	parts := strings.Split(strings.TrimSpace(name), ":")
-	return len(parts) == 4 && parts[0] == "net.neoforged" && parts[1] == "neoforge" && parts[2] != "" && parts[3] == "universal"
+	if len(parts) != 4 || parts[0] != "net.neoforged" || parts[2] == "" || parts[3] != "universal" {
+		return false
+	}
+	if parts[1] == "neoforge" {
+		return true
+	}
+	// NeoForge 1.20.1 的官方主库使用旧坐标 net.neoforged:forge:1.20.1-<版本>:universal。
+	return parts[1] == "forge" && strings.HasPrefix(parts[2], "1.20.1-")
 }
 
 // loaderLibraryPlanItem 把一条库记录转成下载项；跳过无下载地址的条目。

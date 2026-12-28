@@ -3,6 +3,8 @@ package loader
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -281,6 +283,10 @@ func TestPlanForgeInstallAcceptsSpecZeroWithProcessors(t *testing.T) {
 	stubProcessorJar(t)
 	root, vanillaJar := prepareRoot(t, "1.16.5")
 	specZero := 0
+	const embeddedPath = "net/minecraftforge/forge/1.16.5-36.2.42/forge-1.16.5-36.2.42.jar"
+	embeddedBytes := []byte("embedded bare forge jar")
+	sum := sha1.Sum(embeddedBytes)
+	embeddedSHA := hex.EncodeToString(sum[:])
 	installer := buildInstaller(t, "1.16.5-forge-36.2.42", "1.16.5", forgeFixture{
 		spec: &specZero,
 		data: map[string]any{
@@ -293,6 +299,13 @@ func TestPlanForgeInstallAcceptsSpecZeroWithProcessors(t *testing.T) {
 			"outputs": map[string]string{"{PATCHED}": "{PATCHED_SHA}"},
 			"args":    []string{"--output", "{PATCHED}"},
 		}},
+		libraries: []map[string]any{{
+			"name": "net.minecraftforge:forge:1.16.5-36.2.42",
+			"downloads": map[string]any{"artifact": map[string]any{
+				"path": embeddedPath, "url": "", "sha1": embeddedSHA, "size": len(embeddedBytes),
+			}},
+		}},
+		extraFiles: map[string]string{"maven/" + embeddedPath: string(embeddedBytes)},
 	})
 	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
 	if planErr != nil {
@@ -305,6 +318,18 @@ func TestPlanForgeInstallAcceptsSpecZeroWithProcessors(t *testing.T) {
 	if len(plan.Processors[0].Outputs) != 1 ||
 		!strings.HasSuffix(plan.Processors[0].Outputs[0].AbsolutePath, filepath.Join("com", "example", "patched", "1.0", "patched-1.0-client.jar")) {
 		t.Fatalf("processor 输出未解析: %+v", plan.Processors[0].Outputs)
+	}
+	expectedRelative := "libraries/" + embeddedPath
+	if len(plan.ExtractedArtifacts) != 1 || plan.ExtractedArtifacts[0] != expectedRelative {
+		t.Fatalf("version.json 声明的内嵌裸加载器 jar 必须进入产物：%v", plan.ExtractedArtifacts)
+	}
+	if body, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(expectedRelative))); readErr != nil || string(body) != string(embeddedBytes) {
+		t.Fatalf("内嵌裸加载器 jar 未正确解出：%v", readErr)
+	}
+	for _, item := range plan.Libraries {
+		if item.TargetRelPath == expectedRelative {
+			t.Fatal("已解出的内嵌 jar 不应再作为远程下载项")
+		}
 	}
 }
 

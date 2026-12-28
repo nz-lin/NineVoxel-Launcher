@@ -44,38 +44,17 @@ func planEmbeddedMavenForgeInstall(kind Kind, root string, profile forgeInstallP
 		LoaderVersion: loaderVersion,
 		VersionJSON:   versionBody,
 	}
-	extracted := make(map[string]bool)
-	for _, library := range document.Libraries {
-		if library.Downloads == nil || library.Downloads.Artifact == nil {
-			continue
-		}
-		embedded := library.Downloads.Artifact
-		if strings.TrimSpace(embedded.URL) != "" {
-			continue
-		}
-		pathValue := strings.TrimSpace(embedded.Path)
-		normalized, pathErr := artifact.ValidateRelativePath(pathValue)
-		if pathErr != nil || normalized != pathValue || strings.HasPrefix(pathValue, "/") || strings.ContainsAny(pathValue, `\:`) {
-			return ForgeInstallPlan{}, installerError("官方安装器内嵌库的路径无效，文件可能已损坏。", false)
-		}
-		targetRel, targetErr := artifact.LibraryRelPath(normalized)
-		if targetErr != nil {
-			return ForgeInstallPlan{}, installerError("官方安装器内嵌库的路径无效，文件可能已损坏。", false)
-		}
-		targetAbsolute, resolveErr := artifact.ResolveInsideRoot(root, targetRel)
-		if resolveErr != nil {
-			return ForgeInstallPlan{}, installerError("加载器缓存路径无效，文件可能已损坏。", false)
-		}
-		if _, _, extractErr := extractLegacyUniversalJar(files, "maven/"+normalized, targetAbsolute, strings.TrimSpace(embedded.SHA1)); extractErr != nil {
-			return ForgeInstallPlan{}, extractErr
-		}
-		if !extracted[targetRel] {
-			extracted[targetRel] = true
-			plan.ExtractedArtifacts = append(plan.ExtractedArtifacts, targetRel)
-		}
+	extractedList, extractErr := extractEmbeddedVersionLibraries(root, document.Libraries, files)
+	if extractErr != nil {
+		return ForgeInstallPlan{}, extractErr
 	}
-	if len(plan.ExtractedArtifacts) == 0 {
+	if len(extractedList) == 0 {
 		return ForgeInstallPlan{}, installerError("官方安装器没有提供可用的内嵌加载器库，暂不支持该安装格式。", false)
+	}
+	plan.ExtractedArtifacts = extractedList
+	extracted := make(map[string]bool, len(extractedList))
+	for _, relative := range extractedList {
+		extracted[relative] = true
 	}
 
 	seen := make(map[string]bool, len(document.Libraries))
@@ -91,4 +70,44 @@ func planEmbeddedMavenForgeInstall(kind Kind, root string, profile forgeInstallP
 		plan.Libraries = append(plan.Libraries, *item)
 	}
 	return plan, nil
+}
+
+// extractEmbeddedVersionLibraries 解出官方安装器 maven/ 目录中、被 version.json
+// 以空下载 URL 引用的内嵌库。spec 0 的 1.13–1.16.5 安装器既有 processors，
+// 也把版本声明使用的裸加载器 jar 放在 maven/ 中；只跑 processor 只能产出
+// *-client.jar，无法替代这个文件。解出时按 version.json 的 SHA-1 校验，
+// 目标路径完全由已验证的相对路径推导。
+func extractEmbeddedVersionLibraries(root string, libraries []forgeLibraryDocument, files []*zip.File) ([]string, *Error) {
+	extracted := make([]string, 0, 1)
+	seen := make(map[string]bool, 1)
+	for _, library := range libraries {
+		if library.Downloads == nil || library.Downloads.Artifact == nil {
+			continue
+		}
+		embedded := library.Downloads.Artifact
+		if strings.TrimSpace(embedded.URL) != "" {
+			continue
+		}
+		pathValue := strings.TrimSpace(embedded.Path)
+		normalized, pathErr := artifact.ValidateRelativePath(pathValue)
+		if pathErr != nil || normalized != pathValue || strings.HasPrefix(pathValue, "/") || strings.ContainsAny(pathValue, `\:`) {
+			return nil, installerError("官方安装器内嵌库的路径无效，文件可能已损坏。", false)
+		}
+		targetRel, targetErr := artifact.LibraryRelPath(normalized)
+		if targetErr != nil {
+			return nil, installerError("官方安装器内嵌库的路径无效，文件可能已损坏。", false)
+		}
+		targetAbsolute, resolveErr := artifact.ResolveInsideRoot(root, targetRel)
+		if resolveErr != nil {
+			return nil, installerError("加载器缓存路径无效，文件可能已损坏。", false)
+		}
+		if _, _, extractErr := extractLegacyUniversalJar(files, "maven/"+normalized, targetAbsolute, strings.TrimSpace(embedded.SHA1)); extractErr != nil {
+			return nil, extractErr
+		}
+		if !seen[targetRel] {
+			seen[targetRel] = true
+			extracted = append(extracted, targetRel)
+		}
+	}
+	return extracted, nil
 }

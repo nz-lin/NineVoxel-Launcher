@@ -265,6 +265,59 @@ func TestNeoForgeUniversalIsManifestedAndMaterializedAsRuntimeLibrary(t *testing
 	}
 }
 
+// TestLegacyNeoForge1201UniversalUsesOfficialCoordinate 覆盖 1.20.1：
+// 官方 universal 位于 net.neoforged:forge:1.20.1-<版本>:universal，不能按新版
+// net.neoforged:neoforge:<版本> 的路径写入清单或检查完整性。
+func TestLegacyNeoForge1201UniversalUsesOfficialCoordinate(t *testing.T) {
+	s := testService(t)
+	item, err := s.CreateInstance(testConfig("NeoForge 1.20.1 universal 运行库"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mcVersion = "1.20.1"
+	const loaderVersion = "47.1.106"
+	versionID, err := loader.VersionID(loader.KindNeoForge, mcVersion, loaderVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeVersionJSONAt(t, s.root, mcVersion, `{"id":"1.20.1"}`)
+	writeLoaderVersionJSONAt(t, s.root, versionID, `{"id":"`+versionID+`","inheritsFrom":"1.20.1","libraries":[]}`)
+	const universalRel = "libraries/net/neoforged/forge/1.20.1-47.1.106/forge-1.20.1-47.1.106-universal.jar"
+	writeLibrary(t, s.root, strings.TrimPrefix(universalRel, "libraries/"), "legacy neoforge universal runtime")
+	if err := s.writeCoreManifest(loader.KindNeoForge, mcVersion, loaderVersion, versionID, installArtifacts{}); err != nil {
+		t.Fatalf("写入 1.20.1 NeoForge 清单失败：%v", err)
+	}
+	manifest, found, err := core.ReadManifest(s.root, versionID)
+	if err != nil || !found {
+		t.Fatalf("读取清单：found=%t err=%v", found, err)
+	}
+	listed := false
+	for _, file := range manifest.Files {
+		if file.Path == universalRel && file.Group == core.GroupLibrary {
+			listed = true
+		}
+		if file.Path == "libraries/net/neoforged/neoforge/47.1.106/neoforge-47.1.106-universal.jar" {
+			t.Fatalf("1.20.1 不应使用新版 NeoForge universal 路径：%s", file.Path)
+		}
+	}
+	if !listed || !manifestCoversRuntimeLibraries(s.root, manifest) {
+		t.Fatalf("1.20.1 universal 未按官方旧坐标进入清单：%+v", manifest.Files)
+	}
+	if err := s.materializeInstanceCore(item.ID, versionID, true); err != nil {
+		t.Fatalf("NeoForge 1.20.1 universal 物化失败：%v", err)
+	}
+	instanceCore, err := s.instanceCoreRootFor(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(instanceCore, filepath.FromSlash(universalRel))); err != nil {
+		t.Fatalf("实例核心缺少 NeoForge 1.20.1 universal：%v", err)
+	}
+	if !instanceCoreVersionInstalled(s.root, item.ID, versionID) {
+		t.Fatal("含旧坐标 universal 的 NeoForge 1.20.1 核心应通过完整性检查")
+	}
+}
+
 func TestLegacyNeoForgeManifestMissingUniversalIsUpgradedOnRepair(t *testing.T) {
 	s := testService(t)
 	restoreLaunchRoot := launchDataRoot

@@ -276,7 +276,10 @@ func seedInstalledVersion(t *testing.T, s *InstanceService, instanceID string, k
 	if kind == loader.KindNeoForge {
 		// NeoForge/FML 按 libraryDirectory 坐标查找 universal；该文件不在
 		// version.json classpath 中，但隔离核心清单必须显式覆盖它。
-		universalRel := "libraries/net/neoforged/neoforge/" + loaderVersion + "/neoforge-" + loaderVersion + "-universal.jar"
+		universalRel, valid := neoForgeUniversalLibraryPath(mcVersion, loaderVersion)
+		if !valid {
+			t.Fatalf("NeoForge universal 路径无效：%s / %s", mcVersion, loaderVersion)
+		}
 		writeCacheFile(t, s.root, universalRel, "universal-"+versionID)
 		universalFile, fileErr := core.NewManifestFile(s.root, universalRel, core.GroupLibrary)
 		if fileErr != nil {
@@ -349,7 +352,7 @@ func TestInstanceABEndToEndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	neoLoaderID, err := loader.VersionID(loader.KindNeoForge, "1.20.1", "21.1.72")
+	neoLoaderID, err := loader.VersionID(loader.KindNeoForge, "1.20.1", "47.1.106")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,9 +360,9 @@ func TestInstanceABEndToEndIsolation(t *testing.T) {
 	seedInstalledVersion(t, s, a.ID, loader.KindVanilla, "1.21.1", "1.21.1", "")
 	seedInstalledVersion(t, s, b.ID, loader.KindVanilla, "1.20.1", "1.20.1", "")
 	aLibRel := seedInstalledVersion(t, s, a.ID, loader.KindFabric, fabricLoaderID, "1.21.1", "0.16.14")
-	bLibRel := seedInstalledVersion(t, s, b.ID, loader.KindNeoForge, neoLoaderID, "1.20.1", "21.1.72")
+	bLibRel := seedInstalledVersion(t, s, b.ID, loader.KindNeoForge, neoLoaderID, "1.20.1", "47.1.106")
 	a = markInstanceInstalledWithLoader(t, s, a, "fabric", "0.16.14", fabricLoaderID)
-	b = markInstanceInstalledWithLoader(t, s, b, "neoforge", "21.1.72", neoLoaderID)
+	b = markInstanceInstalledWithLoader(t, s, b, "neoforge", "47.1.106", neoLoaderID)
 
 	// A/B 各安装一个模组，并写入各自的存档与配置。
 	aGame, err := s.gameDir(a)
