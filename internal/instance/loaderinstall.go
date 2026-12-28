@@ -515,6 +515,9 @@ func (s *InstanceService) UpdateLoader(req ChangeLoaderRequest) (Instance, error
 	if err != nil {
 		return Instance{}, err
 	}
+	if supportErr := validateInstallConfigTarget(c); supportErr != nil {
+		return Instance{}, supportErr
+	}
 	if _, err := s.gameDir(item); err != nil {
 		return Instance{}, err
 	}

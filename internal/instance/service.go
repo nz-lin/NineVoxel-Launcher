@@ -65,9 +65,13 @@ type Instance struct {
 	InstallationProgress float64            `json:"installationProgress"`
 	InstallationError    string             `json:"installationError"`
 	InstallationStage    *InstallationStage `json:"installationStage,omitempty"`
-	InstallTaskID        string             `json:"installTaskId"`
-	VersionID            string             `json:"versionId"`
-	CreatedAtMS          int64              `json:"createdAtMs"`
+	// InstallationHistoryClearedAtMS 是用户清理安装历史的时间。清理时仍在运行
+	// 的安装如果在之后结束，worker 据此收起终态阶段而不让它重新残留；失败
+	// 实例的重试状态与错误文案不受影响。
+	InstallationHistoryClearedAtMS int64  `json:"installationHistoryClearedAtMs,omitempty"`
+	InstallTaskID                  string `json:"installTaskId"`
+	VersionID                      string `json:"versionId"`
+	CreatedAtMS                    int64  `json:"createdAtMs"`
 	// 内容统计来自实例目录真实扫描（不是前端写死的 0）。
 	ModsCount         int `json:"modsCount"`
 	ShaderCount       int `json:"shaderCount"`
@@ -291,9 +295,14 @@ func (s *InstanceService) openLocked() error {
 	}
 	for _, item := range items.Items {
 		if item.InstallationState == "installing" {
+			startedAtMS := int64(0)
+			if item.InstallationStage != nil {
+				startedAtMS = item.InstallationStage.StartedAtMS
+			}
 			item.InstallationState = "failed"
 			item.InstallationError = "上次安装已中断，请重试安装。"
 			item.setInstallationStage(installFailed, 0, 0)
+			item.dismissTerminalStageIfCleared(startedAtMS)
 			if err := s.saveLocked(item); err != nil {
 				closeOwnedDB()
 				s.db = nil
@@ -353,8 +362,8 @@ func validConfig(c Config) (Config, error) {
 	c.LoaderVersion = strings.TrimSpace(c.LoaderVersion)
 	if kind == loader.KindVanilla {
 		c.LoaderVersion = ""
-	} else if supportErr := loader.CheckInstallTarget(kind, c.MCVersion, c.LoaderVersion); supportErr != nil {
-		return c, errors.New(supportErr.Message)
+	} else if _, versionErr := loader.VersionID(kind, c.MCVersion, c.LoaderVersion); versionErr != nil {
+		return c, versionErr
 	}
 	// 三种覆盖模式的校验与归一化：模式决定取值是否参与启动，
 	// 非当前模式的字段会被清空，避免存储里出现误导性的组合。
@@ -369,6 +378,23 @@ func validConfig(c Config) (Config, error) {
 		c.Icon = "🟩"
 	}
 	return c, nil
+}
+
+// validateInstallConfigTarget 只用于创建或切换加载器的新安装目标。读取、
+// 清理和展示历史实例必须经过无网络、无能力拦截的 validConfig，否则已创建
+// 但后来被标记不可用的实例将无法清理自身的安装记录。
+func validateInstallConfigTarget(c Config) error {
+	kind, err := loader.ParseKind(c.Loader)
+	if err != nil {
+		return errors.New("请选择有效的游戏核心或模组加载器")
+	}
+	if kind == loader.KindVanilla {
+		return nil
+	}
+	if supportErr := loader.CheckInstallTarget(kind, c.MCVersion, c.LoaderVersion); supportErr != nil {
+		return errors.New(supportErr.Message)
+	}
+	return nil
 }
 
 func (s *InstanceService) listLocked() (List, error) {
@@ -838,6 +864,9 @@ func (s *InstanceService) CreateInstance(c Config) (Instance, error) {
 // createInstanceLocked 在已持有 s.mu、已校验配置与分组后创建实例目录和索引。
 // 单个新建与批量新建共用同一落盘路径，保证标识、初始状态与回滚行为一致。
 func (s *InstanceService) createInstanceLocked(c Config) (Instance, error) {
+	if supportErr := validateInstallConfigTarget(c); supportErr != nil {
+		return Instance{}, supportErr
+	}
 	token := make([]byte, 16)
 	if _, err := rand.Read(token); err != nil {
 		return Instance{}, errors.New("创建实例标识失败")
@@ -1192,20 +1221,18 @@ func (s *InstanceService) startInstallLocked(item Instance, highPriority bool) (
 	if _, err := s.gameDir(item); err != nil {
 		return Instance{}, err
 	}
-	if kind, parseErr := loader.ParseKind(item.Loader); parseErr == nil {
-		if kind != loader.KindVanilla {
-			if supportErr := loader.CheckInstallTarget(kind, item.MCVersion, item.LoaderVersion); supportErr != nil {
-				return Instance{}, errors.New(supportErr.Message)
-			}
-		}
-	} else {
-		return Instance{}, errors.New("请选择有效的游戏核心或模组加载器")
+	if supportErr := validateInstallConfigTarget(item.Config); supportErr != nil {
+		return Instance{}, supportErr
 	}
 	item.InstallationState = "installing"
 	item.InstallationError = ""
 	item.InstallationProgress = 0
 	item.InstallTaskID = ""
-	item.InstallationStage = &InstallationStage{Phase: installQueued, StartedAtMS: time.Now().UnixMilli()}
+	startedAtMS := time.Now().UnixMilli()
+	item.InstallationStage = &InstallationStage{Phase: installQueued, StartedAtMS: startedAtMS}
+	// 新的安装周期可以重新在任务中心展示；旧的清理截止时间只针对清理时
+	// 已经在运行的安装，不能吞掉之后用户主动发起的重试。
+	item.InstallationHistoryClearedAtMS = 0
 	s.ensureVerificationMapsLocked()
 	s.verificationPriority[item.ID] = true
 	if err := s.saveLocked(item); err != nil {
@@ -1277,6 +1304,7 @@ func (s *InstanceService) startInstallLocked(item Instance, highPriority bool) (
 			latest.InstallationProgress = 1
 			latest.setInstallationStage(installCompleted, 0, 0)
 		}
+		latest.dismissTerminalStageIfCleared(startedAtMS)
 		if saveErr := s.saveLocked(latest); saveErr != nil {
 			return
 		}

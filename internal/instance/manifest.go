@@ -26,57 +26,60 @@ type instanceManifest struct {
 	SchemaVersion int    `json:"schemaVersion"`
 	ID            string `json:"id"`
 	Config
-	JavaVersion          string             `json:"javaVersion,omitempty"`
-	InstallationState    string             `json:"installationState,omitempty"`
-	InstallationProgress float64            `json:"installationProgress,omitempty"`
-	InstallationError    string             `json:"installationError,omitempty"`
-	InstallationStage    *InstallationStage `json:"installationStage,omitempty"`
-	InstallTaskID        string             `json:"installTaskId,omitempty"`
-	VersionID            string             `json:"versionId,omitempty"`
-	CreatedAtMS          int64              `json:"createdAtMs"`
-	TrashedAtMS          int64              `json:"trashedAtMs,omitempty"`
-	LastPlayedMS         int64              `json:"lastPlayedMs,omitempty"`
-	PlayTimeSeconds      int64              `json:"playTimeSeconds,omitempty"`
-	LastOutcome          string             `json:"lastOutcome,omitempty"`
-	needsRewrite         bool
+	JavaVersion                    string             `json:"javaVersion,omitempty"`
+	InstallationState              string             `json:"installationState,omitempty"`
+	InstallationProgress           float64            `json:"installationProgress,omitempty"`
+	InstallationError              string             `json:"installationError,omitempty"`
+	InstallationStage              *InstallationStage `json:"installationStage,omitempty"`
+	InstallationHistoryClearedAtMS int64              `json:"installationHistoryClearedAtMs,omitempty"`
+	InstallTaskID                  string             `json:"installTaskId,omitempty"`
+	VersionID                      string             `json:"versionId,omitempty"`
+	CreatedAtMS                    int64              `json:"createdAtMs"`
+	TrashedAtMS                    int64              `json:"trashedAtMs,omitempty"`
+	LastPlayedMS                   int64              `json:"lastPlayedMs,omitempty"`
+	PlayTimeSeconds                int64              `json:"playTimeSeconds,omitempty"`
+	LastOutcome                    string             `json:"lastOutcome,omitempty"`
+	needsRewrite                   bool
 }
 
 func manifestFromInstance(item Instance, trashedAtMS int64) instanceManifest {
 	return instanceManifest{
-		SchemaVersion:        manifestSchemaVersion,
-		ID:                   item.ID,
-		Config:               item.Config,
-		JavaVersion:          item.JavaVersion,
-		InstallationState:    item.InstallationState,
-		InstallationProgress: item.InstallationProgress,
-		InstallationError:    item.InstallationError,
-		InstallationStage:    item.InstallationStage,
-		InstallTaskID:        item.InstallTaskID,
-		VersionID:            item.VersionID,
-		CreatedAtMS:          item.CreatedAtMS,
-		TrashedAtMS:          trashedAtMS,
-		LastPlayedMS:         item.LastPlayedMS,
-		PlayTimeSeconds:      item.PlayTimeSeconds,
-		LastOutcome:          item.LastOutcome,
+		SchemaVersion:                  manifestSchemaVersion,
+		ID:                             item.ID,
+		Config:                         item.Config,
+		JavaVersion:                    item.JavaVersion,
+		InstallationState:              item.InstallationState,
+		InstallationProgress:           item.InstallationProgress,
+		InstallationError:              item.InstallationError,
+		InstallationStage:              item.InstallationStage,
+		InstallationHistoryClearedAtMS: item.InstallationHistoryClearedAtMS,
+		InstallTaskID:                  item.InstallTaskID,
+		VersionID:                      item.VersionID,
+		CreatedAtMS:                    item.CreatedAtMS,
+		TrashedAtMS:                    trashedAtMS,
+		LastPlayedMS:                   item.LastPlayedMS,
+		PlayTimeSeconds:                item.PlayTimeSeconds,
+		LastOutcome:                    item.LastOutcome,
 	}
 }
 
 func (m instanceManifest) toInstance(folderPath string) Instance {
 	return Instance{
-		Config:               m.Config,
-		ID:                   m.ID,
-		FolderPath:           folderPath,
-		JavaVersion:          m.JavaVersion,
-		InstallationState:    m.InstallationState,
-		InstallationProgress: m.InstallationProgress,
-		InstallationError:    m.InstallationError,
-		InstallationStage:    m.InstallationStage,
-		InstallTaskID:        m.InstallTaskID,
-		VersionID:            m.VersionID,
-		CreatedAtMS:          m.CreatedAtMS,
-		LastPlayedMS:         m.LastPlayedMS,
-		PlayTimeSeconds:      m.PlayTimeSeconds,
-		LastOutcome:          m.LastOutcome,
+		Config:                         m.Config,
+		ID:                             m.ID,
+		FolderPath:                     folderPath,
+		JavaVersion:                    m.JavaVersion,
+		InstallationState:              m.InstallationState,
+		InstallationProgress:           m.InstallationProgress,
+		InstallationError:              m.InstallationError,
+		InstallationStage:              m.InstallationStage,
+		InstallationHistoryClearedAtMS: m.InstallationHistoryClearedAtMS,
+		InstallTaskID:                  m.InstallTaskID,
+		VersionID:                      m.VersionID,
+		CreatedAtMS:                    m.CreatedAtMS,
+		LastPlayedMS:                   m.LastPlayedMS,
+		PlayTimeSeconds:                m.PlayTimeSeconds,
+		LastOutcome:                    m.LastOutcome,
 	}
 }
 
