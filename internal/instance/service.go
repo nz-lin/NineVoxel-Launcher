@@ -397,7 +397,9 @@ func validateInstallConfigTarget(c Config) error {
 	return nil
 }
 
-func (s *InstanceService) listLocked() (List, error) {
+// listSnapshotLocked 读取索引并刷新核心可用状态，但不扫描各实例的模组/光影/资源包
+// 目录。公共 ListInstances 会把内容统计放到释放 s.mu 之后并发完成。
+func (s *InstanceService) listSnapshotLocked() (List, error) {
 	result := List{Items: []Instance{}}
 	rows, err := s.db.Query(`SELECT config_json, selected FROM instances ORDER BY created_at_ms DESC, id`)
 	if err != nil {
@@ -435,9 +437,49 @@ func (s *InstanceService) listLocked() (List, error) {
 	defer s.endCoreVerificationBatch()
 	for index := range result.Items {
 		result.Items[index] = s.withActualInstallState(result.Items[index])
+	}
+	return result, nil
+}
+
+// listLocked 供持有 s.mu 的内部流程使用，包含内容统计。公共列表路径使用
+// listSnapshotLocked 后在锁外补充统计，避免一次列表长时间阻塞安装与创建。
+func (s *InstanceService) listLocked() (List, error) {
+	result, err := s.listSnapshotLocked()
+	if err != nil {
+		return result, err
+	}
+	for index := range result.Items {
 		result.Items[index] = s.fillContentStats(result.Items[index])
 	}
 	return result, nil
+}
+
+// fillContentStatsConcurrently 在实例锁外并发扫描内容目录。它只读取磁盘和
+// s.root，不修改实例状态，因此可以与安装/清理的索引写入并行。
+func (s *InstanceService) fillContentStatsConcurrently(items []Instance) {
+	if len(items) == 0 {
+		return
+	}
+	workers := 8
+	if len(items) < workers {
+		workers = len(items)
+	}
+	jobs := make(chan int)
+	var wait sync.WaitGroup
+	for range workers {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			for index := range jobs {
+				items[index] = s.fillContentStats(items[index])
+			}
+		}()
+	}
+	for index := range items {
+		jobs <- index
+	}
+	close(jobs)
+	wait.Wait()
 }
 
 func (s *InstanceService) getLocked(id string) (Instance, error) {
@@ -786,8 +828,8 @@ func (s *InstanceService) DeleteInstanceGroup(req DeleteInstanceGroupRequest) (I
 
 func (s *InstanceService) ListInstances() (List, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
+		s.mu.Unlock()
 		return List{}, err
 	}
 	// 列表是前端安装/启动轮询的高频只读入口。只有活跃实例目录集合发生变化
@@ -798,8 +840,9 @@ func (s *InstanceService) ListInstances() (List, error) {
 	var current List
 	if !needsReconcile {
 		var listErr error
-		current, listErr = s.listLocked()
+		current, listErr = s.listSnapshotLocked()
 		if listErr != nil {
+			s.mu.Unlock()
 			return List{}, listErr
 		}
 		for _, item := range current.Items {
@@ -811,11 +854,19 @@ func (s *InstanceService) ListInstances() (List, error) {
 	}
 	if needsReconcile {
 		if err := s.reconcileLocked(); err != nil {
+			s.mu.Unlock()
 			return List{}, err
 		}
 		s.reconciledNames = names
-		return s.listLocked()
+		var listErr error
+		current, listErr = s.listSnapshotLocked()
+		if listErr != nil {
+			s.mu.Unlock()
+			return List{}, listErr
+		}
 	}
+	s.mu.Unlock()
+	s.fillContentStatsConcurrently(current.Items)
 	return current, nil
 }
 

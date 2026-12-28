@@ -1,39 +1,27 @@
 /**
  * 实例列表数据钩子。
  *
- * 后端 `ListInstances()` 已是快速路径：只读基本信息与核验缓存，必要时在后台
- * 核验核心。本钩子负责初始 loading、最长等待超时、可读错误与空列表状态，
- * 并仅在安装中或后台核验进行时低频轮询。
+ * 后端 `ListInstances()` 已是快速路径：只读索引与核验缓存，必要时在后台
+ * 核验核心。本钩子负责初始 loading、可读错误与空列表状态，并仅在安装中或
+ * 后台核验进行时轮询。列表请求不在前端设置硬超时：批量写盘或磁盘繁忙时
+ * 后端仍可能完成并返回，误把整个列表判成失败只会制造无意义的错误状态。
  */
 import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Instance } from '../types/launcher'
 import { instanceService } from '../services/instance'
 
-/** 单次列表读取的最长等待时间；超时后结束 loading 并给出可重试错误。 */
-export const INSTANCE_LIST_TIMEOUT_MS = 8000
-
 /** 安装/后台核验进行时的轮询间隔。 */
 export const INSTANCE_POLL_INTERVAL_MS = 800
 /** 纯后台核验没有用户等待的安装进度，只做低频刷新，避免放大服务器与本机扫描压力。 */
 export const VERIFICATION_POLL_INTERVAL_MS = 5000
 
-/** 读取实例列表时超时的用户可读错误文案。 */
-export const INSTANCE_LIST_TIMEOUT_MESSAGE = '读取实例列表超时，请稍后重试。'
-
-/** 可选的 hook 配置（测试可缩短超时）。 */
-export interface UseInstancesOptions {
-  timeoutMs?: number
-}
-
 /**
  * 管理实例列表、选中项、加载与错误状态。
  *
- * 首次加载的 loading 一定会在 timeoutMs 内结束；失败时保留错误与重试入口，
- * 空列表交由调用方展示「创建第一个实例」而不阻塞在「正在读取实例」。
+ * 请求失败时保留错误与重试入口；空列表交由调用方展示「创建第一个实例」。
  */
-export function useInstances(options: UseInstancesOptions = {}) {
-  const timeoutMs = options.timeoutMs ?? INSTANCE_LIST_TIMEOUT_MS
+export function useInstances() {
   const [instances, setInstances] = useState<Instance[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [loading, setLoading] = useState(true)
@@ -54,12 +42,8 @@ export function useInstances(options: UseInstancesOptions = {}) {
     const pending = (async () => {
       do {
         reloadRequested.current = false
-        let timer: ReturnType<typeof setTimeout> | undefined
         try {
-          const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error(INSTANCE_LIST_TIMEOUT_MESSAGE)), timeoutMs)
-          })
-          const list = await Promise.race([instanceService.list(), timeout])
+          const list = await instanceService.list()
           if (!mounted.current) return
           setInstances(list.items)
           setSelectedId(list.selectedInstanceId)
@@ -67,7 +51,6 @@ export function useInstances(options: UseInstancesOptions = {}) {
         } catch (cause) {
           if (mounted.current) setError(errorMessage(cause))
         } finally {
-          if (timer !== undefined) clearTimeout(timer)
           if (mounted.current) setLoading(false)
         }
       } while (reloadRequested.current && mounted.current)
@@ -78,7 +61,7 @@ export function useInstances(options: UseInstancesOptions = {}) {
     } finally {
       if (reloadInFlight.current === pending) reloadInFlight.current = null
     }
-  }, [timeoutMs])
+  }, [])
 
   /**
    * 把指定实例持久化为当前实例，并直接采用后端返回的列表快照。

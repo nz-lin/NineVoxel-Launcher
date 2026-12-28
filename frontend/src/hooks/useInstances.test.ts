@@ -13,7 +13,6 @@ vi.mock('../services/instance', () => ({
 }))
 
 import {
-  INSTANCE_LIST_TIMEOUT_MESSAGE,
   INSTANCE_POLL_INTERVAL_MS,
   VERIFICATION_POLL_INTERVAL_MS,
   useInstances,
@@ -59,7 +58,7 @@ async function flush() {
   })
 }
 
-describe('useInstances 加载、错误、超时与轮询', () => {
+describe('useInstances 加载、错误与轮询', () => {
   beforeEach(() => {
     vi.useRealTimers()
     vi.clearAllMocks()
@@ -99,23 +98,23 @@ describe('useInstances 加载、错误、超时与轮询', () => {
     expect(result.current.loading).toBe(false)
   })
 
-  it('最长等待保护：请求永不返回时在超时后结束 loading 并给出可重试错误', async () => {
+  it('慢列表不会因固定超时被误报失败，请求完成后正常展示', async () => {
     vi.useFakeTimers()
-    list.mockReturnValue(new Promise(() => {}))
-    const { result } = renderHook(() => useInstances({ timeoutMs: 50 }))
+    let resolveList: ((value: { items: ReturnType<typeof makeInstance>[]; selectedInstanceId: string }) => void) | undefined
+    list.mockReturnValue(new Promise((resolve) => { resolveList = resolve }))
+    const { result } = renderHook(() => useInstances())
     expect(result.current.loading).toBe(true)
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(50)
+      await vi.advanceTimersByTimeAsync(60_000)
     })
     await flush()
-    expect(result.current.loading).toBe(false)
-    expect(result.current.error).toBe(INSTANCE_LIST_TIMEOUT_MESSAGE)
+    expect(result.current.loading).toBe(true)
+    expect(result.current.error).toBeNull()
     expect(result.current.instances).toEqual([])
 
-    // 超时后仍可手动重试并成功。
-    list.mockResolvedValueOnce({ items: [makeInstance()], selectedInstanceId: 'inst-a' })
     await act(async () => {
-      await result.current.reload()
+      resolveList?.({ items: [makeInstance()], selectedInstanceId: 'inst-a' })
+      await flush()
     })
     await flush()
     expect(result.current.error).toBeNull()
