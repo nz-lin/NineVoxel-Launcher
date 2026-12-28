@@ -13,6 +13,7 @@ const stageLabels: Readonly<Record<string, string>> = {
   parsing_installer: '解析加载器安装器',
   downloading_processor_dependencies: '下载处理器依赖',
   downloading_loader_dependencies: '下载加载器依赖库',
+  downloading_legacy_fml_libraries: '下载旧版 FML 兼容库',
   preparing_processors: '准备加载器处理器',
   running_processors: '处理加载器产物',
   verifying: '校验安装产物',

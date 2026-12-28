@@ -48,15 +48,39 @@ func TestForgeCatalogUnavailableRange(t *testing.T) {
 	}
 }
 
-func TestForgeInstallUnsupportedIncludesLegacyFML152(t *testing.T) {
+func TestForgeInstallUnsupportedBlocksOnlyMissingInstallerVersions(t *testing.T) {
 	if message, unsupported := forgeInstallUnsupported("1.5.1"); !unsupported || !strings.Contains(message, "没有可用的官方安装器") {
 		t.Fatalf("Forge 1.5.1 应提示无官方安装器：message=%q unsupported=%v", message, unsupported)
 	}
-	if message, unsupported := forgeInstallUnsupported("1.5.2"); !unsupported || !strings.Contains(message, "FML lib") {
-		t.Fatalf("Forge 1.5.2 应明确 FML lib 能力边界：message=%q unsupported=%v", message, unsupported)
+	if _, unsupported := forgeInstallUnsupported("1.5.2"); unsupported {
+		t.Fatal("Forge 1.5.2 已有官方安装器，应由旧 FML 兼容流程支持")
 	}
 	if _, unsupported := forgeInstallUnsupported("1.6.1"); unsupported {
 		t.Fatal("Forge 1.6.1 不应被能力预检拒绝")
+	}
+}
+
+func TestLegacyFMLGameLibrariesFor152(t *testing.T) {
+	if libraries := LegacyFMLGameLibraries("1.5.1"); len(libraries) != 0 {
+		t.Fatalf("1.5.1 不应有旧 FML 资产：%+v", libraries)
+	}
+	libraries := LegacyFMLGameLibraries("1.5.2")
+	if len(libraries) != 6 {
+		t.Fatalf("Forge 1.5.2 应有 6 个旧 FML 兼容文件，实际 %d", len(libraries))
+	}
+	seen := map[string]bool{}
+	for _, library := range libraries {
+		if library.URL == "" || !strings.HasPrefix(library.URL, "https://files.prismlauncher.org/fmllibs/") ||
+			!validProfileSHA1(library.SHA1) || library.Size <= 0 ||
+			!strings.HasPrefix(library.TargetRelPath, "libraries/legacy-fml/1.5.2/") {
+			t.Fatalf("旧 FML 资产定义不完整：%+v", library)
+		}
+		seen[library.Name] = true
+	}
+	for _, name := range []string{"argo-small-3.2.jar", "deobfuscation_data_1.5.2.zip", "scala-library.jar"} {
+		if !seen[name] {
+			t.Fatalf("缺少旧 FML 文件 %s", name)
+		}
 	}
 }
 

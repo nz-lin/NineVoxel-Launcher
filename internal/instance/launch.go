@@ -8,6 +8,7 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/launch"
+	"example.com/ninevoxel/launcher/internal/loader"
 )
 
 // launchDataRoot is replaceable in tests; production always uses artifact.DataRoot.
@@ -154,6 +155,14 @@ func resolveLaunchConfig(instanceID string, mode launchConfigMode) (LaunchConfig
 			reservation.service.recordLaunchVerification(id, reservation.generation, entry)
 		} else if reservation.service != nil {
 			reservation.service.invalidateLaunchVerification(id, reservation.generation)
+		}
+	}
+	// Forge 1.5.2 的 FML 从游戏目录 lib/ 读取旧库。启动前从受清单管理的
+	// 实例核心里补回缺失文件，文件内容已按固定 SHA-1 校验。
+	if installed && mode == prioritizeLaunchConfig &&
+		manifest.Loader == string(loader.KindForge) && manifest.MCVersion == "1.5.2" {
+		if _, legacyErr := ensureLegacyFMLInGameDir(root, id, launchVersionID); legacyErr != nil {
+			return LaunchConfig{}, legacyErr
 		}
 	}
 	// 模式字段可能为空（旧数据或前端的部分提交）：归一化为「跟随全局」，

@@ -37,6 +37,16 @@ export interface CompatLayer {
   loaderSupported: boolean
 }
 
+/** 构建期加载器能力快照对单个 Minecraft 版本的标注。 */
+export interface VersionLoaderSupport {
+  /** 当前构建是否收录该版本；未知新版本不能据此禁用加载器按钮。 */
+  known: boolean
+  /** 已知版本可安装的加载器类型，不含加载器版本号。 */
+  supported: string[]
+  /** 不可安装原因；例如 forge_legacy_unsupported。 */
+  blocked?: Record<string, string>
+}
+
 /** 单个版本的展示信息。 */
 export interface VersionSummary {
   /** 版本标识，例如 `1.21.4` 或 `25w02a`。 */
@@ -53,6 +63,8 @@ export interface VersionSummary {
   installed: boolean
   /** 兼容性四层判定。 */
   compat: CompatLayer
+  /** 构建期加载器能力快照；与 vanilla 兼容性相互独立。 */
+  loaderSupport?: VersionLoaderSupport
   /** 是否经过哈希校验；官方清单没有自校验哈希，恒为 false。 */
   verified: boolean
 }

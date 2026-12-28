@@ -1,6 +1,12 @@
 version: '3'
 
 tasks:
+  generate:loader-capabilities:
+    summary: Generates the build-time Minecraft version to loader capability snapshot
+    run: once
+    cmds:
+      - go run ./cmd/loader-capabilities
+
   go:mod:tidy:
     summary: Runs `go mod tidy`
     internal: true
@@ -141,6 +147,7 @@ tasks:
     run: once
     deps:
       - task: go:mod:tidy
+      - task: generate:loader-capabilities
     sources:
       - "**/*.[jt]s"
       - exclude: frontend/**/*

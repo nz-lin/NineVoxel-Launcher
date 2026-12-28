@@ -80,12 +80,16 @@ func (s *InstanceService) VerifyInstance(req VerifyInstanceRequest) (VerifyInsta
 	if verifyErr != nil {
 		return result, verifyErr
 	}
-	result.ProblemCount = len(report.ProblemFiles())
-	result.Complete = report.Complete()
-	if entry, ok := s.verificationEntryFromReport(req.InstanceID, result.VersionID, manifest, report, snapshot); ok {
-		s.mu.Lock()
-		s.storeCoreVerificationResultLocked(req.InstanceID, result.VersionID, generation, entry)
-		s.mu.Unlock()
+	legacyChecked, legacyProblems := countLegacyFMLGameProblems(s.root, req.InstanceID, manifest)
+	result.Checked += legacyChecked
+	result.ProblemCount = len(report.ProblemFiles()) + legacyProblems
+	result.Complete = report.Complete() && legacyProblems == 0
+	if legacyProblems == 0 {
+		if entry, ok := s.verificationEntryFromReport(req.InstanceID, result.VersionID, manifest, report, snapshot); ok {
+			s.mu.Lock()
+			s.storeCoreVerificationResultLocked(req.InstanceID, result.VersionID, generation, entry)
+			s.mu.Unlock()
+		}
 	}
 	return result, nil
 }

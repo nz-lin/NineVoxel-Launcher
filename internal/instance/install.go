@@ -33,24 +33,38 @@ func (s *InstanceService) install(ctx context.Context, item Instance) error {
 
 	// 快速路径：已完整安装时只补实例侧的版本记录，不下载、不跑安装器。
 	if versionID, installed := s.installedVersionID(kind, item.MCVersion, item.LoaderVersion); installed {
-		return s.setResolvedVersionID(item.ID, versionID)
-	}
-
-	switch kind {
-	case loader.KindVanilla:
-		if err := s.installWithManifest(ctx, kind, item.MCVersion, item.LoaderVersion, item.MCVersion, func() (installArtifacts, error) {
-			return s.installPreparedVersion(ctx, item, item.MCVersion, 1)
-		}); err != nil {
+		if err := s.setResolvedVersionID(item.ID, versionID); err != nil {
 			return err
 		}
-		return s.setResolvedVersionID(item.ID, item.MCVersion)
+		return s.reconcileLegacyFMLSupport(item.ID, kind, item.MCVersion, versionID)
+	}
+
+	var installErr error
+	switch kind {
+	case loader.KindVanilla:
+		installErr = s.installWithManifest(ctx, kind, item.MCVersion, item.LoaderVersion, item.MCVersion, func() (installArtifacts, error) {
+			return s.installPreparedVersion(ctx, item, item.MCVersion, 1)
+		})
+		if installErr == nil {
+			installErr = s.setResolvedVersionID(item.ID, item.MCVersion)
+		}
 	case loader.KindFabric, loader.KindQuilt:
-		return s.installProfileLoader(ctx, item, kind)
+		installErr = s.installProfileLoader(ctx, item, kind)
 	case loader.KindForge, loader.KindNeoForge:
-		return s.installInstallerLoader(ctx, item, kind)
+		installErr = s.installInstallerLoader(ctx, item, kind)
 	default:
 		return errors.New("暂不支持该游戏核心")
 	}
+	if installErr != nil {
+		return installErr
+	}
+	s.mu.Lock()
+	current, readErr := s.getLocked(item.ID)
+	s.mu.Unlock()
+	if readErr != nil {
+		return readErr
+	}
+	return s.reconcileLegacyFMLSupport(item.ID, kind, item.MCVersion, current.VersionID)
 }
 
 // installPreparedVersion 安装一个可直接推导出版本 ID 的版本（原版 / profile 类加载器）。

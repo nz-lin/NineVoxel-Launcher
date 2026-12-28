@@ -40,13 +40,13 @@ func TestUnavailableForgeRejectedBeforeCreationOrLoaderSwitch(t *testing.T) {
 		t.Fatalf("批量创建应逐项拒绝不可用目标：err=%v result=%+v", batchErr, batch)
 	}
 
-	// 1.5.2 的 FML lib/ 生命周期尚未实现，必须明确拒绝而不是安装到一半。
-	fmlBlocked := unavailable
-	fmlBlocked.Name = "Forge 1.5.2"
-	fmlBlocked.MCVersion = "1.5.2"
-	fmlBlocked.LoaderVersion = "7.8.1.738"
-	if _, err := s.CreateInstance(fmlBlocked); err == nil || !strings.Contains(err.Error(), "旧版 FML lib") {
-		t.Fatalf("Forge 1.5.2 应明确提示 FML lib 兼容边界，实际 %v", err)
+	// Forge 1.5.2 由固定旧 FML 库流程支持，创建阶段不能再被预检拦截。
+	fmlSupported := unavailable
+	fmlSupported.Name = "Forge 1.5.2"
+	fmlSupported.MCVersion = "1.5.2"
+	fmlSupported.LoaderVersion = "7.8.1.738"
+	if _, err := s.CreateInstance(fmlSupported); err != nil {
+		t.Fatalf("Forge 1.5.2 应允许创建：%v", err)
 	}
 
 	// 1.6.1 起不依赖旧 FML lib/，预检不能误伤该边界之后的版本。

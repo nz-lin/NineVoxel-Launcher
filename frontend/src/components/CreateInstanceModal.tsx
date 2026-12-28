@@ -1,6 +1,6 @@
 import { errorMessage } from '../services/errors'
 import React, { useEffect, useState } from 'react';
-import { X, Download, AlertCircle, ListChecks, RefreshCw } from 'lucide-react';
+import { X, Download, AlertCircle, ListChecks } from 'lucide-react';
 import type { InstanceConfig } from '../services/instance';
 import type { InstanceGroup, LoaderType } from '../types/launcher';
 import { MOD_LOADER_OPTIONS, type ModLoaderType } from '../types/loader';
@@ -43,12 +43,11 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   /** 当前 Minecraft 版本下四个加载器的可用性；只用于过滤，不改变版本列表协议。 */
   const loaderAvailability = useLoaderAvailability(version);
   const selectedLoaderStatus = modLoader ? loaderAvailability.statuses[modLoader] : null;
-  /** 可用性探测或版本目录查询失败都提示，避免失败被当成“不支持”而隐藏按钮。 */
-  const loaderCatalogError = loaderCatalog.error
-    ?? (selectedLoaderStatus?.status === 'error' ? selectedLoaderStatus.error ?? '加载器可用性查询失败' : null);
-  /** 只有已确认可用且版本仍在当前目录中的加载器才允许提交。 */
+  /** 加载器版本目录查询失败提示；已知不可用由能力快照直接处理，不依赖错误文案。 */
+  const loaderCatalogError = loaderCatalog.error;
+  /** 已知版本只允许快照中可安装的加载器；未知新版本允许试选，但仍要有真实版本。 */
   const selectedLoaderReady = modLoader !== ''
-    && selectedLoaderStatus?.status === 'available'
+    && selectedLoaderStatus?.status !== 'unsupported'
     && loaderCatalog.data?.loader === modLoader
     && loaderCatalog.data?.minecraftVersion === version
     && loaderCatalog.data.versions.some((item) => item.version === loaderVersion);
@@ -70,7 +69,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   }, [loaderCatalog.data, loaderType, loaderVersion]);
 
   useEffect(() => {
-    // 仅在官方确认该版本没有此加载器（成功且空列表）时回退；加载中或请求失败保留用户选择。
+    // 仅在构建期快照确认该版本没有此加载器时回退；未知新版本保留用户试选。
     if (!version || !modLoader) return;
     if (loaderAvailability.statuses[modLoader].status !== 'unsupported') return;
     setLoaderType('vanilla');
@@ -147,25 +146,21 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
               {MOD_LOADER_OPTIONS
                 .filter((option) => loaderAvailability.statuses[option.value].status !== 'unsupported')
                 .map((option) => {
-                  const pending = loaderAvailability.statuses[option.value].status === 'loading';
                   return (
                     <button
                       key={option.value}
                       type="button"
                       aria-pressed={loaderType === option.value}
-                      disabled={pending}
                       onClick={() => { setLoaderType(option.value); setLoaderVersion(''); }}
-                      className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${loaderType === option.value ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}
+                      className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === option.value ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}
                     >{option.label}</button>
                   );
                 })}
             </div>
-            {version && loaderAvailability.loading && (
-              <p role="status" className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
-                <RefreshCw className="w-3 h-3 animate-spin" />正在检查 Minecraft {version} 可用的加载器…
-              </p>
+            {version && !loaderAvailability.known && (
+              <p className="text-[11px] text-slate-500 dark:text-neutral-400">该 Minecraft 版本尚未包含在构建时的能力快照中；可先选择加载器，再读取官方可用版本。</p>
             )}
-            {version && !loaderAvailability.loading && MOD_LOADER_OPTIONS.some((option) => loaderAvailability.statuses[option.value].status === 'unsupported') && (
+            {version && MOD_LOADER_OPTIONS.some((option) => loaderAvailability.statuses[option.value].status === 'unsupported') && (
               <p className="text-[11px] text-slate-500 dark:text-neutral-400">仅显示该 Minecraft 版本有可用构建的加载器；未列出的加载器暂不支持 Minecraft {version}。</p>
             )}
             {loaderType !== 'vanilla' && (
@@ -180,7 +175,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                     <span>{loaderCatalogError}</span>
                     <button
                       type="button"
-                      onClick={() => { void loaderCatalog.reload(); loaderAvailability.reload(); }}
+                      onClick={() => { void loaderCatalog.reload(); }}
                       className="ml-auto underline font-semibold shrink-0 cursor-pointer"
                     >重试</button>
                   </div>

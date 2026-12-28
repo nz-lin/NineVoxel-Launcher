@@ -48,9 +48,23 @@ type VersionSummary struct {
 	// Compat 为兼容性四层判定；本卡给出保守默认值（见 CompatLayer 说明）。
 	Compat CompatLayer `json:"compat"`
 
+	// LoaderSupport 是构建期加载器能力快照对这一 Minecraft 版本的标注。
+	// Known=false 表示新版本尚未进入快照，不能据此禁用加载器选择。
+	LoaderSupport VersionLoaderSupport `json:"loaderSupport"`
+
 	// Verified 表示清单内容是否经过哈希校验。
 	// 官方清单本身没有自校验哈希，本卡恒为 false（已知信任缺口）。
 	Verified bool `json:"verified"`
+}
+
+// VersionLoaderSupport 描述某个 Minecraft 版本固定可安装的加载器类型。
+//
+// Supported 只包含加载器种类（fabric / quilt / forge / neoforge），不含具体
+// 加载器版本；Blocked 记录不可安装的稳定原因，例如 Forge 老版本不支持。
+type VersionLoaderSupport struct {
+	Known     bool              `json:"known"`
+	Supported []string          `json:"supported"`
+	Blocked   map[string]string `json:"blocked,omitempty"`
 }
 
 // CompatLayer 是对外的兼容性四层判定（D-24 已冻结）。

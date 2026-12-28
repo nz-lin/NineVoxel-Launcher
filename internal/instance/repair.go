@@ -113,6 +113,11 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 		report.Reason = "安装清单缺少运行库，请重新安装加载器"
 		return report, nil
 	}
+	if repaired, legacyErr := s.repairLegacyFMLSupport(ctx, instanceID, manifest, coreRoot, versionID, runPlan); legacyErr != nil {
+		return report, legacyErr
+	} else {
+		report.Repaired += repaired
+	}
 
 	verify, verifyErr := core.VerifyManifest(coreRoot, manifest, core.VerifyFull)
 	if verifyErr != nil {

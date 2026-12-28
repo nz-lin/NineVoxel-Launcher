@@ -43,7 +43,12 @@ function formatReleaseDate(raw: string): string {
 
 function describeCompat(item: VersionSummary): { text: string; ok: boolean } {
   const compat = item.compat;
-  if (!compat || compat.evaluated !== true) return { text: '兼容性未评估', ok: false };
+  if (!compat || compat.evaluated !== true) {
+    if (item.loaderSupport?.known && item.loaderSupport.blocked?.forge === 'forge_legacy_unsupported') {
+      return { text: '未支持 Forge 安装', ok: false };
+    }
+    return { text: '兼容性未评估', ok: false };
+  }
   if (compat.launchSupported) return { text: '可启动', ok: true };
   if (compat.installSupported) return { text: '可安装（不可启动）', ok: false };
   if (compat.metadataSupported) return { text: '仅元数据可读', ok: false };
@@ -243,10 +248,14 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
                         <CalendarDays className="w-3 h-3" />
                         {formatReleaseDate(item.releaseTime)}
                       </span>
-                      <span className={`ml-auto text-[10px] px-2 py-0.5 rounded-md border shrink-0 ${
-                        compat.ok
-                          ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10'
-                          : 'border-slate-200 dark:border-neutral-700 text-slate-500 dark:text-neutral-500'
+                      <span
+                        title={item.loaderSupport?.blocked?.forge === 'forge_legacy_unsupported'
+                          ? '该版本仍可安装原版，暂不支持 Forge 安装'
+                          : undefined}
+                        className={`ml-auto text-[10px] px-2 py-0.5 rounded-md border shrink-0 ${
+                          compat.ok
+                            ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10'
+                            : 'border-slate-200 dark:border-neutral-700 text-slate-500 dark:text-neutral-500'
                       }`}>
                         {compat.text}
                       </span>

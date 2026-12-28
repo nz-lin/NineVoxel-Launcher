@@ -157,35 +157,29 @@ describe('CreateInstanceModal loader availability', () => {
     }
   })
 
-  it('可用性加载中保留全部按钮并禁用，不把它们误判为不支持', async () => {
-    testHarness.selectedVersion = '1.7.10'
-    const gates = new Map<string, ReturnType<typeof deferred<LoaderVersionList>>>()
-    listLoaderVersions.mockImplementation((loader: ModLoaderType, minecraftVersion: string) => {
-      const gate = deferred<LoaderVersionList>()
-      gates.set(`${loader}:${minecraftVersion}`, gate)
-      return gate.promise
-    })
+  it('快照未知的新版本保留全部加载器，选择后才读取该加载器版本', async () => {
+    testHarness.selectedVersion = '99.0-future'
+    const gate = deferred<LoaderVersionList>()
+    listLoaderVersions.mockImplementation(() => gate.promise)
     renderModal()
     openVersionSelector()
 
-    await waitFor(() => expect(gates.size).toBe(4))
+    expect(screen.getByText(/尚未包含在构建时的能力快照中/)).toBeTruthy()
     for (const label of ['Fabric', 'Quilt', 'Forge', 'NeoForge']) {
-      expect(button(label).disabled).toBe(true)
+      expect(button(label).disabled).toBe(false)
     }
-    expect(screen.getByRole('status').textContent).toContain('正在检查 Minecraft 1.7.10 可用的加载器')
+    expect(listLoaderVersions).not.toHaveBeenCalled()
+
+    fireEvent.click(button('Fabric'))
+
+    await waitFor(() => expect(listLoaderVersions).toHaveBeenCalledWith('fabric', '99.0-future'))
+    expect(button('Fabric').getAttribute('aria-pressed')).toBe('true')
+    expect(button('创建并安装').disabled).toBe(true)
 
     await act(async () => {
-      for (const [key, gate] of [...gates.entries()]) {
-        const [loader, minecraftVersion] = key.split(':') as [ModLoaderType, string]
-        gate.resolve(resolveCatalog(loader, minecraftVersion))
-      }
+      gate.resolve(resolveCatalog('fabric', '99.0-future'))
     })
-
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Fabric' })).toBeNull())
-    expect(screen.queryByRole('button', { name: 'Quilt' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'NeoForge' })).toBeNull()
-    expect(button('Forge').disabled).toBe(false)
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(button('创建并安装').disabled).toBe(true)
   })
 
   it('从 1.20.1 + Fabric 切到 1.7.10 后自动回退 Vanilla 并清空加载器版本', async () => {
@@ -235,7 +229,7 @@ describe('CreateInstanceModal loader availability', () => {
     })))
   })
 
-  it('加载器请求失败时保留按钮、展示错误并支持重试', async () => {
+  it('所选加载器请求失败时保留按钮、展示错误并支持重试', async () => {
     let failFabric = true
     listLoaderVersions.mockImplementation(async (loader: ModLoaderType, minecraftVersion: string) => {
       if (loader === 'fabric' && failFabric) throw new Error('Fabric 服务暂时不可用')
@@ -260,35 +254,31 @@ describe('CreateInstanceModal loader availability', () => {
     expect(button('Fabric').getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('切换 Minecraft 版本后忽略旧版本请求的迟到结果', async () => {
+  it('切换 Minecraft 版本后忽略旧加载器请求的迟到结果', async () => {
     const calls: Array<{ loader: ModLoaderType; version: string; gate: ReturnType<typeof deferred<LoaderVersionList>> }> = []
     listLoaderVersions.mockImplementation((loader: ModLoaderType, version: string) => {
       const gate = deferred<LoaderVersionList>()
       calls.push({ loader, version, gate })
       return gate.promise
     })
-    testHarness.selectedVersion = '1.7.10'
+    testHarness.selectedVersion = '99.0-future'
     renderModal()
     openVersionSelector()
-    await waitFor(() => expect(calls.length).toBe(4))
-    const staleCalls = calls.slice()
+    fireEvent.click(button('Fabric'))
+    await waitFor(() => expect(calls.length).toBe(1))
+    const staleCall = calls[0]
 
-    testHarness.selectedVersion = '1.20.1'
+    testHarness.selectedVersion = '1.7.10'
     openVersionSelector()
-    await waitFor(() => expect(calls.length).toBe(8))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Fabric' })).toBeNull())
+    expect(button('Vanilla').getAttribute('aria-pressed')).toBe('true')
 
     await act(async () => {
-      for (const call of calls.slice(4)) call.gate.resolve(resolveCatalog(call.loader, call.version))
-    })
-    await waitFor(() => expect(button('NeoForge').disabled).toBe(false))
-
-    await act(async () => {
-      for (const call of staleCalls) call.gate.resolve(resolveCatalog(call.loader, call.version))
+      staleCall.gate.resolve(resolveCatalog(staleCall.loader, staleCall.version))
     })
 
-    for (const label of ['Fabric', 'Quilt', 'Forge', 'NeoForge']) {
-      expect(button(label).disabled).toBe(false)
-    }
+    expect(screen.queryByRole('button', { name: 'Fabric' })).toBeNull()
+    expect(button('Forge').disabled).toBe(false)
     expect(button('Vanilla').getAttribute('aria-pressed')).toBe('true')
   })
 

@@ -139,6 +139,10 @@ type ForgeInstallPlan struct {
 	// 文件相对路径（如旧版 Forge 的 universal jar）。调用方必须把它们记入下载
 	// 产物，供核心清单与实例物化保留。
 	ExtractedArtifacts []string
+	// GameLibraries 是旧版 Forge 需要在实例游戏目录 lib/ 中提供的文件。
+	// 文件仍下载到共享缓存并进入核心清单，安装/启动前再从核心复制到实例
+	// .minecraft/lib/；不能直接把它们当成普通 classpath libraries。
+	GameLibraries []LegacyFMLFile
 	// VersionJSON 是安装器内嵌的 version.json 原始字节，需写入版本目录。
 	VersionJSON []byte
 	// Libraries 是加载器自身的依赖库下载项。

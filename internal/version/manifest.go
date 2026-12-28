@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/httpclient"
+	"example.com/ninevoxel/launcher/internal/loadercap"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
@@ -430,6 +431,14 @@ func statusOfOrEmpty(snapshot *manifestSnapshot) ManifestStatus {
 // 四层一律 false：前端看到 evaluated=false 时不渲染「支持 / 不支持」徽标，
 // 而是提示「兼容性待评估（打开详情后计算）」。真实判定见 GetCompatReport。
 func toVersionSummary(item manifestVersion, verified bool) VersionSummary {
+	loaderSupport := VersionLoaderSupport{Supported: []string{}}
+	if capability, known := loadercap.Lookup(item.id); known {
+		loaderSupport.Known = true
+		loaderSupport.Supported = append(loaderSupport.Supported, capability.Loaders...)
+		if len(capability.Blocked) > 0 {
+			loaderSupport.Blocked = capability.Blocked
+		}
+	}
 	return VersionSummary{
 		ID:          item.id,
 		Type:        item.versionType,
@@ -445,6 +454,7 @@ func toVersionSummary(item manifestVersion, verified bool) VersionSummary {
 			LoaderSupported:   false,
 		},
 		Verified: verified,
+		LoaderSupport: loaderSupport,
 	}
 }
 

@@ -95,6 +95,16 @@ function normalizeSummary(raw: unknown): VersionSummary | null {
   }
 
   const compat = isRecord(raw.compat) ? raw.compat : {}
+  const loaderSupport = isRecord(raw.loaderSupport) ? raw.loaderSupport : {}
+  const supportedLoaders = Array.isArray(loaderSupport.supported)
+    ? loaderSupport.supported.filter((item): item is string => typeof item === 'string')
+    : []
+  const blockedLoaders: Record<string, string> = {}
+  if (isRecord(loaderSupport.blocked)) {
+    for (const [loader, reason] of Object.entries(loaderSupport.blocked)) {
+      if (typeof reason === 'string') blockedLoaders[loader] = reason
+    }
+  }
   return {
     id,
     type: asString(raw.type, 'release') as VersionSummary['type'],
@@ -109,6 +119,11 @@ function normalizeSummary(raw: unknown): VersionSummary | null {
       installSupported: asBoolean(compat.installSupported, false),
       launchSupported: asBoolean(compat.launchSupported, false),
       loaderSupported: asBoolean(compat.loaderSupported, false),
+    },
+    loaderSupport: {
+      known: asBoolean(loaderSupport.known, false),
+      supported: supportedLoaders,
+      ...(Object.keys(blockedLoaders).length > 0 ? { blocked: blockedLoaders } : {}),
     },
     verified: asBoolean(raw.verified, false),
   }

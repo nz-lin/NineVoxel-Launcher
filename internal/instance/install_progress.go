@@ -27,6 +27,7 @@ const (
 	installParsingInstaller      = "parsing_installer"
 	installDownloadingProcessors = "downloading_processor_dependencies"
 	installDownloadingLibraries  = "downloading_loader_dependencies"
+	installDownloadingLegacyFML  = "downloading_legacy_fml_libraries"
 	installPreparingProcessors   = "preparing_processors"
 	installRunningProcessors     = "running_processors"
 	installMaterializing         = "materializing_instance"

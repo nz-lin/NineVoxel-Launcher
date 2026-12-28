@@ -243,6 +243,7 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 		Legacy:             true,
 		VersionJSON:        nil,
 		ExtractedArtifacts: []string{targetRel},
+		GameLibraries:      LegacyFMLGameLibraries(mc),
 	}
 
 	normalizedLibraries := make([]json.RawMessage, 0, len(document.Libraries))

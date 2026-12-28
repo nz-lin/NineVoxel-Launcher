@@ -215,6 +215,22 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 			return err
 		}
 	}
+	if len(plan.GameLibraries) > 0 {
+		if err := s.reportInstallationStage(item.ID, installDownloadingLegacyFML, 0.84, 0, 0); err != nil {
+			return err
+		}
+		legacyPlan := download.TransferPlan{
+			VersionID: plan.VersionID,
+			PlanHash:  plan.VersionID + "-legacy-fml",
+			Items:     legacyFMLPlanItems(plan.GameLibraries),
+		}
+		if err := runLoaderInstallPlan(s, ctx, item.ID, legacyPlan, 0.84, 0.04); err != nil {
+			return fmt.Errorf("下载旧版 FML 兼容库失败：%w", err)
+		}
+		for _, library := range plan.GameLibraries {
+			artifacts.Downloaded = append(artifacts.Downloaded, library.TargetRelPath)
+		}
+	}
 	for _, library := range plan.Libraries {
 		artifacts.Downloaded = append(artifacts.Downloaded, library.TargetRelPath)
 	}
@@ -601,6 +617,7 @@ func (s *InstanceService) UninstallLoader(req IDRequest) (Instance, error) {
 		s.removeCoreVersionIfUnreferenced(oldVersionID, item.ID)
 	}
 	_ = disableJarMods(game)
+	removeLegacyFMLFromGameDir(s.root, item.ID)
 	return item, nil
 }
 
