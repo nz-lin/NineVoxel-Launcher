@@ -65,6 +65,11 @@ var (
 // 名字固定为 `minecraft.jar`：部分 processor 会据此推断目标布局。
 const minecraftJarFileName = "minecraft.jar"
 
+// minecraftJSONFileName 是原版版本描述在隔离目录里的名字。Forge 1.14.3 的
+// DEOBF_REALMS 等 processor 会按 `minecraft.jar` 同名推断并读取
+// `minecraft.json`，不能只复制 JAR。
+const minecraftJSONFileName = "minecraft.json"
+
 // ProcessorJar 是一个 processor 运行时依赖。
 //
 // 这些 jar 不在 version.json 的 libraries 里，只在 install_profile.json 的
@@ -211,14 +216,30 @@ type forgeVersionDocument struct {
 
 // forgeLibraryDocument 是 version.json 的一条库记录。
 type forgeLibraryDocument struct {
-	Name      string            `json:"name"`
-	URL       string            `json:"url"`
-	Checksums []string          `json:"checksums"`
-	Natives   map[string]string `json:"natives"`
+	Name      string             `json:"name"`
+	URL       string             `json:"url"`
+	Checksums []string           `json:"checksums"`
+	Natives   map[string]string  `json:"natives"`
+	Rules     []forgeLibraryRule `json:"rules"`
 	Downloads *struct {
 		Artifact    *forgeLibraryArtifact           `json:"artifact"`
 		Classifiers map[string]forgeLibraryArtifact `json:"classifiers"`
 	} `json:"downloads"`
+}
+
+// forgeLibraryRule 是旧版 versionInfo 中的平台规则。1.6/1.7 的 macOS nightly
+// 库只给出规则、不提供当前平台文件；必须先按规则过滤，不能拿 Windows 去下载
+// 一个仅 OSX 使用的 lwjgl-platform nightly。
+type forgeLibraryRule struct {
+	Action   string              `json:"action"`
+	OS       *forgeLibraryRuleOS `json:"os"`
+	Features map[string]bool     `json:"features"`
+}
+
+type forgeLibraryRuleOS struct {
+	Name    string `json:"name"`
+	Arch    string `json:"arch"`
+	Version string `json:"version"`
 }
 
 // forgeLibraryArtifact 是一条库记录在 downloads 里的制品描述。

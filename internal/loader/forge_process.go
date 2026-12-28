@@ -263,31 +263,41 @@ func recordProcessorFailureLog(diagnostic ProcessorFailure) {
 	})
 }
 
-// isolateMinecraftJar 把原版 jar 复制到临时目录并返回副本路径。
+// isolateMinecraftJar 把原版 jar 复制到临时目录并返回副本路径，同时尽量把
+// 同目录的版本 JSON 复制为 minecraft.json。官方 1.14.3 的 DEOBF_REALMS 会按
+// JAR 文件名读取同名 JSON；只放 JAR 会让它在 processor 内部直接报缺文件。
 func isolateMinecraftJar(plan ForgeInstallPlan) (string, *Error) {
 	target := filepath.Join(plan.TempDir, minecraftJarFileName)
-	if info, statErr := os.Stat(target); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
-		return target, nil
-	}
-	source, openErr := os.Open(plan.MinecraftJarSource)
-	if openErr != nil {
-		return "", installerError("原版客户端文件缺失，请先完成原版安装。", true)
-	}
-	defer source.Close()
-
 	if mkErr := os.MkdirAll(plan.TempDir, 0o755); mkErr != nil {
 		return "", installerError("无法创建安装临时目录。", false)
 	}
-	output, createErr := os.Create(target)
-	if createErr != nil {
-		return "", installerError("无法写入安装临时文件。", false)
+	if info, statErr := os.Stat(target); statErr != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		source, openErr := os.Open(plan.MinecraftJarSource)
+		if openErr != nil {
+			return "", installerError("原版客户端文件缺失，请先完成原版安装。", true)
+		}
+		output, createErr := os.Create(target)
+		if createErr != nil {
+			source.Close()
+			return "", installerError("无法写入安装临时文件。", false)
+		}
+		_, copyErr := io.Copy(output, source)
+		source.Close()
+		syncErr := output.Sync()
+		closeErr := output.Close()
+		if copyErr != nil || syncErr != nil || closeErr != nil {
+			_ = os.Remove(target)
+			return "", installerError("复制原版客户端文件失败，请检查磁盘空间。", true)
+		}
 	}
-	_, copyErr := io.Copy(output, source)
-	syncErr := output.Sync()
-	closeErr := output.Close()
-	if copyErr != nil || syncErr != nil || closeErr != nil {
-		_ = os.Remove(target)
-		return "", installerError("复制原版客户端文件失败，请检查磁盘空间。", true)
+
+	jsonSource := strings.TrimSuffix(plan.MinecraftJarSource, filepath.Ext(plan.MinecraftJarSource)) + ".json"
+	jsonBody, readErr := os.ReadFile(jsonSource)
+	if readErr == nil {
+		jsonTarget := filepath.Join(plan.TempDir, minecraftJSONFileName)
+		if writeErr := os.WriteFile(jsonTarget, jsonBody, 0o644); writeErr != nil {
+			return "", installerError("无法写入原版版本描述临时文件。", false)
+		}
 	}
 	return target, nil
 }

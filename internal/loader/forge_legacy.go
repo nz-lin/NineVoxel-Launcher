@@ -257,6 +257,12 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 		if jsonErr := json.Unmarshal(rawLibraries[index], &object); jsonErr != nil || object == nil {
 			return ForgeInstallPlan{}, installerError("旧版加载器的依赖库格式不正确，文件可能已损坏。", false)
 		}
+		if !legacyLibraryApplies(library.Rules) {
+			// 保留原始声明（含 rules），但当前平台不生成下载项，也不构造
+			// 它在本平台并不存在的基库/分类器路径。
+			normalizedLibraries = append(normalizedLibraries, rawLibraries[index])
+			continue
+		}
 		relative, relativeErr := mavenArtifactPath(name)
 		if relativeErr != nil {
 			return ForgeInstallPlan{}, installerError("旧版加载器的依赖库坐标无效，文件可能已损坏。", false)
@@ -270,45 +276,6 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 		if library.Downloads != nil && library.Downloads.Artifact != nil {
 			existingArtifact = *library.Downloads.Artifact
 		}
-		var artifactURL, sha1Value string
-		var size int64
-		if isUniversal {
-			// 版本 JSON 声明的是 classpath 期望的裸 jar 目标路径，但官方文件与
-			// 校验和来自 `-universal.jar`；两者哈希一致，下载计划中不再重复。
-			artifactURL, sha1Value, size = universalDownloadURL, universalSHA1, universalSize
-		} else {
-			var urlErr error
-			artifactURL, urlErr = resolveLegacyLibraryURL(firstNonEmpty(existingArtifact.URL, library.URL), relative, baseDefault)
-			if urlErr != nil {
-				return ForgeInstallPlan{}, installerError("旧版加载器的依赖库下载地址无效，文件可能已损坏。", false)
-			}
-			if validationErr := validateDownloadTarget(artifactURL); validationErr != nil {
-				return ForgeInstallPlan{}, installerError("旧版加载器的依赖库下载地址不在允许的来源列表中。", false)
-			}
-			fallback := strings.ToLower(strings.TrimSpace(existingArtifact.SHA1))
-			if !validProfileSHA1(fallback) {
-				fallback = legacyChecksumSHA1(library.Checksums)
-			}
-			sha1Value = fallback
-			if !validProfileSHA1(sha1Value) {
-				sha1Value, universalSHAErr = legacyArtifactSHA1(ctx, root, mc, name, fallback, artifactURL, false)
-				if universalSHAErr != nil {
-					return ForgeInstallPlan{}, universalSHAErr
-				}
-			}
-			size = existingArtifact.Size
-			if size <= 0 {
-				size, universalSHAErr = probeLegacyArtifactSize(ctx, artifactURL)
-				if universalSHAErr != nil {
-					return ForgeInstallPlan{}, universalSHAErr
-				}
-			}
-		}
-		normalizedArtifact := forgeLibraryArtifact{Path: relative, URL: artifactURL, SHA1: sha1Value, Size: size}
-		encodedArtifact, encodeErr := json.Marshal(normalizedArtifact)
-		if encodeErr != nil {
-			return ForgeInstallPlan{}, installerError("旧版加载器的依赖库信息无法保存。", false)
-		}
 		downloads := make(map[string]json.RawMessage)
 		if existing, exists := object["downloads"]; exists && presentJSON(existing) {
 			_ = json.Unmarshal(existing, &downloads)
@@ -316,20 +283,59 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 		if downloads == nil {
 			downloads = make(map[string]json.RawMessage)
 		}
-		downloads["artifact"] = encodedArtifact
-
-		if isUniversal {
-			// 已经由规划阶段解出并校验，不再作为下载项；只保留版本 JSON 声明。
+		// 旧版 Forge 的 versionInfo 为 Mojang 继承库只保留了 name/natives，
+		// 没有 artifact。声明了 natives 的库只能取当前平台分类器；把它当作
+		// 普通基库会虚构出不存在的 lwjgl-platform-2.9.0.jar 并请求其校验和。
+		isNative := !isUniversal && len(library.Natives) > 0
+		if isNative {
+			delete(downloads, "artifact")
 		} else {
-			plan.Libraries = appendLegacyLibraryItem(plan.Libraries, seenTargets, download.PlanItem{
-				ArtifactID:    "loader-library/" + artifact.DirLibraries + "/" + relative,
-				TaskType:      download.TaskTypeLibrary,
-				SourceURI:     artifactURL,
-				TargetRelPath: artifact.DirLibraries + "/" + relative,
-				TargetKind:    download.TargetKindShared,
-				ExpectedSHA1:  sha1Value,
-				ExpectedSize:  size,
-			})
+			var artifactURL, sha1Value string
+			var size int64
+			if isUniversal {
+				// 版本 JSON 声明的是 classpath 期望的裸 jar 目标路径，但官方文件与
+				// 校验和来自 `-universal.jar`；两者哈希一致，下载计划中不再重复。
+				artifactURL, sha1Value, size = universalDownloadURL, universalSHA1, universalSize
+			} else {
+				var urlErr error
+				artifactURL, urlErr = resolveLegacyLibraryURL(firstNonEmpty(existingArtifact.URL, library.URL), relative, baseDefault)
+				if urlErr != nil {
+					return ForgeInstallPlan{}, installerError("旧版加载器的依赖库下载地址无效，文件可能已损坏。", false)
+				}
+				if validationErr := validateDownloadTarget(artifactURL); validationErr != nil {
+					return ForgeInstallPlan{}, installerError("旧版加载器的依赖库下载地址不在允许的来源列表中。", false)
+				}
+				// 旧版 versionInfo 大量依赖没有 checksums/downloads.sha1，且其中
+				// 一些基库本来就不存在。校验值应按元数据可选，不能反查 `.sha1`。
+				sha1Value = strings.ToLower(strings.TrimSpace(existingArtifact.SHA1))
+				if !validProfileSHA1(sha1Value) {
+					sha1Value = legacyChecksumSHA1(library.Checksums)
+				}
+				size = existingArtifact.Size
+				if size <= 0 {
+					size, universalSHAErr = probeLegacyArtifactSize(ctx, artifactURL)
+					if universalSHAErr != nil {
+						return ForgeInstallPlan{}, universalSHAErr
+					}
+				}
+			}
+			normalizedArtifact := forgeLibraryArtifact{Path: relative, URL: artifactURL, SHA1: sha1Value, Size: size}
+			encodedArtifact, encodeErr := json.Marshal(normalizedArtifact)
+			if encodeErr != nil {
+				return ForgeInstallPlan{}, installerError("旧版加载器的依赖库信息无法保存。", false)
+			}
+			downloads["artifact"] = encodedArtifact
+			if !isUniversal {
+				plan.Libraries = appendLegacyLibraryItem(plan.Libraries, seenTargets, download.PlanItem{
+					ArtifactID:    "loader-library/" + artifact.DirLibraries + "/" + relative,
+					TaskType:      download.TaskTypeLibrary,
+					SourceURI:     artifactURL,
+					TargetRelPath: artifact.DirLibraries + "/" + relative,
+					TargetKind:    download.TargetKindShared,
+					ExpectedSHA1:  sha1Value,
+					ExpectedSize:  size,
+				})
+			}
 		}
 
 		if classifier := legacyNativeClassifier(library.Natives); classifier != "" {
@@ -352,10 +358,7 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 			}
 			classifierSHA1 := strings.ToLower(strings.TrimSpace(existingClassifier.SHA1))
 			if !validProfileSHA1(classifierSHA1) {
-				classifierSHA1, universalSHAErr = legacyArtifactSHA1(ctx, root, mc, name+":"+classifier, "", classifierURL, false)
-				if universalSHAErr != nil {
-					return ForgeInstallPlan{}, universalSHAErr
-				}
+				classifierSHA1 = ""
 			}
 			classifierSize := existingClassifier.Size
 			if classifierSize <= 0 {
@@ -516,38 +519,59 @@ func legacyNativeClassifier(natives map[string]string) string {
 	return strings.ReplaceAll(classifier, "${arch}", arch)
 }
 
-// fetchLegacyArtifactSHA1 从官方 Maven 的 .sha1 文件读取校验和。
-func fetchLegacyArtifactSHA1(ctx context.Context, root, mc, coordinate, artifactURL string) (string, *Error) {
-	body, _, fetchErr := fetchMetadataDocument(
-		ctx, root, KindForge, mc, "legacy-library-sha1-"+coordinate,
-		artifactURL+".sha1", profileLibrarySHA1MaxBytes,
-	)
-	if fetchErr != nil {
-		return "", installerError("无法获取旧版 Forge 加载器文件的官方校验和，请检查网络后重试。", true)
+// legacyLibraryApplies 按旧版 versionInfo 的 rules 判断当前平台是否需要该库。
+// 规则顺序与 Minecraft/HMCL 一致：有匹配规则时以最后一条的 action 为准；只写了
+// 其它平台 allow 的库，在当前平台默认不适用。
+func legacyLibraryApplies(rules []forgeLibraryRule) bool {
+	if len(rules) == 0 {
+		return true
 	}
-	value, parseErr := parseSHA1(body)
-	if parseErr != nil {
-		return "", installerError("旧版 Forge 加载器文件的官方校验和格式不正确。", false)
+	allowed := false
+	for _, rule := range rules {
+		if !legacyLibraryRuleMatches(rule) {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(rule.Action)) {
+		case "allow":
+			allowed = true
+		case "disallow":
+			allowed = false
+		}
 	}
-	return value, nil
+	return allowed
 }
 
-// legacyArtifactSHA1 解析旧版库的官方 SHA-1。
-// fallback 是安装器配置自带的 checksum（可能为空）；preferRemote 为真时先向
-// 官方 Maven 请求 .sha1，仅当请求失败且 fallback 可用时才回退。
-func legacyArtifactSHA1(ctx context.Context, root, mc, coordinate, fallback, artifactURL string, preferRemote bool) (string, *Error) {
-	fallback = strings.ToLower(strings.TrimSpace(fallback))
-	if !preferRemote && validProfileSHA1(fallback) {
-		return fallback, nil
+func legacyLibraryRuleMatches(rule forgeLibraryRule) bool {
+	// 启动器不提供自定义分辨率等 features，带 feature 条件的规则不命中。
+	if len(rule.Features) > 0 {
+		return false
 	}
-	remote, remoteErr := fetchLegacyArtifactSHA1(ctx, root, mc, coordinate, artifactURL)
-	if remoteErr == nil {
-		return remote, nil
+	if rule.OS == nil {
+		return true
 	}
-	if validProfileSHA1(fallback) {
-		return fallback, nil
+	osName := "linux"
+	switch runtime.GOOS {
+	case "windows":
+		osName = "windows"
+	case "darwin":
+		osName = "osx"
 	}
-	return "", remoteErr
+	if declared := strings.ToLower(strings.TrimSpace(rule.OS.Name)); declared != "" && declared != osName {
+		return false
+	}
+	arch := runtime.GOARCH
+	switch arch {
+	case "amd64":
+		arch = "x86_64"
+	case "386":
+		arch = "x86"
+	}
+	if declared := strings.ToLower(strings.TrimSpace(rule.OS.Arch)); declared != "" && declared != arch {
+		return false
+	}
+	// 旧版 macOS 规则用系统版本正则（例如 ^10\.5\.\d$）区分不同 native。
+	// 当前没有可靠的跨平台系统版本输入；带版本条件时保守视为不匹配。
+	return strings.TrimSpace(rule.OS.Version) == ""
 }
 
 // probeLegacyArtifactSize 通过 HEAD/Range 探测官方库文件大小。

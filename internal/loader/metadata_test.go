@@ -518,9 +518,9 @@ func TestListForgeVersionsDoesNotInventMissingPromotionWithMetadata(t *testing.T
 	}
 }
 
-func TestListForgeVersionsOmitsVersionsWithoutOfficialInstaller(t *testing.T) {
+func TestListForgeVersionsOmitsUnsupportedLegacyVersions(t *testing.T) {
 	metadataTestStatusClient(t, map[string]metadataReply{})
-	for _, mc := range []string{"1.1", "1.4.7", "1.5.1"} {
+	for _, mc := range []string{"1.1", "1.4.7", "1.5.1", "1.5.2"} {
 		versions, stale, err := listForgeVersions(context.Background(), t.TempDir(), mc)
 		if err != nil || stale || len(versions) != 0 {
 			t.Fatalf("Forge %s 不应出现在可选目录：versions=%+v stale=%v err=%v", mc, versions, stale, err)

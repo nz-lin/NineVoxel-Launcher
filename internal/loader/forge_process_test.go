@@ -47,6 +47,60 @@ func TestProcessorCommandOrder(t *testing.T) {
 	}
 }
 
+// TestIsolateMinecraftJarCopiesVersionJSON 覆盖 Forge 1.14.3 DEOBF_REALMS：
+// 隔离目录必须同时有 minecraft.jar 与其同名 minecraft.json，且 jar 已存在时
+// 仍应补回缺失的 JSON。
+func TestIsolateMinecraftJarCopiesVersionJSON(t *testing.T) {
+	root := t.TempDir()
+	versionDir := filepath.Join(root, "versions", "1.14.3")
+	if err := os.MkdirAll(versionDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	jarSource := filepath.Join(versionDir, "1.14.3.jar")
+	jsonSource := filepath.Join(versionDir, "1.14.3.json")
+	if err := os.WriteFile(jarSource, []byte("vanilla-jar"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(jsonSource, []byte(`{"id":"1.14.3","mainClass":"example.Main"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plan := ForgeInstallPlan{
+		Root:               root,
+		TempDir:            filepath.Join(root, "temp", "forge"),
+		MinecraftJarSource: jarSource,
+	}
+	target, appErr := isolateMinecraftJar(plan)
+	if appErr != nil {
+		t.Fatalf("隔离原版文件失败：%s", appErr.Message)
+	}
+	if target != filepath.Join(plan.TempDir, minecraftJarFileName) {
+		t.Fatalf("隔离 jar 路径异常：%q", target)
+	}
+	jsonTarget := filepath.Join(plan.TempDir, minecraftJSONFileName)
+	for _, check := range []struct {
+		path string
+		want string
+	}{
+		{target, "vanilla-jar"},
+		{jsonTarget, `{"id":"1.14.3","mainClass":"example.Main"}`},
+	} {
+		body, err := os.ReadFile(check.path)
+		if err != nil || string(body) != check.want {
+			t.Fatalf("隔离文件 %s 内容异常：%q err=%v", check.path, body, err)
+		}
+	}
+	// jar 复用路径也必须重新补齐可能被 processor 删除或改坏的伴随 JSON。
+	if err := os.Remove(jsonTarget); err != nil {
+		t.Fatal(err)
+	}
+	if _, appErr := isolateMinecraftJar(plan); appErr != nil {
+		t.Fatalf("已有隔离 jar 时补回 JSON 失败：%s", appErr.Message)
+	}
+	if body, err := os.ReadFile(jsonTarget); err != nil || !strings.Contains(string(body), `"id":"1.14.3"`) {
+		t.Fatalf("伴随 minecraft.json 未恢复：%q err=%v", body, err)
+	}
+}
+
 // TestProcessorOutputsReady 验证增量判定：缺失或哈希不符都要求重跑。
 func TestProcessorOutputsReady(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "out.jar")

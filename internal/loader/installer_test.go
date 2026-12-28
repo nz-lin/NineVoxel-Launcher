@@ -48,6 +48,18 @@ func TestForgeCatalogUnavailableRange(t *testing.T) {
 	}
 }
 
+func TestForgeInstallUnsupportedIncludesLegacyFML152(t *testing.T) {
+	if message, unsupported := forgeInstallUnsupported("1.5.1"); !unsupported || !strings.Contains(message, "没有可用的官方安装器") {
+		t.Fatalf("Forge 1.5.1 应提示无官方安装器：message=%q unsupported=%v", message, unsupported)
+	}
+	if message, unsupported := forgeInstallUnsupported("1.5.2"); !unsupported || !strings.Contains(message, "FML lib") {
+		t.Fatalf("Forge 1.5.2 应明确 FML lib 能力边界：message=%q unsupported=%v", message, unsupported)
+	}
+	if _, unsupported := forgeInstallUnsupported("1.6.1"); unsupported {
+		t.Fatal("Forge 1.6.1 不应被能力预检拒绝")
+	}
+}
+
 func TestPrepareInstallerStopsUnavailableForgeBeforeNetwork(t *testing.T) {
 	appErr := func() *Error {
 		_, result := PrepareInstaller(context.Background(), KindForge, "1.5.1", "7.7.2.682")

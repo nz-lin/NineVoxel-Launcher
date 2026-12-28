@@ -330,7 +330,7 @@ func resolveForgeLoaderVersionAlias(ctx context.Context, root, minecraftVersion,
 }
 
 func listForgeVersions(ctx context.Context, root string, minecraftVersion string) ([]Version, bool, error) {
-	if forgeCatalogUnavailable(minecraftVersion) {
+	if _, unsupported := forgeInstallUnsupported(minecraftVersion); unsupported {
 		return []Version{}, false, nil
 	}
 	promotionsBody, promotionsStale, promotionsErr := fetchMetadataDocument(

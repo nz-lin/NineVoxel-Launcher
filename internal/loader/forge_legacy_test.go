@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -111,6 +112,79 @@ func legacyMockMetadata(t *testing.T, universalArtifactURL string, universalByte
 	})
 }
 
+// TestPlanForgeInstallLegacyDoesNotProbeMissingChecksums 复现 1.7.2 等旧 Forge
+// 的依赖：versionInfo 没有 SHA-1，且 lwjgl-platform 只有 natives 分类器。
+// 规划阶段不得请求 .sha1，也不得为 natives 基库构造下载项。
+func TestPlanForgeInstallLegacyDoesNotProbeMissingChecksums(t *testing.T) {
+	const mc = "1.7.2"
+	root, vanillaJar := prepareRoot(t, mc)
+	installPath := "net.minecraftforge:forge:1.7.2-10.12.2.1161-mc172"
+	libraries := []map[string]any{
+		{"name": installPath, "url": "https://maven.minecraftforge.net/"},
+		{"name": "net.minecraft:launchwrapper:1.9"},
+		{"name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.0", "natives": map[string]any{
+			"windows": "natives-windows", "linux": "natives-linux", "osx": "natives-osx",
+		}},
+	}
+	universalBytes := []byte("legacy-172-universal")
+	profile, entry, _, _ := legacyProfile(mc, "10.12.2.1161-mc172", "1.7.2-Forge10.12.2.1161-mc172", libraries)
+	installer := buildLegacyForgeInstaller(t, profile, entry, universalBytes)
+	sha1Requests := 0
+	metadataTestHandler(t, func(request *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(request.URL.Path, ".sha1") {
+			sha1Requests++
+			return legacyTestResponse(request, http.StatusNotFound, "", 0), nil
+		}
+		if request.Method == http.MethodHead {
+			return legacyTestResponse(request, http.StatusOK, "", 4096), nil
+		}
+		return legacyTestResponse(request, http.StatusNotFound, "", 0), nil
+	})
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	if planErr != nil {
+		t.Fatalf("旧 Forge 无校验和依赖不应阻止规划：%s", planErr.Message)
+	}
+	defer CleanupTempDir(plan)
+	if sha1Requests != 0 {
+		t.Fatalf("旧库缺少元数据校验和时不应反查 .sha1，实际请求 %d 次", sha1Requests)
+	}
+	for _, item := range plan.Libraries {
+		if strings.HasSuffix(item.TargetRelPath, "/lwjgl-platform-2.9.0.jar") {
+			t.Fatalf("native-only 库不得构造不存在的基库下载项：%+v", item)
+		}
+	}
+}
+
+func TestLegacyLibraryRulesRespectCurrentPlatform(t *testing.T) {
+	current := "linux"
+	switch runtime.GOOS {
+	case "windows":
+		current = "windows"
+	case "darwin":
+		current = "osx"
+	}
+	if got, want := legacyLibraryApplies([]forgeLibraryRule{{
+		Action: "allow", OS: &forgeLibraryRuleOS{Name: "osx"},
+	}}), current == "osx"; got != want {
+		t.Fatalf("仅 OSX 的规则判定错误：got=%v want=%v", got, want)
+	}
+	if got, want := legacyLibraryApplies([]forgeLibraryRule{
+		{Action: "allow"},
+		{Action: "disallow", OS: &forgeLibraryRuleOS{Name: current}},
+	}), false; got != want {
+		t.Fatalf("后置 disallow 应覆盖 allow：got=%v", got)
+	}
+	if legacyLibraryApplies([]forgeLibraryRule{{Action: "allow", Features: map[string]bool{"has_custom_resolution": true}}}) {
+		t.Fatal("未提供的 feature 条件不得命中")
+	}
+	if legacyLibraryApplies([]forgeLibraryRule{{Action: "allow", OS: &forgeLibraryRuleOS{Name: current, Version: "^10\\.5\\.\\d$"}}}) {
+		t.Fatal("无法判定的系统版本条件应保守不命中")
+	}
+	if !legacyLibraryApplies(nil) {
+		t.Fatal("没有 rules 的库默认适用于当前平台")
+	}
+}
+
 func TestPlanForgeInstallLegacyExtractsUniversalAndNormalizesLibraries(t *testing.T) {
 	const mc = "1.7.10"
 	const loaderVersion = "10.13.4.1614-1.7.10"
@@ -160,11 +234,11 @@ func TestPlanForgeInstallLegacyExtractsUniversalAndNormalizesLibraries(t *testin
 		t.Fatalf("残留了临时解压文件：%v", matches)
 	}
 
-	// universal 已从安装器解出，不应再出现在下载计划里；其余库（含本机 natives）必须出现。
+	// universal 已从安装器解出，不应再出现在下载计划里；声明了 natives 的库只
+	// 取当前平台分类器，不能虚构不存在的基库。
 	expectedItems := map[string]string{
 		"libraries/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar":                                                     "https://libraries.minecraft.net/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar",
 		"libraries/com/typesafe/config/1.2.1/config-1.2.1.jar":                                                                  "https://maven.minecraftforge.net/com/typesafe/config/1.2.1/config-1.2.1.jar",
-		"libraries/org/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4.jar":                                                     "https://libraries.minecraft.net/org/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4.jar",
 		"libraries/org/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4-" + legacyNativeClassifier(nativesMap(natives)) + ".jar": "https://libraries.minecraft.net/org/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4-" + legacyNativeClassifier(nativesMap(natives)) + ".jar",
 	}
 	if len(plan.Libraries) != len(expectedItems) {
@@ -182,8 +256,15 @@ func TestPlanForgeInstallLegacyExtractsUniversalAndNormalizesLibraries(t *testin
 		if item.SourceURI != wantURL {
 			t.Fatalf("%s 的 URL = %q，期望 %q", item.TargetRelPath, item.SourceURI, wantURL)
 		}
-		if !validProfileSHA1(item.ExpectedSHA1) || item.ExpectedSize <= 0 || item.TaskType != "library" {
+		if item.ExpectedSize <= 0 || item.TaskType != "library" {
 			t.Fatalf("下载项缺少有效校验信息：%+v", item)
+		}
+		if item.TargetRelPath == "libraries/com/typesafe/config/1.2.1/config-1.2.1.jar" {
+			if !validProfileSHA1(item.ExpectedSHA1) {
+				t.Fatalf("元数据自带校验和应保留：%+v", item)
+			}
+		} else if item.ExpectedSHA1 != "" {
+			t.Fatalf("旧版元数据未提供校验和的库不应反查或伪造哈希：%+v", item)
 		}
 		seenItems[item.TargetRelPath] = true
 	}
@@ -230,7 +311,7 @@ func TestPlanForgeInstallLegacyExtractsUniversalAndNormalizesLibraries(t *testin
 	launchURL := "https://libraries.minecraft.net/net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar"
 	if launchArtifact["path"] != "net/minecraft/launchwrapper/1.12/launchwrapper-1.12.jar" ||
 		launchArtifact["url"] != launchURL ||
-		launchArtifact["sha1"] != legacyTestURLSHA1(launchURL+".sha1") ||
+		launchArtifact["sha1"] != "" ||
 		int64(launchArtifact["size"].(float64)) != 2048 {
 		t.Fatalf("launchwrapper 的下载声明 = %v", launchArtifact)
 	}
@@ -240,6 +321,9 @@ func TestPlanForgeInstallLegacyExtractsUniversalAndNormalizesLibraries(t *testin
 		t.Fatalf("checksums 中的 SHA-1 未被采用：%v", configArtifact)
 	}
 	lwjglDownloads, _ := byName["org.lwjgl:lwjgl-platform:2.9.4"]["downloads"].(map[string]any)
+	if _, hasBase := lwjglDownloads["artifact"]; hasBase {
+		t.Fatalf("natives 库不得虚构基库 artifact：%v", lwjglDownloads)
+	}
 	classifiers, _ := lwjglDownloads["classifiers"].(map[string]any)
 	classifier := legacyNativeClassifier(nativesMap(natives))
 	classifierArtifact, _ := classifiers[classifier].(map[string]any)

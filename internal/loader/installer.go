@@ -44,8 +44,10 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 	if err != nil {
 		return Installer{}, inputError(err.Error())
 	}
-	if kind == KindForge && forgeCatalogUnavailable(mc) {
-		return Installer{}, unavailableError("该 Forge 版本没有可用的官方安装器，暂不支持自动安装。")
+	if kind == KindForge {
+		if message, unsupported := forgeInstallUnsupported(mc); unsupported {
+			return Installer{}, unavailableError(message)
+		}
 	}
 	root, rootErr := installerDataRoot()
 	if rootErr != nil {
@@ -160,6 +162,21 @@ func forgeCatalogUnavailable(minecraftVersion string) bool {
 		patch = numbers[2]
 	}
 	return numbers[0] == 1 && (numbers[1] < 5 || numbers[1] == 5 && patch <= 1)
+}
+
+// forgeInstallUnsupported 返回当前无法完成的 Forge 安装能力边界。
+//
+// 1.1–1.5.1 是官方 Maven 没有 installer；1.5.2 虽能安装，但 FML 依赖从实例
+// 游戏目录下的 lib/ 读取。本启动器目前只有版本核心的 libraries/ 物化流程，
+// 尚未实现游戏目录 lib/ 的生命周期，因此明确阻止创建/重试而不是装到一半。
+func forgeInstallUnsupported(minecraftVersion string) (string, bool) {
+	if forgeCatalogUnavailable(minecraftVersion) {
+		return "该 Forge 版本没有可用的官方安装器，暂不支持自动安装。", true
+	}
+	if strings.TrimSpace(minecraftVersion) == "1.5.2" {
+		return "Forge 1.5.2 使用旧版 FML lib 目录，当前启动器暂不支持自动安装。", true
+	}
+	return "", false
 }
 
 func installerCoordinates(kind Kind, minecraftVersion, loaderVersion string) (groupPath, coordinate, fileName, versionID string, err error) {

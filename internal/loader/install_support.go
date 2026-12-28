@@ -9,8 +9,10 @@ func CheckInstallTarget(kind Kind, minecraftVersion, loaderVersion string) *Erro
 	if _, err := VersionID(kind, minecraftVersion, loaderVersion); err != nil {
 		return inputError(err.Error())
 	}
-	if kind == KindForge && forgeCatalogUnavailable(minecraftVersion) {
-		return unavailableError("该 Forge 版本没有可用的官方安装器，暂不支持自动安装。")
+	if kind == KindForge {
+		if message, unsupported := forgeInstallUnsupported(minecraftVersion); unsupported {
+			return unavailableError(message)
+		}
 	}
 	return nil
 }
