@@ -675,7 +675,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   {loaderDisplayName(currentLoader)}{currentLoader !== 'vanilla' && loaderVersion ? ` ${loaderVersion}` : ''}
                 </span>
                 <span className="text-[10px] bg-slate-200 dark:bg-neutral-800 text-slate-700 dark:text-neutral-400 px-2 py-0.5 rounded font-medium">
-                  分区: {partitionName}
+                  分组: {partitionName}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 font-mono flex items-center gap-2">
@@ -1492,7 +1492,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                       </button>
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-neutral-500">
-                      绝对路径只保存在后端，不会写入界面或日志。
+                      只记录所选文件的位置，启动时会自动使用该 Java。
                       {javaPickError && <span className="text-rose-500"> {javaPickError}</span>}
                     </p>
                   </>
@@ -1583,7 +1583,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 </div>
                 {jvmMode === 'global' ? (
                   <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                    不添加额外的 JVM 参数。切换为自定义可为该实例追加参数。
+                    不添加额外的 JVM 参数，使用设置页配置的全局 JVM 预设；切换为自定义可为该实例追加参数。
                   </p>
                 ) : (
                   <textarea
