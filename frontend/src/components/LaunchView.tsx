@@ -1,5 +1,6 @@
 import ninevoxelHero from '../assets/images/ninevoxel_hero_bg_1793533498523.jpg';
 import React, { useState } from 'react';
+import { formatJavaRequirement } from '../utils/javaRequirement';
 import {
   Play,
   CheckCircle2,
@@ -305,7 +306,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
 
             {/* Micro spec tags */}
             <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-neutral-300">
-                <span className="text-neutral-100 font-medium" title="该版本声明的 Java 大版本要求">Java 要求: {currentInstance.javaVersion.split(' ')[0]} {currentInstance.javaVersion.split(' ')[1]}</span>
+                <span className="text-neutral-100 font-medium" title="该版本声明的 Java 大版本要求">Java 要求: {formatJavaRequirement(currentInstance.javaVersion)}</span>
               <span>/</span>
               <span className="text-neutral-100 font-medium">
                 内存: {formatMemoryDisplay(memoryDisplay)}

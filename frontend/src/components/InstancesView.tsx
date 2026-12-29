@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { formatJavaRequirement } from '../utils/javaRequirement';
 import {
   Plus,
   Search,
@@ -546,7 +547,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           <div>
             <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">Java 要求</span>
             <span className="font-semibold text-slate-800 dark:text-neutral-200 truncate block">
-              {inst.javaVersion.split(' ')[0]} {inst.javaVersion.split(' ')[1]}
+              {formatJavaRequirement(inst.javaVersion)}
             </span>
           </div>
         </div>
@@ -775,7 +776,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                     {memoryDisplay.followsGlobal && memoryDisplay.known && <span className="ml-1 text-slate-400">（全局）</span>}
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap text-slate-600 dark:text-neutral-300">
-                    {inst.javaVersion.split(' ')[0]} {inst.javaVersion.split(' ')[1]}
+                    {formatJavaRequirement(inst.javaVersion)}
                   </td>
                   <td className="px-3 py-2.5">
                     <div className="flex items-center justify-end gap-1.5">
