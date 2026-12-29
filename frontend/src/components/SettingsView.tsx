@@ -119,6 +119,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [minMemoryDraft, setMinMemoryDraft] = useState(String(settings.minMemoryMb));
   const savedMinMemoryRef = useRef(settings.minMemoryMb);
   const [memoryError, setMemoryError] = useState('');
+  /** 分辨率输入草稿与校验提示：失焦前允许自由编辑，提交时范围或空值非法则恢复原值。 */
+  const [resolutionDraft, setResolutionDraft] = useState({
+    width: String(settings.resolutionWidth),
+    height: String(settings.resolutionHeight),
+  });
+  const [resolutionError, setResolutionError] = useState('');
   const [savedBadge, setSavedBadge] = useState(false);
   /** 核心重建的确认框、进行状态与结果提示。 */
   const [confirmRebuildOpen, setConfirmRebuildOpen] = useState(false);
@@ -164,6 +170,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     savedMaxMemoryRef.current = settings.maxMemoryMb;
     setMinMemoryDraft(String(settings.minMemoryMb));
     savedMinMemoryRef.current = settings.minMemoryMb;
+    setResolutionDraft({ width: String(settings.resolutionWidth), height: String(settings.resolutionHeight) });
+    setResolutionError('');
   }, [settings]);
 
   useEffect(() => {
@@ -188,6 +196,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const handleSave = (updated: LauncherSettings) => {
     setLocalSettings(updated);
     onUpdateSettings(updated);
+  };
+
+  /** 校验并保存分辨率宽/高：空值、非整数或超出范围时恢复上次有效值并提示。 */
+  const saveResolution = (field: 'width' | 'height', raw: string) => {
+    const bounds = field === 'width' ? { min: 320, max: 7680, label: '宽度' } : { min: 240, max: 4320, label: '高度' };
+    const value = Number(raw);
+    if (raw.trim() === '' || !Number.isInteger(value) || value < bounds.min || value > bounds.max) {
+      setResolutionDraft((prev) => ({ ...prev, [field]: String(localSettings[field === 'width' ? 'resolutionWidth' : 'resolutionHeight']) }));
+      setResolutionError(`${bounds.label}必须是 ${bounds.min}–${bounds.max} 之间的整数，已恢复上次有效值。`);
+      return;
+    }
+    setResolutionError('');
+    setResolutionDraft((prev) => ({ ...prev, [field]: String(value) }));
+    const key = field === 'width' ? 'resolutionWidth' : 'resolutionHeight';
+    if (localSettings[key] === value) return;
+    handleSave(field === 'width' ? { ...localSettings, resolutionWidth: value } : { ...localSettings, resolutionHeight: value });
   };
 
   /** 校验并保存全局最大堆内存，避免空串或 NaN 进入设置库。 */
@@ -815,12 +839,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="text-slate-500 dark:text-neutral-400">宽</span>
                 <input
                   type="number"
+                  aria-label="游戏窗口宽度"
                   min={320}
                   max={7680}
-                  value={localSettings.resolutionWidth}
+                  step={1}
+                  value={resolutionDraft.width}
                   disabled={unsupported.has('resolutionWidth')}
-                  onChange={(e) => setLocalSettings({ ...localSettings, resolutionWidth: Number(e.target.value) })}
-                  onBlur={(e) => handleSave({ ...localSettings, resolutionWidth: Number(e.currentTarget.value) })}
+                  onChange={(e) => setResolutionDraft((prev) => ({ ...prev, width: e.target.value }))}
+                  onBlur={(e) => saveResolution('width', e.currentTarget.value)}
                   className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono disabled:opacity-50"
                 />
               </label>
@@ -828,15 +854,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="text-slate-500 dark:text-neutral-400">高</span>
                 <input
                   type="number"
+                  aria-label="游戏窗口高度"
                   min={240}
                   max={4320}
-                  value={localSettings.resolutionHeight}
+                  step={1}
+                  value={resolutionDraft.height}
                   disabled={unsupported.has('resolutionHeight')}
-                  onChange={(e) => setLocalSettings({ ...localSettings, resolutionHeight: Number(e.target.value) })}
-                  onBlur={(e) => handleSave({ ...localSettings, resolutionHeight: Number(e.currentTarget.value) })}
+                  onChange={(e) => setResolutionDraft((prev) => ({ ...prev, height: e.target.value }))}
+                  onBlur={(e) => saveResolution('height', e.currentTarget.value)}
                   className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono disabled:opacity-50"
                 />
               </label>
+              {resolutionError && (
+                <p role="alert" className="w-full text-[11px] text-rose-500">{resolutionError}</p>
+              )}
             </div>
 
             <label className="flex items-center gap-2.5 text-slate-700 dark:text-neutral-300 cursor-pointer">
