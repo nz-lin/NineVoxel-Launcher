@@ -730,6 +730,9 @@ func (q *Queue) transferWithRetry(ctx context.Context, id, host string) bool {
 		snapshot.onProgress = func(downloaded int64) {
 			q.observeTransferProgress(id, host, downloaded)
 		}
+		snapshot.onSource = func(provider string, fallback bool) {
+			q.observeSource(id, provider, fallback)
+		}
 		result := transfer(ctx, snapshot)
 		if ctx.Err() != nil {
 			return false
@@ -752,6 +755,32 @@ func (q *Queue) transferWithRetry(ctx context.Context, id, host string) bool {
 			return false
 		}
 	}
+}
+
+// observeSource 更新运行中任务的实际来源；只在值变化时广播父任务事件。
+func (q *Queue) observeSource(id, provider string, fallback bool) {
+	if provider == "" {
+		return
+	}
+	q.mu.Lock()
+	task, exists := q.tasks[id]
+	if !exists {
+		q.mu.Unlock()
+		return
+	}
+	if task.SourceProvider == provider && task.SourceFallback == fallback {
+		q.mu.Unlock()
+		return
+	}
+	task.SourceProvider = provider
+	task.SourceFallback = fallback
+	task.UpdatedAtMs = q.now()
+	snapshot := *task
+	q.mu.Unlock()
+
+	q.persist(snapshot)
+	// 来源变化对用户可见，绕过进度节流立即刷新父任务。
+	q.forceEmit(snapshot)
 }
 
 // observeTransferSuccess 逐步增加全局与对应主机的并发，始终不超过各自硬上限。
@@ -882,6 +911,10 @@ func (q *Queue) applyTransferResult(id string, result TransferResult) {
 	if result.LastModified != "" {
 		task.LastModified = result.LastModified
 	}
+	if result.Provider != "" {
+		task.SourceProvider = string(result.Provider)
+	}
+	task.SourceFallback = result.Fallback
 	task.RetryCount = 0
 	task.UpdatedAtMs = q.now()
 	updateSpeedSample(
@@ -1534,8 +1567,11 @@ func (q *Queue) Resume(id string) (DownloadTaskView, *Error) {
 	q.mu.Lock()
 	q.enqueuePendingLocked(id)
 	q.mu.Unlock()
+	// 先构造 queued 视图再唤醒调度循环，避免调度器抢先把状态推进到
+	// resolving 后导致本次调用返回的视图与“已恢复至 queued”的契约不一致。
+	view, viewErr := q.viewOf(id)
 	q.kickLoop()
-	return q.viewOf(id)
+	return view, viewErr
 }
 
 // Cancel 取消任务。
@@ -1638,6 +1674,7 @@ func applyPlanAggregate(view *DownloadTaskView, parent Task, children []Task) {
 	// 持久化的 parent.State 仍用于暂停/恢复/取消等控制语义，二者不能混用。
 	view.State = string(effectivePlanState(parent, children))
 	view.SpeedBytesPerSecond = nil
+	view.SourceProvider, view.SourceFallback = aggregatePlanSource(children)
 	if len(children) == 0 {
 		view.TotalBytes = nil
 		view.DownloadedBytes = 0
@@ -1679,6 +1716,34 @@ func applyPlanAggregate(view *DownloadTaskView, parent Task, children []Task) {
 			progress := float64(view.CompletedCount) / float64(view.ArtifactCount)
 			view.Progress = &progress
 		}
+	}
+}
+
+// aggregatePlanSource 把子任务的实际来源聚合成父任务展示值。
+func aggregatePlanSource(children []Task) (string, bool) {
+	hasOfficial := false
+	hasBMCLAPI := false
+	fallback := false
+	for _, child := range children {
+		switch child.SourceProvider {
+		case "official":
+			hasOfficial = true
+		case "bmclapi":
+			hasBMCLAPI = true
+		}
+		if child.SourceFallback {
+			fallback = true
+		}
+	}
+	switch {
+	case hasOfficial && hasBMCLAPI:
+		return "mixed", fallback
+	case hasBMCLAPI:
+		return "bmclapi", fallback
+	case hasOfficial:
+		return "official", fallback
+	default:
+		return "", fallback
 	}
 }
 

@@ -22,6 +22,7 @@ export interface LoaderVersionList {
   versions: LoaderVersion[]
   recommended: string
   stale: boolean
+  sourceProvider?: string
 }
 
 export const MOD_LOADER_OPTIONS: Array<{ value: ModLoaderType; label: string; description: string }> = [

@@ -100,11 +100,10 @@ type SnapshotDTO struct {
 	// UpdateChannel 对应 `update.channel`，只读占位。
 	UpdateChannel string `json:"updateChannel"`
 
-	// DownloadMirrorEnabled 对应 `download.mirrorEnabled`（D-57 / D-54）。
+	// DownloadSourceMode 对应 `download.sourceMode`：auto / official / bmclapi。
 	//
-	// 该字段是开关的真实回显来源：缺少它时界面只能写不能读，
-	// 用户勾选保存后刷新会回到「关闭」，而下载其实已走镜像。
-	DownloadMirrorEnabled bool `json:"downloadMirrorEnabled"`
+	// 该字段是下载源偏好的真实回显来源，缺失时前端按契约错误处理。
+	DownloadSourceMode string `json:"downloadSourceMode"`
 
 	// JavaMirrorEnabled 对应 `download.javaMirrorEnabled`，独立于 Minecraft 的镜像开关。
 	JavaMirrorEnabled bool `json:"javaMirrorEnabled"`
@@ -206,7 +205,7 @@ func toDTO(source SettingsSnapshot) SnapshotDTO {
 		WindowHeight:           source.WindowHeight,
 		WindowMaximized:        source.WindowMaximized,
 		UpdateChannel:          source.UpdateChannel,
-		DownloadMirrorEnabled:  source.DownloadMirrorEnabled,
+		DownloadSourceMode:     source.DownloadSourceMode,
 		JavaMirrorEnabled:      source.JavaMirrorEnabled,
 		LaunchJavaPath:         source.LaunchJavaPath,
 		LaunchMaxMemoryMb:      source.LaunchMaxMemoryMb,

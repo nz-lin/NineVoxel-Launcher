@@ -370,6 +370,11 @@ func decidePartial(
 func sameEntityTag(part PartState, etag string, lastModified string) bool {
 	respETag := strings.TrimSpace(etag)
 	respLastModified := strings.TrimSpace(lastModified)
+	// 续传必须有响应侧实体标记可比；镜像不返回这些头时不能沿用旧记录
+	// 假设“还是同一个文件”，否则会跳过安全校验直接追加。
+	if respETag == "" && respLastModified == "" {
+		return false
+	}
 	if respETag != "" && part.ETag != "" && !strings.EqualFold(respETag, strings.TrimSpace(part.ETag)) {
 		return false
 	}

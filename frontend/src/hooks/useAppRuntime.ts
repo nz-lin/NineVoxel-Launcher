@@ -5,7 +5,7 @@
  * （`v3.2.0`、`BMCLAPI`），这里换成后端真实回显：
  *
  * - 版本号来自 `AppService.Snapshot()` 的 `appVersion`；
- * - 下载源状态来自 `SettingsService.Snapshot()` 的 `downloadMirrorEnabled`。
+ * - 下载源状态来自 `SettingsService.Snapshot()` 的 `downloadSourceMode`。
  *
  * 两条读取都是**只读**、失败不影响界面：取不到时对应字段保持 `null`，
  * 界面按「未知」渲染，绝不用本地默认值兜底——否则会出现
@@ -114,4 +114,3 @@ export function useAppRuntime(): AppRuntimeState {
 
   return { appInfo, snapshot, loading, error, reload, refreshSnapshot };
 }
-

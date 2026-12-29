@@ -136,6 +136,9 @@ type ManifestStatus struct {
 	// SourceHost 为清单来源 host（只有 host，不含路径与查询串）。
 	SourceHost string `json:"sourceHost"`
 
+	// SourceProvider 为清单实际来源：official / bmclapi。
+	SourceProvider string `json:"sourceProvider"`
+
 	// LastErrorCode 为最近一次获取失败的稳定错误码；成功时为 ""。
 	LastErrorCode string `json:"lastErrorCode"`
 
@@ -201,6 +204,9 @@ type manifestMeta struct {
 
 	// SourceHost 为来源 host（默认 piston-meta.mojang.com）。
 	SourceHost string `json:"sourceHost"`
+
+	// SourceProvider 为来源 provider：official / bmclapi。
+	SourceProvider string `json:"sourceProvider,omitempty"`
 }
 
 // manifestSnapshot 是包内持有的清单状态。
@@ -227,6 +233,9 @@ type manifestSnapshot struct {
 
 	// sourceHost 为来源 host。
 	sourceHost string
+
+	// sourceProvider 为来源 provider。
+	sourceProvider string
 
 	// lastErrorCode 为最近一次获取失败的稳定错误码。
 	lastErrorCode string

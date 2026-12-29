@@ -19,12 +19,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 const (
@@ -55,8 +55,10 @@ const (
 	// 用于大文件传输期间的安全扩窗，不触发高频落库或界面事件。
 	transferProgressReportInterval = int64(1 << 20)
 
-	// mirrorFailureCooldown 表示镜像连接/服务失败后暂时优先官方的时长。
-	mirrorFailureCooldown = 2 * time.Minute
+	// defaultAutoHeaderTimeout 是自动模式等待响应头的切换阈值。
+	defaultAutoHeaderTimeout = 5 * time.Second
+	// providerRateLimitCooldownMax 是 Retry-After 触发健康退避的上限。
+	providerRateLimitCooldownMax = 5 * time.Minute
 
 	// maxTransferSize 是单文件大小上限：1 GiB（卡面遗留第 6 条）。
 	maxTransferSize = int64(1 << 30)
@@ -66,10 +68,6 @@ const (
 
 	// userAgentPrefix 是固定 User-Agent 前缀（卡面第 4 条）。
 	userAgentPrefix = "NineVoxelLauncher/"
-
-	// sourceLabelOfficial / sourceLabelMirror 用于日志区分来源类别。
-	sourceLabelOfficial = "official"
-	sourceLabelMirror   = "mirror"
 )
 
 // transferIdleTimeout 是等待响应头或响应体下一次进展的最长时间。
@@ -79,6 +77,9 @@ var transferIdleTimeout = 20 * time.Second
 
 // errSizeExceeded 表示写入字节超过预期大小，用于在拷贝循环内部快速中止。
 var errSizeExceeded = errors.New("download: size limit exceeded")
+
+// errHeaderTimeout 表示自动模式等待响应头超过切换阈值。
+var errHeaderTimeout = errors.New("download: response header timeout")
 
 // StagingWriter 是 staging 写入句柄。
 //
@@ -107,6 +108,15 @@ type StagingSink interface {
 	Open(ctx context.Context, task Task, offset int64, truncate bool) (StagingWriter, error)
 }
 
+// StagingVerifier 是 staging 落盘层可选的校验能力。
+//
+// transport 在当前候选之后还有下一个候选时，先调用它验证已写完的 staging；
+// 校验失败即可换源而无需修改冻结的下载状态机。没有实现该接口的测试 sink
+// 跳过预校验，由最终 commit 校验兜底。
+type StagingVerifier interface {
+	VerifyTask(ctx context.Context, task Task) *Error
+}
+
 // TransportLogger 是日志接缝。
 //
 // *logging.Logger 天然满足该接口；测试可注入记录器，断言日志里
@@ -129,8 +139,11 @@ type HTTPTransportOptions struct {
 	// RoundTripper 为可替换的传输层，通常用于测试注入假实现（不联网）。
 	RoundTripper http.RoundTripper
 
-	// Registry 为来源注册表；nil 时按「镜像关闭」构造。
+	// Registry 为来源注册表；nil 时动态读取共享选择器。
 	Registry *SourceRegistry
+
+	// Selector 为共享选择器；nil 时使用 Registry 携带的选择器或默认选择器。
+	Selector *source.Selector
 
 	// Sink 为 staging 写入接缝；nil 时传输直接返回「暂存尚未接入」的明确失败。
 	Sink StagingSink
@@ -146,22 +159,23 @@ type HTTPTransportOptions struct {
 
 	// AppVersion 用于拼 User-Agent。
 	AppVersion string
+
+	// AutoHeaderTimeout 是自动模式等待响应头的切换阈值。
+	// 0 使用默认 5 秒；<0 禁用自动模式响应头提前切换（测试可用）。
+	AutoHeaderTimeout time.Duration
 }
 
 // HTTPTransport 是 TransferFunc 的真实实现。
 type HTTPTransport struct {
-	// healthMu 保护镜像候选的短期健康状态；它只影响顺序，不跳过任何来源。
-	healthMu sync.Mutex
-	// mirrorCooldownUntil 记录各镜像 host 在何时之前降为后备候选。
-	mirrorCooldownUntil map[string]time.Time
-
 	// client 为底层 HTTP 客户端。
 	client *http.Client
 
-	// registry 为来源注册表。
+	// registry 为来源注册表（主要提供 ValidateURL）。
 	registry *SourceRegistry
-	// dynamicRegistry 表示每个新任务都从设置 Provider 刷新来源开关。
-	dynamicRegistry bool
+	// selector 为共享的模式/健康/节流状态。
+	selector *source.Selector
+	// autoHeaderTimeout 是自动模式等待响应头的切换阈值。
+	autoHeaderTimeout time.Duration
 
 	// sink 为 staging 写入接缝。
 	sink StagingSink
@@ -182,11 +196,19 @@ type HTTPTransport struct {
 // NewHTTPTransport 构造传输层实现。
 func NewHTTPTransport(opts HTTPTransportOptions) *HTTPTransport {
 	registry := opts.Registry
-	dynamicRegistry := registry == nil
 	if registry == nil {
-		// 兜底也要读 Provider（D-57）：写死 false 会让镜像开关在未显式注入
-		// Registry 的调用点永久失效。
 		registry = NewSourceRegistryFromProvider()
+	}
+	selector := opts.Selector
+	if selector == nil {
+		selector = registry.Selector()
+	}
+	autoHeaderTimeout := opts.AutoHeaderTimeout
+	if autoHeaderTimeout == 0 {
+		autoHeaderTimeout = defaultAutoHeaderTimeout
+	}
+	if autoHeaderTimeout < 0 {
+		autoHeaderTimeout = 0
 	}
 	limiter := opts.Limiter
 	if limiter == nil {
@@ -223,33 +245,31 @@ func NewHTTPTransport(opts HTTPTransportOptions) *HTTPTransport {
 	}
 
 	return &HTTPTransport{
-		client:          client,
-		registry:        registry,
-		dynamicRegistry: dynamicRegistry,
-		sink:            opts.Sink,
-		limiter:         limiter,
-		logger:          opts.Logger,
-		now:             now,
-		appVersion:      appVersion,
+		client:            client,
+		registry:          registry,
+		selector:          selector,
+		autoHeaderTimeout: autoHeaderTimeout,
+		sink:              opts.Sink,
+		limiter:           limiter,
+		logger:            opts.Logger,
+		now:               now,
+		appVersion:        appVersion,
 	}
 }
 
 // Transfer 实现 TransferFunc：把任务描述的文件下载到 staging。
 //
-// 流程：校验地址与大小 → 本地续传决策 → 逐候选（镜像→官方）尝试 →
+// 流程：校验地址与大小 → 本地续传决策 → 按模式/健康顺序逐候选尝试 →
 // 按响应决策追加/重写 → 限额流式写入 → 返回结果。
 func (t *HTTPTransport) Transfer(ctx context.Context, task Task) TransferResult {
 	startedAt := t.now()
 	registry := t.registry
-	if t.dynamicRegistry {
-		registry = NewSourceRegistryFromProvider()
-	}
 
-	source := strings.TrimSpace(task.SourceURI)
-	if source == "" {
+	sourceURL := strings.TrimSpace(task.SourceURI)
+	if sourceURL == "" {
 		return failResult(newInputError(ErrorCodeSource, messageSourceEmpty))
 	}
-	if appErr := registry.ValidateURL(source); appErr != nil {
+	if appErr := registry.ValidateURL(sourceURL); appErr != nil {
 		return failResult(appErr)
 	}
 	if task.ExpectedSize <= 0 {
@@ -272,48 +292,84 @@ func (t *HTTPTransport) Transfer(ctx context.Context, task Task) TransferResult 
 	plan := PlanResume(part, task.ExpectedSize)
 	if plan.Action == ResumeActionComplete {
 		// 本地字节已满：本轮不再下载，是否可用由 P3-06 的哈希校验判定。
-		t.logTransferSuccess(startedAt, source, sourceLabelOfficial, 0, part.Size, plan.Reason)
+		provider := providerOrDefault(task.SourceProvider)
+		t.logTransferSuccess(startedAt, sourceURL, string(provider), 0, part.Size, plan.Reason, false)
 		return TransferResult{
 			Downloaded:   0,
 			TotalSize:    task.ExpectedSize,
 			ETag:         part.ETag,
 			LastModified: part.LastModified,
+			Provider:     provider,
 		}
 	}
 
-	candidates, candidateErr := registry.Candidates(source)
+	candidates, candidateErr := registry.Candidates(sourceURL)
 	if candidateErr != nil {
 		return failResult(candidateErr)
 	}
-	candidates = t.preferHealthyCandidates(candidates, HostOf(source), t.now())
+	candidates = t.selector.Order(candidates, source.CategoryFile)
+	if len(candidates) == 0 {
+		return failResult(newInputError(ErrorCodeSource, messageSourceRejected))
+	}
 
 	var lastFailure *Error
+	forceRestart := false
 	for index, candidate := range candidates {
-		label := sourceLabelOfficial
-		if HostOf(candidate) != HostOf(source) {
-			label = sourceLabelMirror
+		if ctx.Err() != nil {
+			return failResult(newExternalError(ErrorCodeNetwork, messageCancelled, false))
 		}
-		result, retryable := t.attempt(ctx, registry, task, plan, part, candidate, label, startedAt)
-		if result.Err == nil {
-			if label == sourceLabelMirror {
-				t.markMirrorHealthy(HostOf(candidate))
+		if err := t.selector.Wait(ctx, candidate.Provider); err != nil {
+			if ctx.Err() != nil {
+				return failResult(newExternalError(ErrorCodeNetwork, messageCancelled, false))
 			}
+			return failResult(newExternalError(ErrorCodeNetwork, messageNetworkInterrupted, true))
+		}
+		fallback := index > 0
+		task.reportSource(string(candidate.Provider), fallback)
+
+		attemptPlan := plan
+		if forceRestart || (part.Size > 0 && task.SourceProvider != "" && task.SourceProvider != string(candidate.Provider)) {
+			attemptPlan = ResumePlan{
+				Action: ResumeActionRestart,
+				Offset: 0,
+				Reason: "候选或来源已变化，丢弃旧续传状态后重新下载",
+			}
+		}
+		result, policy := t.attempt(ctx, registry, task, attemptPlan, part, candidate.URL, candidate.Provider, fallback, startedAt)
+		result.Provider = candidate.Provider
+		result.Fallback = fallback
+		if result.Err == nil {
+			// 当前候选后面还有候选时，先校验 staging 再宣告成功；
+			// 校验失败就把这次尝试当作该候选失败并继续下一候选。
+			if index < len(candidates)-1 {
+				if verifier, ok := t.sink.(StagingVerifier); ok {
+					if verifyErr := verifier.VerifyTask(ctx, task); verifyErr != nil {
+						t.selector.MarkFailure(candidate.Provider, source.CategoryFile, 0)
+						result = failResult(verifyErr)
+						result.Provider = candidate.Provider
+						result.Fallback = fallback
+						lastFailure = verifyErr
+						forceRestart = true
+						continue
+					}
+				}
+			}
+			t.selector.MarkSuccess(candidate.Provider, source.CategoryFile)
 			return result
 		}
-		if label == sourceLabelMirror && retryable == retryableFallback {
-			t.markMirrorUnhealthy(HostOf(candidate), t.now())
+		if ctx.Err() == nil {
+			t.recordCandidateFailure(candidate.Provider, result)
 		}
 		lastFailure = toDownloadError(result)
-		// 还有候选就回退到下一个来源；否则返回本轮最终失败。
-		// 回退只在「本次尝试失败」时发生，不在写入中途发生：
-		// 中途失败意味着 body 已写入部分字节，换源续传要重新决策，
-		// 交给调度器的下一次重试更安全。
-		if index == len(candidates)-1 || retryable == retryableNeverFallback {
+		if index == len(candidates)-1 || policy == retryableNeverFallback {
 			return result
 		}
-		if retryable == retryableStop {
+		if policy == retryableStop {
 			return result
 		}
+		// 任何可能已写入字节的候选失败后，下一候选必须从 0 重下，
+		// 不能把不同来源的片段拼进同一个 .part。
+		forceRestart = true
 	}
 	if lastFailure == nil {
 		lastFailure = newInputError(ErrorCodeSource, messageSourceRejected)
@@ -321,45 +377,34 @@ func (t *HTTPTransport) Transfer(ctx context.Context, task Task) TransferResult 
 	return failResult(lastFailure)
 }
 
-// preferHealthyCandidates 把处于失败冷却期的镜像排到候选末尾。
+func providerOrDefault(raw string) source.ProviderID {
+	if raw == string(source.ProviderBMCLAPI) {
+		return source.ProviderBMCLAPI
+	}
+	return source.ProviderOfficial
+}
+
+// recordCandidateFailure 按候选结果更新共享健康状态。
 //
-// 默认仍先走用户启用的镜像；只有该镜像近期确实连接/服务失败时才暂时先走官方，
-// 同时保留冷却后再试及官方失败时再次回退的能力。官方地址的位置与其它健康镜像
-// 的相对顺序均不变。
-func (t *HTTPTransport) preferHealthyCandidates(candidates []string, sourceHost string, now time.Time) []string {
-	ordered := make([]string, 0, len(candidates))
-	deferred := make([]string, 0, len(candidates))
-	t.healthMu.Lock()
-	defer t.healthMu.Unlock()
-	for _, candidate := range candidates {
-		host := HostOf(candidate)
-		if host != sourceHost {
-			if until, exists := t.mirrorCooldownUntil[host]; exists {
-				if now.Before(until) {
-					deferred = append(deferred, candidate)
-					continue
-				}
-				delete(t.mirrorCooldownUntil, host)
+// 网络/超时/5xx 触发冷却；403/429 只在服务端给出 Retry-After 时按该时长
+// 短期退避，不做默认 2 分钟长冷却；404 等其他 4xx 只回退本次请求。
+func (t *HTTPTransport) recordCandidateFailure(provider source.ProviderID, result TransferResult) {
+	if result.Err == nil {
+		return
+	}
+	status := result.statusCode
+	switch {
+	case status == 0 || status >= 500:
+		t.selector.MarkFailure(provider, source.CategoryFile, 0)
+	case status == 429 || status == 403:
+		if result.retryAfter > 0 {
+			cooldown := result.retryAfter
+			if cooldown > providerRateLimitCooldownMax {
+				cooldown = providerRateLimitCooldownMax
 			}
+			t.selector.MarkFailure(provider, source.CategoryFile, cooldown)
 		}
-		ordered = append(ordered, candidate)
 	}
-	return append(ordered, deferred...)
-}
-
-func (t *HTTPTransport) markMirrorUnhealthy(host string, now time.Time) {
-	t.healthMu.Lock()
-	if t.mirrorCooldownUntil == nil {
-		t.mirrorCooldownUntil = make(map[string]time.Time)
-	}
-	t.mirrorCooldownUntil[host] = now.Add(mirrorFailureCooldown)
-	t.healthMu.Unlock()
-}
-
-func (t *HTTPTransport) markMirrorHealthy(host string) {
-	t.healthMu.Lock()
-	delete(t.mirrorCooldownUntil, host)
-	t.healthMu.Unlock()
 }
 
 // fallbackPolicy 表示一次失败是否值得换源重试。
@@ -384,9 +429,17 @@ func (t *HTTPTransport) attempt(
 	plan ResumePlan,
 	part PartState,
 	candidate string,
-	label string,
+	provider source.ProviderID,
+	fallback bool,
 	startedAt time.Time,
-) (TransferResult, fallbackPolicy) {
+) (result TransferResult, policy fallbackPolicy) {
+	status := 0
+	var retryAfter time.Duration
+	defer func() {
+		result.Provider = provider
+		result.statusCode = status
+		result.retryAfter = retryAfter
+	}()
 	attemptCtx, cancel := context.WithTimeout(ctx, transferTimeout(task.ExpectedSize))
 	defer cancel()
 
@@ -396,7 +449,7 @@ func (t *HTTPTransport) attempt(
 	}
 
 	client := t.clientForAttempt(registry)
-	response, doErr := client.Do(request)
+	response, doErr := t.doRequest(ctx, client, request)
 	if doErr != nil {
 		// 连接失败 / 超时 / 重定向被拒 / context 取消。
 		if ctx.Err() != nil {
@@ -404,18 +457,24 @@ func (t *HTTPTransport) attempt(
 		}
 		var denied *redirectDeniedError
 		if errors.As(doErr, &denied) {
-			t.warnTransfer(startedAt, candidate, label, 0, 0, "重定向被拒绝")
-			if label == sourceLabelMirror {
+			t.warnTransfer(startedAt, candidate, string(provider), fallback, 0, 0, "重定向被拒绝")
+			if provider != source.ProviderOfficial {
 				// 镜像跳转到非 HTTPS 地址或跳数超限时，不继续追踪该跳转，
 				// 但可尝试原始官方候选，避免一个镜像边缘节点让整组安装失败。
 				return failResult(denied.appErr), retryableFallback
 			}
 			return failResult(denied.appErr), retryableNeverFallback
 		}
-		t.warnTransfer(startedAt, candidate, label, 0, 0, "连接失败")
+		reason := "连接失败"
+		if errors.Is(doErr, errHeaderTimeout) {
+			reason = "等待响应头超时"
+		}
+		t.warnTransfer(startedAt, candidate, string(provider), fallback, 0, 0, reason)
 		return failResult(newExternalError(ErrorCodeNetwork, messageNetworkInterrupted, true)), retryableFallback
 	}
 	defer func() { _ = response.Body.Close() }()
+	status = response.StatusCode
+	retryAfter = source.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())
 
 	resp := RangeResponse{
 		StatusCode:    response.StatusCode,
@@ -428,23 +487,23 @@ func (t *HTTPTransport) attempt(
 
 	switch decision.Outcome {
 	case OutcomeFail:
-		t.warnTransfer(startedAt, candidate, label, response.StatusCode, 0, decision.Reason)
+		t.warnTransfer(startedAt, candidate, string(provider), fallback, response.StatusCode, 0, decision.Reason)
 		failure := decision.Failure
 		if failure == nil {
 			failure = newExternalError(ErrorCodeNetwork, messageNetworkInterrupted, true)
 		}
-		policy := retryableFallback
+		policy = retryableFallback
 		if !failure.Retryable {
-			// 不可重试的 4xx：换源仍可能成功（镜像与官方内容一致但可用性不同），
-			// 镜像缺失/未同步属于正常回退；官方的不可重试错误则停止。
-			if label != sourceLabelMirror {
+			// 只有“仅官方”模式下官方的不可重试 4xx 才停止换源；
+			// 其他模式下官方 4xx 也允许尝试镜像（例如官方缺件/边缘异常）。
+			if provider == source.ProviderOfficial && t.selector.Mode() == source.ModeOfficial {
 				policy = retryableStop
 			}
 		}
 		return failResult(failure), policy
 
 	case OutcomeComplete:
-		t.logTransferSuccess(startedAt, candidate, label, response.StatusCode, 0, decision.Reason)
+		t.logTransferSuccess(startedAt, candidate, string(provider), response.StatusCode, 0, decision.Reason, fallback)
 		return TransferResult{
 			Downloaded:   0,
 			TotalSize:    decision.TotalSize,
@@ -453,7 +512,7 @@ func (t *HTTPTransport) attempt(
 		}, retryableNeverFallback
 
 	default:
-		return t.writeBody(attemptCtx, ctx, cancel, task, decision, response, candidate, label, startedAt)
+		return t.writeBody(attemptCtx, ctx, cancel, task, decision, response, candidate, provider, fallback, startedAt)
 	}
 }
 
@@ -466,7 +525,8 @@ func (t *HTTPTransport) writeBody(
 	decision ResponseDecision,
 	response *http.Response,
 	candidate string,
-	label string,
+	provider source.ProviderID,
+	fallback bool,
 	startedAt time.Time,
 ) (TransferResult, fallbackPolicy) {
 	truncate := decision.Outcome == OutcomeRewrite
@@ -500,26 +560,26 @@ func (t *HTTPTransport) writeBody(
 	if copyErr != nil {
 		switch {
 		case errors.Is(copyErr, errSizeExceeded):
-			t.warnTransfer(startedAt, candidate, label, response.StatusCode, written, "超出预期大小")
-			return failResult(newInputError(ErrorCodeSize, messageSizeExceeded)), retryableNeverFallback
+			t.warnTransfer(startedAt, candidate, string(provider), fallback, response.StatusCode, written, "超出预期大小")
+			return failResult(newInputError(ErrorCodeSize, messageSizeExceeded)), retryableFallback
 		case ctx.Err() != nil && parentCtx.Err() != nil:
-			t.warnTransfer(startedAt, candidate, label, response.StatusCode, written, "已取消")
+			t.warnTransfer(startedAt, candidate, string(provider), fallback, response.StatusCode, written, "已取消")
 			return failResult(newExternalError(ErrorCodeNetwork, messageCancelled, false)), retryableNeverFallback
 		case ctx.Err() != nil:
-			t.warnTransfer(startedAt, candidate, label, response.StatusCode, written, "下载超时")
+			t.warnTransfer(startedAt, candidate, string(provider), fallback, response.StatusCode, written, "下载超时")
 			return failResult(newExternalError(ErrorCodeNetwork, "下载超时：长时间未收到数据，请重试。", true)), retryableFallback
 		default:
-			t.warnTransfer(startedAt, candidate, label, response.StatusCode, written, "读取中断")
+			t.warnTransfer(startedAt, candidate, string(provider), fallback, response.StatusCode, written, "读取中断")
 			// 已写入的字节保留（不回滚）：下一次重试依据 .part 记录续传。
 			return failResult(newExternalError(ErrorCodeNetwork, messageNetworkInterrupted, true)), retryableFallback
 		}
 	}
 	if flushErr != nil || closeErr != nil {
-		t.warnTransfer(startedAt, candidate, label, response.StatusCode, written, "写入暂存失败")
+		t.warnTransfer(startedAt, candidate, string(provider), fallback, response.StatusCode, written, "写入暂存失败")
 		return failResult(newSystemError(ErrorCodeNetwork, messageStagingNotConfigured, false)), retryableStop
 	}
 
-	t.logTransferSuccess(startedAt, candidate, label, response.StatusCode, written, decision.Reason)
+	t.logTransferSuccess(startedAt, candidate, string(provider), response.StatusCode, written, decision.Reason, fallback)
 
 	return TransferResult{
 		Downloaded:   written,
@@ -597,6 +657,59 @@ func (t *HTTPTransport) copyBody(
 			return written, readErr
 		}
 	}
+}
+
+// doRequest 在自动模式下限制等待响应头的最长时间，超时后尝试下一候选。
+//
+// 只限制“响应头到达”，不限制大文件响应体读取；响应体由 cancelOnClose 在
+// 关闭时结束子 context，避免正常下载被阈值误取消。
+func (t *HTTPTransport) doRequest(ctx context.Context, client *http.Client, request *http.Request) (*http.Response, error) {
+	if t.autoHeaderTimeout <= 0 || t.selector.Mode() != source.ModeAuto {
+		return client.Do(request)
+	}
+	childCtx, cancel := context.WithCancel(request.Context())
+	clone := request.Clone(childCtx)
+	type result struct {
+		response *http.Response
+		err      error
+	}
+	results := make(chan result, 1)
+	go func() {
+		response, err := client.Do(clone)
+		results <- result{response: response, err: err}
+	}()
+	timer := time.NewTimer(t.autoHeaderTimeout)
+	defer timer.Stop()
+	select {
+	case got := <-results:
+		if got.err != nil {
+			cancel()
+			return nil, got.err
+		}
+		if got.response != nil && got.response.Body != nil {
+			got.response.Body = &cancelOnCloseBody{ReadCloser: got.response.Body, cancel: cancel}
+		} else {
+			cancel()
+		}
+		return got.response, nil
+	case <-timer.C:
+		cancel()
+		return nil, errHeaderTimeout
+	case <-ctx.Done():
+		cancel()
+		return nil, ctx.Err()
+	}
+}
+
+type cancelOnCloseBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (b *cancelOnCloseBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.cancel()
+	return err
 }
 
 // newRequest 构造 GET 请求并按决策附加 Range 头。
@@ -712,25 +825,27 @@ func toDownloadError(result TransferResult) *Error {
 // logTransferSuccess 记录一次成功尝试（只含 host、路径前缀、状态码、字节数与耗时）。
 func (t *HTTPTransport) logTransferSuccess(
 	startedAt time.Time,
-	source string,
-	label string,
+	sourceURL string,
+	provider string,
 	status int,
 	bytes int64,
 	reason string,
+	fallback bool,
 ) {
-	t.logTransport("info", "下载尝试成功", startedAt, source, label, status, bytes, reason)
+	t.logTransport("info", "下载尝试成功", startedAt, sourceURL, provider, fallback, status, bytes, reason)
 }
 
 // warnTransfer 记录一次失败尝试。
 func (t *HTTPTransport) warnTransfer(
 	startedAt time.Time,
-	source string,
-	label string,
+	sourceURL string,
+	provider string,
+	fallback bool,
 	status int,
 	bytes int64,
 	reason string,
 ) {
-	t.logTransport("warn", "下载尝试失败", startedAt, source, label, status, bytes, reason)
+	t.logTransport("warn", "下载尝试失败", startedAt, sourceURL, provider, fallback, status, bytes, reason)
 }
 
 // logTransport 组装并输出一条脱敏日志。
@@ -741,8 +856,9 @@ func (t *HTTPTransport) logTransport(
 	level string,
 	message string,
 	startedAt time.Time,
-	source string,
-	label string,
+	sourceURL string,
+	provider string,
+	fallback bool,
 	status int,
 	bytes int64,
 	reason string,
@@ -751,9 +867,10 @@ func (t *HTTPTransport) logTransport(
 		return
 	}
 	attributes := map[string]string{
-		"host":       HostOf(source),
-		"pathPrefix": PathPrefixOf(source),
-		"source":     label,
+		"host":       HostOf(sourceURL),
+		"pathPrefix": PathPrefixOf(sourceURL),
+		"provider":   provider,
+		"fallback":   strconv.FormatBool(fallback),
 		"status":     strconv.Itoa(status),
 		"bytes":      strconv.FormatInt(bytes, 10),
 		"elapsedMs":  strconv.FormatInt(t.now().Sub(startedAt).Milliseconds(), 10),

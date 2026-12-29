@@ -17,12 +17,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // 设置项 key 常量：集中定义，禁止业务代码手写 key 字符串。
 //
-// 前六个 key 由接口冻结清单 §8.7 冻结；第七个 `download.mirrorEnabled`
-// 由决策记录 D-57 追加（P3-15），用于真正启用下载镜像；第八、第九个
+// 前六个 key 由接口冻结清单 §8.7 冻结；`download.sourceMode` 取代旧布尔
+// `download.mirrorEnabled`，统一控制文件与元数据来源；`download.javaMirrorEnabled` 独立，
+// 由决策记录 D-57 追加（P3-15）；后续
 // `launch.javaPath` / `launch.maxMemoryMb` 由「只管理自己的运行时」与
 // 「内存上限按物理内存动态计算」两项需求追加。
 const (
@@ -44,12 +47,15 @@ const (
 	// KeyUpdateChannel 为更新渠道，P1 **只读占位**：不实现更新检查与下载。
 	KeyUpdateChannel = "update.channel"
 
-	// KeyDownloadMirrorEnabled 为 Minecraft 的 BMCLAPI 下载镜像开关（D-57）。
+	// KeyDownloadMirrorEnabled 是旧版文件镜像布尔键，仅保留用于读取迁移。
 	//
-	// 布尔、默认 false、可写：默认关闭是安全默认，镜像只是加速手段，
-	// 打开后仍受下载模块的 host 白名单约束。该值由 internal/download 的
-	// provider 读取（装配层注入），设置存储本身不感知它的业务含义。
+	// 它不再出现在 schemaDefinitions 中，也不允许再通过 Update 写入。
 	KeyDownloadMirrorEnabled = "download.mirrorEnabled"
+
+	// KeyDownloadSourceMode 是单一下载源模式：auto / official / bmclapi。
+	//
+	// 文件与元数据统一使用该模式；默认 auto（官方优先，慢/失败时切 BMCLAPI）。
+	KeyDownloadSourceMode = "download.sourceMode"
 
 	// KeyJavaMirrorEnabled 独立控制 Adoptium 归档是否启用动态镜像源（自动测速）。
 	// 缺省为 false（官方发布源），不继承 Minecraft 镜像开关。
@@ -277,10 +283,11 @@ var schemaDefinitions = []Schema{
 		Description:    "更新渠道，P1 只读占位：更新检查与下载属 P8，当前不实现。",
 	},
 	{
-		Key:         KeyDownloadMirrorEnabled,
-		Kind:        KindBool,
-		Default:     false,
-		Description: "Minecraft 下载镜像（D-57）：已知映射优先尝试 BMCLAPI，失败回退官方源，校验不降级。",
+		Key:            KeyDownloadSourceMode,
+		Kind:           KindString,
+		Default:        string(source.ModeAuto),
+		AllowedStrings: []string{string(source.ModeAuto), string(source.ModeOfficial), string(source.ModeBMCLAPI)},
+		Description:    "下载源模式：自动选择（官方优先、慢/失败切 BMCLAPI）/ 仅官方源 / BMCLAPI 优先；文件与元数据统一生效。",
 	},
 	{
 		Key:         KeyJavaMirrorEnabled,

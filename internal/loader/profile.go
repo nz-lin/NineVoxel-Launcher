@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/source"
 	"example.com/ninevoxel/launcher/internal/version"
 )
 
@@ -98,7 +99,7 @@ func fetchClientProfile(ctx context.Context, root string, kind Kind, mc, loaderV
 		base = "https://meta.quiltmc.org/v3/versions/loader/"
 	}
 	endpoint := base + url.PathEscape(mc) + "/" + url.PathEscape(loaderVersion) + "/profile/json"
-	body, _, err := fetchMetadataDocument(ctx, root, kind, mc, "profile-"+loaderVersion, endpoint, profileMaxBytes)
+	body, _, _, err := fetchRuntimeMetadataDocument(ctx, root, kind, mc, "profile-"+loaderVersion, endpoint, profileMaxBytes, source.CategoryMetadata, acceptProfileDocument)
 	if err == nil {
 		return body, nil
 	}

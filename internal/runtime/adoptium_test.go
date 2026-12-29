@@ -20,7 +20,7 @@ import (
 	"testing"
 
 	"example.com/ninevoxel/launcher/internal/database"
-	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // 本文件是 P3-14 第三方 Runtime 来源（Adoptium/Temurin）的单元测试。
@@ -803,8 +803,13 @@ func TestInstallRuntimeFromSourceUsesIndependentMirrorWithOfficialFallback(t *te
 		{"仅开启 Java 镜像并回退", false, true, []string{adoptiumMirrorHost, adoptiumOfficialHost}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			download.SetMirrorEnabledProvider(func() bool { return tc.gameMirror })
-			t.Cleanup(func() { download.SetMirrorEnabledProvider(nil) })
+			source.SetDefaultModeProvider(func() source.Mode {
+				if tc.gameMirror {
+					return source.ModeBMCLAPI
+				}
+				return source.ModeOfficial
+			})
+			t.Cleanup(func() { source.SetDefaultModeProvider(func() source.Mode { return source.ModeOfficial }) })
 			var hosts []string
 			fixture := newAdoptiumTestFixture(t, &adoptiumTestServer{
 				handler: func(req *http.Request) (*http.Response, error) {
@@ -1114,10 +1119,10 @@ func TestGetRuntimeSourceInfo(t *testing.T) {
 // TestAdoptiumMirrorSettingIndependentOfGameDownloads 验证运行时热读取的独立性。
 func TestAdoptiumMirrorSettingIndependentOfGameDownloads(t *testing.T) {
 	SetJavaMirrorEnabledProvider(nil)
-	download.SetMirrorEnabledProvider(func() bool { return true })
+	source.SetDefaultModeProvider(func() source.Mode { return source.ModeBMCLAPI })
 	t.Cleanup(func() {
 		SetJavaMirrorEnabledProvider(nil)
-		download.SetMirrorEnabledProvider(nil)
+		source.SetDefaultModeProvider(func() source.Mode { return source.ModeOfficial })
 	})
 
 	if adoptiumMirrorEnabled() {
@@ -1126,7 +1131,7 @@ func TestAdoptiumMirrorSettingIndependentOfGameDownloads(t *testing.T) {
 
 	javaEnabled := true
 	SetJavaMirrorEnabledProvider(func() bool { return javaEnabled })
-	download.SetMirrorEnabledProvider(func() bool { return false })
+	source.SetDefaultModeProvider(func() source.Mode { return source.ModeOfficial })
 	if !adoptiumMirrorEnabled() {
 		t.Fatal("关闭 BMCLAPI 不应禁用已启用的 Java 镜像")
 	}

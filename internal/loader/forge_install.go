@@ -12,6 +12,7 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/source"
 	versionmeta "example.com/ninevoxel/launcher/internal/version"
 )
 
@@ -620,8 +621,8 @@ func resolveProcessorJar(ctx context.Context, root string, kind Kind, minecraftV
 			lastErr = err
 			continue
 		}
-		body, _, fetchErr := fetchMetadataDocument(
-			ctx, root, kind, minecraftVersion, "processor-sha1-"+coordinate, artifactURL+".sha1", profileLibrarySHA1MaxBytes,
+		body, _, _, fetchErr := fetchRuntimeMetadataDocument(
+			ctx, root, kind, minecraftVersion, "processor-sha1-"+coordinate, artifactURL+".sha1", profileLibrarySHA1MaxBytes, source.CategoryChecksum, acceptSHA1Body,
 		)
 		if fetchErr != nil {
 			lastErr = fetchErr

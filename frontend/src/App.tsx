@@ -713,7 +713,7 @@ export default function App() {
           onOpenAccountModal={() => setAccountModalOpen(true)}
           activeInstance={currentInstance}
           instanceCount={instances.length}
-          mirrorEnabled={appRuntime.snapshot?.downloadMirrorEnabled ?? null}
+          sourceMode={appRuntime.snapshot?.downloadSourceMode ?? null}
         />
 
         {/* Dynamic Main View */}

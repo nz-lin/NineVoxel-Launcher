@@ -8,6 +8,9 @@ package download
 import (
 	"fmt"
 	"sort"
+	"time"
+
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // State 表示下载任务的调度状态。
@@ -326,6 +329,12 @@ type Task struct {
 	// VerifiedAtMs 为提交后校验通过的时间（P3-06 写入）。
 	VerifiedAtMs int64
 
+	// SourceProvider 为最近一次实际尝试的下载来源（official / bmclapi）。
+	SourceProvider string
+
+	// SourceFallback 表示当前来源是否经过候选回退才被选中。
+	SourceFallback bool
+
 	// CreatedAtMs / UpdatedAtMs / CompletedAtMs 为 UTC Unix 毫秒时间戳。
 	CreatedAtMs   int64
 	UpdatedAtMs   int64
@@ -360,6 +369,8 @@ type Task struct {
 
 	// onProgress 只用于运行中的传输向队列报告累计已写入字节，不持久化。
 	onProgress func(downloaded int64)
+	// onSource 用于传输层在候选开始时报告实际来源变化，不持久化。
+	onSource func(provider string, fallback bool)
 	// lastProgressObserved 是并发调度上次看到的进度，仅内存使用。
 	lastProgressObserved int64
 }
@@ -368,6 +379,13 @@ type Task struct {
 func (t Task) reportProgress(downloaded int64) {
 	if t.onProgress != nil {
 		t.onProgress(downloaded)
+	}
+}
+
+// reportSource 把当前候选来源与是否回退通知给运行中的队列。
+func (t Task) reportSource(provider string, fallback bool) {
+	if t.onSource != nil {
+		t.onSource(provider, fallback)
 	}
 }
 
@@ -408,6 +426,16 @@ type TransferResult struct {
 
 	// ErrorCode 为 Err 对应的稳定错误码，Err 为空时忽略。
 	ErrorCode string
+
+	// Provider 为本次最终尝试的来源（official / bmclapi）。
+	Provider source.ProviderID
+
+	// Fallback 表示本次来源是否经过候选回退。
+	Fallback bool
+
+	// statusCode / retryAfter 仅供同包传输层决定健康状态与退避，不进入 DTO。
+	statusCode int
+	retryAfter time.Duration
 }
 
 // StartDownloadPlanRequest 是「按安装计划创建下载任务」的入参。
@@ -510,6 +538,12 @@ type DownloadTaskView struct {
 	// Error 为失败信息，非失败状态为 nil。
 	Error *DownloadTaskError `json:"error,omitempty"`
 
+	// SourceProvider 为实际来源：official / bmclapi / mixed；未知为空。
+	SourceProvider string `json:"sourceProvider,omitempty"`
+
+	// SourceFallback 表示是否经历过候选回退。
+	SourceFallback bool `json:"sourceFallback,omitempty"`
+
 	// ArtifactCount / CompletedCount 为计划内制品数与已完成数。
 	ArtifactCount  int `json:"artifactCount"`
 	CompletedCount int `json:"completedCount"`
@@ -543,6 +577,8 @@ func taskToView(task Task) DownloadTaskView {
 		CreatedAtMs:     task.CreatedAtMs,
 		UpdatedAtMs:     task.UpdatedAtMs,
 		CompletedAtMs:   task.CompletedAtMs,
+		SourceProvider:  task.SourceProvider,
+		SourceFallback:  task.SourceFallback,
 	}
 	if task.SpeedBytesPerSecond > 0 && (task.State == StateDownloading || task.TaskType == TaskTypePlan) {
 		speed := task.SpeedBytesPerSecond

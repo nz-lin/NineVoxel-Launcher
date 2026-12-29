@@ -27,6 +27,20 @@ export function downloadStageLabel(state?: string): string {
   return state && Object.hasOwn(labels, state) ? labels[state] : '下载阶段未知';
 }
 
+/** 把后端实际来源标识映射为界面文案；未知来源不伪造。 */
+export function downloadSourceLabel(sourceProvider?: string, sourceFallback?: boolean): string | null {
+  switch (sourceProvider) {
+    case 'bmclapi':
+      return '来源：BMCLAPI';
+    case 'official':
+      return sourceFallback ? '来源：官方源（BMCLAPI 回退）' : '来源：官方源';
+    case 'mixed':
+      return sourceFallback ? '来源：BMCLAPI / 官方源（含回退）' : '来源：BMCLAPI / 官方源';
+    default:
+      return null;
+  }
+}
+
 const cancellableDownloadStates = new Set(['queued', 'resolving', 'downloading', 'paused', 'verifying']);
 const terminalDownloadStates = new Set(['completed', 'failed', 'cancelled']);
 
@@ -185,6 +199,9 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
                   <div className="min-w-0">
                     <h4 className="text-xs font-semibold text-slate-900 dark:text-neutral-200 truncate">{task.name}</h4>
                     <p className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">{downloadStageLabel(task.rawState)}</p>
+                    {downloadSourceLabel(task.sourceProvider, task.sourceFallback) && (
+                      <p className="text-[10px] text-slate-500 dark:text-neutral-500 mt-0.5">{downloadSourceLabel(task.sourceProvider, task.sourceFallback)}</p>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {task.rawState === 'downloading' && <button aria-label={`暂停 ${task.name}`} title="暂停下载" onClick={() => onPauseTask(task.id)} className="p-1 rounded bg-slate-200 dark:bg-neutral-800 hover:bg-slate-300 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 cursor-pointer"><Pause className="w-3 h-3" /></button>}

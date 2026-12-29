@@ -18,6 +18,7 @@ import (
 	"sync"
 
 	"example.com/ninevoxel/launcher/internal/events"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // Service 是设置服务本体。
@@ -71,8 +72,8 @@ type SettingsSnapshot struct {
 	// UpdateChannel 对应 `update.channel`（只读占位）。
 	UpdateChannel string `json:"updateChannel"`
 
-	// DownloadMirrorEnabled 对应 `download.mirrorEnabled`，只影响有映射的 Minecraft 文件。
-	DownloadMirrorEnabled bool `json:"downloadMirrorEnabled"`
+	// DownloadSourceMode 对应 `download.sourceMode`：auto / official / bmclapi。
+	DownloadSourceMode string `json:"downloadSourceMode"`
 
 	// JavaMirrorEnabled 对应 `download.javaMirrorEnabled`，只影响 Adoptium 归档候选顺序。
 	JavaMirrorEnabled bool `json:"javaMirrorEnabled"`
@@ -181,8 +182,35 @@ func NewService(ctx context.Context, emitter *events.Emitter) *Service {
 		return service
 	}
 
+	// 旧布尔镜像开关迁移：显式 true→bmclapi、false→official；从未设置→新默认 auto。
+	if mode, changed := migrateDownloadSourceMode(stored); changed {
+		stored[KeyDownloadSourceMode] = mode
+		if saveErr := store.Save(ctx, map[string]any{KeyDownloadSourceMode: mode}, nowMillis()); saveErr != nil {
+			log.Printf("迁移下载源设置失败，本次会话仍按迁移值生效：code=DB_OPEN_001 err=%v", saveErr)
+		}
+	}
 	service.snapshot = NormalizeSnapshot(stored)
 	return service
+}
+
+// migrateDownloadSourceMode 把旧 download.mirrorEnabled 映射为新三态模式。
+func migrateDownloadSourceMode(stored map[string]any) (string, bool) {
+	if stored == nil {
+		return "", false
+	}
+	if raw, ok := stored[KeyDownloadSourceMode].(string); ok {
+		if _, valid := source.ParseMode(raw); valid {
+			return raw, false
+		}
+	}
+	legacy, ok := stored[KeyDownloadMirrorEnabled].(bool)
+	if !ok {
+		return "", false
+	}
+	if legacy {
+		return string(source.ModeBMCLAPI), true
+	}
+	return string(source.ModeOfficial), true
 }
 
 // openStore 打开存储并返回路径状态。
@@ -263,7 +291,7 @@ func (s *Service) buildSnapshotLocked() SettingsSnapshot {
 		WindowHeight:           intValue(s.snapshot, KeyWindowHeight, 760),
 		WindowMaximized:        boolValue(s.snapshot, KeyWindowMaximized, false),
 		UpdateChannel:          stringValue(s.snapshot, KeyUpdateChannel, ChannelStable),
-		DownloadMirrorEnabled:  boolValue(s.snapshot, KeyDownloadMirrorEnabled, false),
+		DownloadSourceMode:     stringValue(s.snapshot, KeyDownloadSourceMode, string(source.ModeAuto)),
 		JavaMirrorEnabled:      boolValue(s.snapshot, KeyJavaMirrorEnabled, false),
 		LaunchJavaPath:         stringValue(s.snapshot, KeyLaunchJavaPath, ""),
 		LaunchMaxMemoryMb:      intValue(s.snapshot, KeyLaunchMaxMemoryMb, 8192),

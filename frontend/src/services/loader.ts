@@ -36,6 +36,7 @@ function normalizeList(raw: unknown, loader: ModLoaderType, minecraftVersion: st
     versions,
     recommended: asString(record.recommended),
     stale: asBoolean(record.stale),
+    sourceProvider: asString(record.sourceProvider) || undefined,
   }
 }
 

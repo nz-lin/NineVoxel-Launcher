@@ -49,6 +49,21 @@ function renderSettings(onUpdate = vi.fn(), unsupportedFields: string[] = ['enab
 }
 
 describe('SettingsView 真实能力与未持久化提示', () => {
+  it('下载源为单一三态选择（自动 / 官方 / BMCLAPI），并写回新设置', () => {
+    const onUpdate = renderSettings()
+    const auto = screen.getByRole('radio', { name: /自动选择（推荐）/ }) as HTMLInputElement
+    const official = screen.getByRole('radio', { name: /仅官方源/ }) as HTMLInputElement
+    const bmclapi = screen.getByRole('radio', { name: /BMCLAPI 优先/ }) as HTMLInputElement
+    expect(auto.checked).toBe(false)
+    expect(official.checked).toBe(true)
+    expect(bmclapi.checked).toBe(false)
+    fireEvent.click(bmclapi)
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ downloadSource: 'bmclapi' }))
+    fireEvent.click(auto)
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ downloadSource: 'auto' }))
+    expect(screen.queryByText('Minecraft 文件')).toBeNull()
+  })
+
   it('可独立选择 Java 动态镜像源（自动测速），不改变 Minecraft 下载源', () => {
     const onUpdate = renderSettings()
     const official = screen.getByRole('radio', { name: /官方发布源（默认）/ }) as HTMLInputElement

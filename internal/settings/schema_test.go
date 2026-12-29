@@ -18,7 +18,7 @@ func TestSchemaHasWhitelistedKeys(t *testing.T) {
 		KeyWindowHeight,
 		KeyWindowMaximized,
 		KeyUpdateChannel,
-		KeyDownloadMirrorEnabled,
+		KeyDownloadSourceMode,
 		KeyJavaMirrorEnabled,
 		KeyLaunchJavaPath,
 		KeyLaunchMaxMemoryMb,
@@ -58,7 +58,7 @@ func TestDefaultsMatchFrozenValues(t *testing.T) {
 		{KeyWindowHeight, 760},
 		{KeyWindowMaximized, false},
 		{KeyUpdateChannel, ChannelStable},
-		{KeyDownloadMirrorEnabled, false},
+		{KeyDownloadSourceMode, "auto"},
 		{KeyJavaMirrorEnabled, false},
 		{KeyLaunchJavaPath, ""},
 		{KeyLaunchMaxMemoryMb, 8192},
@@ -268,12 +268,12 @@ func TestIsKnownKey(t *testing.T) {
 	}
 }
 
-// TestMirrorEnabledSettingPersistsThroughSQLiteStore 验证第七个 key 真的可用。
+// TestDownloadSourceModeSettingPersistsThroughSQLiteStore 验证三态下载源 key 真的可用。
 //
 // 覆盖三件事：白名单接受布尔写入、SQLite 存储能落盘并回读、快照收敛不会把它
 // 当作白名单外 key 丢弃。数据库路径通过重定向用户配置目录指向临时目录，
 // 绝不触碰真实用户数据目录。
-func TestMirrorEnabledSettingPersistsThroughSQLiteStore(t *testing.T) {
+func TestDownloadSourceModeSettingPersistsThroughSQLiteStore(t *testing.T) {
 	tempDir := t.TempDir()
 	if goruntime.GOOS == "windows" {
 		// AppRoot 在 Windows 上走 os.UserCacheDir（%LocalAppData%），
@@ -287,8 +287,11 @@ func TestMirrorEnabledSettingPersistsThroughSQLiteStore(t *testing.T) {
 	}
 
 	// 第一步：白名单与可写性。只读或类型不符都会在这里失败。
-	if err := ValidateChange(KeyDownloadMirrorEnabled, true); err != nil {
-		t.Fatalf("镜像开关应为可写的布尔项: %v", err)
+	if err := ValidateChange(KeyDownloadSourceMode, "bmclapi"); err != nil {
+		t.Fatalf("下载源模式应为可写枚举项: %v", err)
+	}
+	if err := ValidateChange(KeyDownloadSourceMode, "mirror"); err == nil {
+		t.Fatal("非法下载源模式应被拒绝")
 	}
 
 	ctx := context.Background()
@@ -305,7 +308,7 @@ func TestMirrorEnabledSettingPersistsThroughSQLiteStore(t *testing.T) {
 		t.Fatalf("数据库路径未落在临时目录: %s", store.Path())
 	}
 
-	if err := store.Save(ctx, map[string]any{KeyDownloadMirrorEnabled: true}, 1000); err != nil {
+	if err := store.Save(ctx, map[string]any{KeyDownloadSourceMode: "bmclapi"}, 1000); err != nil {
 		t.Fatalf("写入镜像开关失败: %v", err)
 	}
 
@@ -313,13 +316,13 @@ func TestMirrorEnabledSettingPersistsThroughSQLiteStore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取设置失败: %v", err)
 	}
-	if enabled, ok := values[KeyDownloadMirrorEnabled]; !ok || enabled != true {
-		t.Fatalf("回读值 = %v（存在=%v），期望 true", enabled, ok)
+	if mode, ok := values[KeyDownloadSourceMode]; !ok || mode != "bmclapi" {
+		t.Fatalf("回读值 = %v（存在=%v），期望 bmclapi", mode, ok)
 	}
 
 	// 快照收敛必须保留它：白名单外的 key 会在这里被静默丢弃。
-	if NormalizeSnapshot(values)[KeyDownloadMirrorEnabled] != true {
-		t.Fatal("NormalizeSnapshot 丢弃了镜像开关，说明该 key 未真正进入白名单")
+	if NormalizeSnapshot(values)[KeyDownloadSourceMode] != "bmclapi" {
+		t.Fatal("NormalizeSnapshot 丢弃了下载源模式，说明该 key 未真正进入白名单")
 	}
 }
 
@@ -332,7 +335,7 @@ func TestJavaMirrorSettingPersistsIndependently(t *testing.T) {
 	t.Cleanup(func() { _ = store.Close() })
 
 	// 旧数据库只存了 BMCLAPI 设置；此值不能迁移成 Java 镜像偏好。
-	if err := store.Save(ctx, map[string]any{KeyDownloadMirrorEnabled: true}, 1); err != nil {
+	if err := store.Save(ctx, map[string]any{KeyDownloadSourceMode: "bmclapi"}, 1); err != nil {
 		t.Fatal(err)
 	}
 	values, err := store.Load(ctx)
@@ -341,23 +344,45 @@ func TestJavaMirrorSettingPersistsIndependently(t *testing.T) {
 	}
 	svc := &Service{store: store, snapshot: NormalizeSnapshot(values)}
 	initial, err := svc.Snapshot()
-	if err != nil || !initial.DownloadMirrorEnabled || initial.JavaMirrorEnabled {
-		t.Fatalf("旧数据库应保留 BMCLAPI 且默认 Java 官方源：%+v (%v)", initial, err)
+	if err != nil || initial.DownloadSourceMode != "bmclapi" || initial.JavaMirrorEnabled {
+		t.Fatalf("应保留 BMCLAPI 下载源且默认 Java 官方源：%+v (%v)", initial, err)
 	}
 	if _, err := svc.Update(UpdateRequest{Changes: map[string]any{KeyJavaMirrorEnabled: "true"}}); err == nil {
 		t.Fatal("应拒绝非布尔的 Java 镜像设置")
 	}
 	updated, err := svc.Update(UpdateRequest{Changes: map[string]any{KeyJavaMirrorEnabled: true}})
-	if err != nil || !toDTO(updated).JavaMirrorEnabled || !updated.DownloadMirrorEnabled {
+	if err != nil || !toDTO(updated).JavaMirrorEnabled || updated.DownloadSourceMode != "bmclapi" {
 		t.Fatalf("应独立启用 Java 镜像并回显到 Wails 快照：%+v (%v)", updated, err)
 	}
-	updated, err = svc.Update(UpdateRequest{Changes: map[string]any{KeyDownloadMirrorEnabled: false}})
-	if err != nil || !updated.JavaMirrorEnabled || updated.DownloadMirrorEnabled {
+	updated, err = svc.Update(UpdateRequest{Changes: map[string]any{KeyDownloadSourceMode: "official"}})
+	if err != nil || !updated.JavaMirrorEnabled || updated.DownloadSourceMode != "official" {
 		t.Fatalf("关闭游戏镜像不应改变 Java 偏好：%+v (%v)", updated, err)
 	}
 	stored, err := store.Load(ctx)
-	if err != nil || stored[KeyJavaMirrorEnabled] != true || stored[KeyDownloadMirrorEnabled] != false {
-		t.Fatalf("两个镜像值应分别落盘：%v (%v)", stored, err)
+	if err != nil || stored[KeyJavaMirrorEnabled] != true || stored[KeyDownloadSourceMode] != "official" {
+		t.Fatalf("两个来源设置应分别落盘：%v (%v)", stored, err)
+	}
+}
+
+func TestDownloadSourceModeLegacyMigration(t *testing.T) {
+	cases := []struct {
+		name    string
+		stored  map[string]any
+		want    string
+		changed bool
+	}{
+		{name: "显式开启旧镜像", stored: map[string]any{KeyDownloadMirrorEnabled: true}, want: "bmclapi", changed: true},
+		{name: "显式关闭旧镜像", stored: map[string]any{KeyDownloadMirrorEnabled: false}, want: "official", changed: true},
+		{name: "从未设置", stored: map[string]any{}, want: "", changed: false},
+		{name: "新键优先", stored: map[string]any{KeyDownloadSourceMode: "auto", KeyDownloadMirrorEnabled: true}, want: "auto", changed: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, changed := migrateDownloadSourceMode(tc.stored)
+			if got != tc.want || changed != tc.changed {
+				t.Fatalf("migrateDownloadSourceMode = (%q, %v)，期望 (%q, %v)", got, changed, tc.want, tc.changed)
+			}
+		})
 	}
 }
 

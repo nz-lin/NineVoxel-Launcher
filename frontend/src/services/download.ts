@@ -126,6 +126,8 @@ export function normalizeDownloadTaskView(raw: unknown): DownloadTaskView {
     operationId: toText(record.operationId),
     progress: toOptionalNumber(record.progress),
     error: normalizeDownloadTaskError(record.error),
+    sourceProvider: toText(record.sourceProvider),
+    sourceFallback: record.sourceFallback === true,
     artifactCount: toNumber(record.artifactCount),
     completedCount: toNumber(record.completedCount),
     createdAtMs: toNumber(record.createdAtMs),

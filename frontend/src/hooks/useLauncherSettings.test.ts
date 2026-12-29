@@ -14,7 +14,7 @@ function buildSnapshot(overrides: Record<string, unknown> = {}) {
     windowHeight: 800,
     windowMaximized: false,
     updateChannel: 'stable',
-    downloadMirrorEnabled: true,
+    downloadSourceMode: 'bmclapi',
     javaMirrorEnabled: false,
     launchJavaPath: 'C:/java/bin/java.exe',
     launchMaxMemoryMb: 8192,
@@ -74,8 +74,8 @@ describe('useLauncherSettings 持久化字段', () => {
     expect(result.current.settings.closeOnLaunch).toBe(true)
   })
 
-  it('Java 动态镜像源独立回显并写入既有 javaMirrorEnabled 持久化字段', async () => {
-    snapshot = buildSnapshot({ downloadMirrorEnabled: true, javaMirrorEnabled: false })
+  it('下载源三态与 Java 动态镜像源独立回显并写入持久化字段', async () => {
+    snapshot = buildSnapshot({ downloadSourceMode: 'bmclapi', javaMirrorEnabled: false })
     const { result } = renderHook(() => useLauncherSettings())
     await waitFor(() => expect(result.current.loaded).toBe(true))
     expect(result.current.settings.downloadSource).toBe('bmclapi')
@@ -84,6 +84,9 @@ describe('useLauncherSettings 持久化字段', () => {
     act(() => { result.current.updateSettings({ ...result.current.settings, javaDownloadSource: 'tuna' }) })
     await waitFor(() => expect(updateSingleSetting).toHaveBeenCalledWith('download.javaMirrorEnabled', true))
     expect(updateSingleSetting).toHaveBeenCalledTimes(1)
+    updateSingleSetting.mockClear()
+    act(() => { result.current.updateSettings({ ...result.current.settings, downloadSource: 'auto' }) })
+    await waitFor(() => expect(updateSingleSetting).toHaveBeenCalledWith('download.sourceMode', 'auto'))
   })
 
   it('修改已开放设置时逐项写入后端，未开放字段保持仅本地且不写入', async () => {

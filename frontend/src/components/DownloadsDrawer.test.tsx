@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { DownloadTask, Instance } from '../types/launcher'
 import type { RuntimeInstallProgress } from '../types/runtime'
-import { downloadStageLabel, DownloadsDrawer } from './DownloadsDrawer'
+import { downloadSourceLabel, downloadStageLabel, DownloadsDrawer } from './DownloadsDrawer'
 
 function task(id: string, rawState: string, overrides: Partial<DownloadTask> = {}): DownloadTask {
   return {
@@ -37,6 +37,23 @@ const installing: Instance = {
 }
 
 describe('DownloadsDrawer', () => {
+  it('显示实际下载来源与回退，未知来源不伪造', () => {
+    expect(downloadSourceLabel('bmclapi')).toBe('来源：BMCLAPI')
+    expect(downloadSourceLabel('official', true)).toBe('来源：官方源（BMCLAPI 回退）')
+    expect(downloadSourceLabel('mixed')).toBe('来源：BMCLAPI / 官方源')
+    expect(downloadSourceLabel(undefined)).toBeNull()
+    render(<DownloadsDrawer {...baseProps} tasks={[
+      task('mirror', 'downloading', { sourceProvider: 'bmclapi' }),
+      task('rollback', 'completed', { sourceProvider: 'official', sourceFallback: true }),
+      task('mixed', 'completed', { sourceProvider: 'mixed' }),
+      task('unknown', 'completed'),
+    ]} />)
+    expect(screen.getByText('来源：BMCLAPI')).toBeTruthy()
+    expect(screen.getByText('来源：官方源（BMCLAPI 回退）')).toBeTruthy()
+    expect(screen.getByText('来源：BMCLAPI / 官方源')).toBeTruthy()
+    expect(screen.getAllByText(/来源：/)).toHaveLength(3)
+  })
+
   it('为九种后端阶段显示中文标签', () => {
     expect(['queued', 'resolving', 'downloading', 'verifying', 'committing', 'completed', 'failed', 'cancelled']
       .map(downloadStageLabel)).toEqual(['排队中', '解析任务', '下载中', '校验文件', '写入目标目录', '已完成', '失败', '已取消'])

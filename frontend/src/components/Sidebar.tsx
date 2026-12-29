@@ -22,12 +22,10 @@ interface SidebarProps {
   activeInstance?: Instance;
   instanceCount: number;
   /**
-   * 下载镜像开关的真实状态。
-   *
-   * `true` 走 BMCLAPI 镜像、`false` 走官方源、`null` 表示尚未读取到
+   * 下载源模式的真实状态：auto / official / bmclapi；null 表示尚未读取到
    * （后端不可用或首轮请求未完成）。不允许用本地默认值兜底（D-59）。
    */
-  mirrorEnabled?: boolean | null;
+  sourceMode?: 'auto' | 'official' | 'bmclapi' | null;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -37,7 +35,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenAccountModal,
   activeInstance,
   instanceCount,
-  mirrorEnabled = null
+  sourceMode = null
 }) => {
   const navItems = [
     { id: 'launch' as NavTab, label: '主页', icon: PlayCircle },
@@ -86,18 +84,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="p-3 rounded-lg bg-white dark:bg-neutral-950/60 border border-slate-200/80 dark:border-neutral-800/60 text-xs space-y-2 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 dark:text-neutral-400">
             <span className="text-[11px]">游戏下载偏好</span>
-            {/* 取值来自后端 SettingsSnapshot.downloadMirrorEnabled；未知时如实显示「未知」。 */}
+            {/* 取值来自后端 SettingsSnapshot.downloadSourceMode；未知时如实显示「未知」。 */}
             <span
               className={`flex items-center gap-1 text-[11px] font-medium ${
-                mirrorEnabled === true
+                sourceMode === 'auto' || sourceMode === 'bmclapi'
                   ? 'text-emerald-600 dark:text-emerald-400'
-                  : mirrorEnabled === false
+                  : sourceMode === 'official'
                     ? 'text-slate-600 dark:text-neutral-300'
                     : 'text-slate-400 dark:text-neutral-500'
               }`}
             >
               <Globe className="w-3 h-3" />
-              {mirrorEnabled === true ? 'BMCLAPI 优先' : mirrorEnabled === false ? '官方源' : '未知'}
+              {sourceMode === 'auto' ? '自动选择' : sourceMode === 'bmclapi' ? 'BMCLAPI 优先' : sourceMode === 'official' ? '官方源' : '未知'}
             </span>
           </div>
           <div className="flex items-center justify-between text-slate-500 dark:text-neutral-400">

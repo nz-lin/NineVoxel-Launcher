@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +33,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // 版本元数据下载相关的常量。
@@ -71,6 +73,8 @@ func newFetchHTTPClient() *http.Client {
 var (
 	// ensureHTTPClientFactory 构造元数据下载客户端，测试可替换。
 	ensureHTTPClientFactory = newFetchHTTPClient
+	// ensureMirrorHTTPClientFactory 构造 BMCLAPI 候选的元数据客户端（允许重定向到 CDN）。
+	ensureMirrorHTTPClientFactory = newFetchMirrorHTTPClient
 
 	// ensureCalls 记录正在进行的按版本去重调用，key 为「数据根 + 版本标识」。
 	ensureCalls sync.Map
@@ -80,6 +84,12 @@ var (
 		return logger()
 	}
 )
+
+func newFetchMirrorHTTPClient() *http.Client {
+	client := newFetchHTTPClient()
+	client.CheckRedirect = checkCandidateRedirect
+	return client
+}
 
 // ensureCall 是一次「确保元数据就位」的执行记录，供并发调用方等待同一结果。
 type ensureCall struct {
@@ -157,13 +167,13 @@ func ensureVersionMetadataOnce(root, versionID string) *AppError {
 	}
 	absolute := filepath.Join(root, filepath.FromSlash(relPath))
 
-	entry, lookupErr := lookupManifestEntry(root, versionID)
+	primaryEntry, primaryProvider, lookupErr := lookupManifestEntry(root, versionID)
 	if lookupErr != nil {
 		return lookupErr
 	}
 
 	startedAt := nowFunc()
-	raw, fetchErr := downloadVersionJSON(context.Background(), entry)
+	raw, provider, fetchErr := downloadVersionJSONChain(context.Background(), root, versionID, primaryEntry, primaryProvider)
 	if fetchErr != nil {
 		ensureLogger().Warn("版本元数据获取失败", logging.Fields{
 			ErrorCode: fetchErr.Code,
@@ -190,6 +200,7 @@ func ensureVersionMetadataOnce(root, versionID string) *AppError {
 	ensureLogger().Info("版本元数据已就位", logging.Fields{
 		Attributes: map[string]string{
 			"sizeBytes":  fmt.Sprintf("%d", len(raw)),
+			"provider":   string(provider),
 			"durationMs": fmt.Sprintf("%d", nowFunc().Sub(startedAt).Milliseconds()),
 		},
 	})
@@ -200,10 +211,43 @@ func ensureVersionMetadataOnce(root, versionID string) *AppError {
 //
 // 只读内存或磁盘缓存，**不会发起清单请求**：清单不可用时返回可重试的
 // VERSION_MANIFEST_001，提示用户先刷新清单。
-func lookupManifestEntry(root, versionID string) (manifestVersion, *AppError) {
-	snapshot, snapshotErr := cachedManifest(root)
+func lookupManifestEntry(root, versionID string) (manifestVersion, source.ProviderID, *AppError) {
+	snapshot, provider, snapshotErr := cachedManifest(root)
 	if snapshotErr != nil {
-		return manifestVersion{}, snapshotErr
+		return manifestVersion{}, "", snapshotErr
+	}
+	for _, item := range snapshot.versions {
+		if item.id == versionID {
+			return item, provider, nil
+		}
+	}
+	return manifestVersion{}, "", newExternalError(
+		ErrorCodeManifestFetch,
+		fmt.Sprintf(messageManifestEntryNotFound, truncateForMessage(versionID)),
+		true,
+	)
+}
+
+// cachedManifest 按当前模式/provider 顺序返回可用清单（内存优先，其次磁盘缓存），不触发刷新。
+func cachedManifest(root string) (*manifestSnapshot, source.ProviderID, *AppError) {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+
+	for _, provider := range manifestProviderOrder() {
+		if snapshot := cachedSnapshotLocked(root, provider); snapshot != nil {
+			return snapshot, provider, nil
+		}
+	}
+	return nil, "", newExternalError(ErrorCodeManifestFetch, messageManifestCacheUnavailable, true)
+}
+
+// lookupManifestEntryForProvider 从指定 provider 的已缓存清单里查找版本条目。
+func lookupManifestEntryForProvider(root string, provider source.ProviderID, versionID string) (manifestVersion, *AppError) {
+	stateMu.Lock()
+	snapshot := cachedSnapshotLocked(root, provider)
+	stateMu.Unlock()
+	if snapshot == nil {
+		return manifestVersion{}, newExternalError(ErrorCodeManifestFetch, messageManifestCacheUnavailable, true)
 	}
 	for _, item := range snapshot.versions {
 		if item.id == versionID {
@@ -217,40 +261,122 @@ func lookupManifestEntry(root, versionID string) (manifestVersion, *AppError) {
 	)
 }
 
-// cachedManifest 返回当前可用清单（内存优先，其次磁盘缓存），不触发刷新。
-func cachedManifest(root string) (*manifestSnapshot, *AppError) {
-	stateMu.Lock()
-	defer stateMu.Unlock()
-
-	if currentSnapshot != nil {
-		return currentSnapshot, nil
+// downloadVersionJSONChain 先按主 provider 的清单哈希尝试版本 JSON，失败时
+// 回退到另一 provider 的完整 manifest+版本 JSON 链，不混用不同来源的哈希。
+func downloadVersionJSONChain(ctx context.Context, root, versionID string, primaryEntry manifestVersion, primaryProvider source.ProviderID) ([]byte, source.ProviderID, *AppError) {
+	providers := manifestProviderOrder()
+	ordered := make([]source.ProviderID, 0, len(providers)+1)
+	ordered = append(ordered, primaryProvider)
+	for _, provider := range providers {
+		if provider != primaryProvider {
+			ordered = append(ordered, provider)
+		}
 	}
-	if cached, _ := loadCache(root); cached != nil {
-		currentSnapshot = cached
-		return cached, nil
+	var lastErr *AppError
+	for _, manifestProvider := range ordered {
+		entry := primaryEntry
+		if manifestProvider != primaryProvider {
+			var lookupErr *AppError
+			entry, lookupErr = lookupManifestEntryForProvider(root, manifestProvider, versionID)
+			if lookupErr != nil {
+				if lastErr == nil {
+					lastErr = lookupErr
+				}
+				continue
+			}
+		}
+		raw, provider, fetchErr := downloadVersionJSONForManifest(ctx, entry, manifestProvider)
+		if fetchErr == nil {
+			return raw, provider, nil
+		}
+		lastErr = fetchErr
 	}
-	return nil, newExternalError(ErrorCodeManifestFetch, messageManifestCacheUnavailable, true)
+	if lastErr == nil {
+		lastErr = newExternalError(ErrorCodeVersionJSON, messageVersionJSONNetworkFailed, true)
+	}
+	return nil, "", lastErr
 }
 
-// downloadVersionJSON 下载并校验单个版本的 JSON 字节。
-//
-// 校验顺序：URL 合规（https + 白名单）→ 状态码 → 大小上限 → SHA-1 与清单一致。
-// 网络错误与 5xx 标记为可重试；404 与哈希不一致标记为不可重试。
+// downloadVersionJSON 下载并校验单个版本 JSON（官方清单哈希基准），供内部
+// 单测与兼容调用使用。
 func downloadVersionJSON(ctx context.Context, entry manifestVersion) ([]byte, *AppError) {
 	if appErr := validateManifestURL(entry.url); appErr != nil {
+		return nil, appErr
+	}
+	raw, _, fetchErr := downloadVersionJSONForManifest(ctx, entry, source.ProviderOfficial)
+	return raw, fetchErr
+}
+
+// downloadVersionJSONForManifest 按当前模式的候选顺序下载版本 JSON，并始终
+// 使用 manifestProvider 给出的清单 SHA-1/声明大小校验。
+func downloadVersionJSONForManifest(ctx context.Context, entry manifestVersion, manifestProvider source.ProviderID) ([]byte, source.ProviderID, *AppError) {
+	if appErr := validateManifestURL(entry.url); appErr != nil {
+		return nil, "", appErr
+	}
+	selector := source.DefaultSelector()
+	locations := source.Locate(entry.url, selector.Mode())
+	locations = prioritizeProviderLocations(locations, manifestProvider)
+	locations = selector.Order(locations, source.CategoryMetadata)
+	var lastErr *AppError
+	for _, location := range locations {
+		if waitErr := selector.Wait(ctx, location.Provider); waitErr != nil {
+			if ctx.Err() != nil {
+				return nil, "", newExternalError(ErrorCodeVersionJSON, messageVersionJSONNetworkFailed, true)
+			}
+			lastErr = newExternalError(ErrorCodeVersionJSON, messageVersionJSONNetworkFailed, true)
+			continue
+		}
+		raw, appErr := fetchVersionJSONCandidate(ctx, entry, location)
+		if appErr == nil {
+			selector.MarkSuccess(location.Provider, source.CategoryMetadata)
+			return raw, location.Provider, nil
+		}
+		selector.MarkFailure(location.Provider, source.CategoryMetadata, 0)
+		lastErr = appErr
+	}
+	if lastErr == nil {
+		lastErr = newExternalError(ErrorCodeVersionJSON, messageVersionJSONNetworkFailed, true)
+	}
+	return nil, "", lastErr
+}
+
+func prioritizeProviderLocations(locations []source.Location, preferred source.ProviderID) []source.Location {
+	out := make([]source.Location, 0, len(locations))
+	for _, location := range locations {
+		if location.Provider == preferred {
+			out = append(out, location)
+		}
+	}
+	for _, location := range locations {
+		if location.Provider != preferred {
+			out = append(out, location)
+		}
+	}
+	return out
+}
+
+func fetchVersionJSONCandidate(ctx context.Context, entry manifestVersion, location source.Location) ([]byte, *AppError) {
+	if location.Provider == source.ProviderOfficial {
+		if appErr := validateManifestURL(location.URL); appErr != nil {
+			return nil, appErr
+		}
+	} else if appErr := validateCandidateURL(location.URL); appErr != nil {
 		return nil, appErr
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, fetchOverallTimeout)
 	defer cancel()
 
-	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, entry.url, nil)
+	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, location.URL, nil)
 	if err != nil {
 		return nil, newExternalError(ErrorCodeVersionJSON, messageVersionJSONNetworkFailed, true)
 	}
 	request.Header.Set("Accept", "application/json")
 
 	client := ensureHTTPClientFactory()
+	if location.Provider != source.ProviderOfficial {
+		client = ensureMirrorHTTPClientFactory()
+	}
 	response, err := client.Do(request)
 	if err != nil {
 		var rejected *redirectRejectedError
@@ -291,6 +417,12 @@ func downloadVersionJSON(ctx context.Context, entry manifestVersion) ([]byte, *A
 			fmt.Sprintf(messageVersionJSONStatusFailed, truncateForMessage(entry.id)),
 			true,
 		)
+	}
+	if entry.size > 0 && int64(len(raw)) != entry.size {
+		return nil, newExternalError(ErrorCodeVersionJSON, messageVersionJSONStatusFailed, false)
+	}
+	if !json.Valid(raw) {
+		return nil, newExternalError(ErrorCodeVersionJSON, messageVersionJSONStatusFailed, true)
 	}
 
 	if !strings.EqualFold(hashSHA1Hex(raw), entry.sha1) {

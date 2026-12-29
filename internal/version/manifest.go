@@ -36,6 +36,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/loadercap"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // 清单相关的常量。
@@ -285,21 +286,27 @@ func GetManifestStatus() (ManifestStatus, *AppError) {
 	stateMu.Lock()
 	defer stateMu.Unlock()
 
-	if currentSnapshot == nil {
-		if cached, _ := loadCache(root); cached != nil {
-			currentSnapshot = cached
+	var stale *manifestSnapshot
+	for _, provider := range manifestProviderOrder() {
+		snapshot := cachedSnapshotLocked(root, provider)
+		if snapshot == nil {
+			continue
+		}
+		if !expiredAt(snapshot, nowFunc()) {
+			return statusOf(snapshot), nil
+		}
+		if stale == nil || snapshot.fetchedAtMs > stale.fetchedAtMs {
+			stale = snapshot
 		}
 	}
-
-	if currentSnapshot == nil {
+	if stale == nil {
 		// 无缓存时仍返回「不可用」状态而不是错误：状态查询本身是诊断入口。
 		return ManifestStatus{
 			Available:     false,
 			LastErrorCode: lastManifestErrorCode,
 		}, nil
 	}
-
-	return statusOf(currentSnapshot), nil
+	return statusOf(stale), nil
 }
 
 // RefreshManifest 强制从官方源刷新清单并返回最新状态。
@@ -316,31 +323,50 @@ func RefreshManifest() (ManifestStatus, *AppError) {
 	defer stateMu.Unlock()
 
 	startedAt := nowFunc()
-	fresh, fetchErr := fetchManifest(context.Background(), root)
-	if fetchErr != nil {
-		lastManifestErrorCode = fetchErr.Code
-		logger().Warn("版本清单刷新失败", logging.Fields{
-			ErrorCode: fetchErr.Code,
-			Attributes: map[string]string{
-				"durationMs": fmt.Sprintf("%d", nowFunc().Sub(startedAt).Milliseconds()),
-			},
-		})
-		if currentSnapshot != nil {
-			markStaleLocked(currentSnapshot, fetchErr.Code)
+	var lastErr *AppError
+	for _, provider := range manifestProviderOrder() {
+		fresh, fetchErr := fetchManifest(context.Background(), root, provider)
+		if fetchErr == nil {
+			setSnapshotForProvider(provider, fresh)
+			lastManifestErrorCode = ""
+			logger().Info("版本清单已刷新", logging.Fields{
+				Attributes: map[string]string{
+					"count":      fmt.Sprintf("%d", len(fresh.versions)),
+					"stale":      "false",
+					"provider":   string(provider),
+					"durationMs": fmt.Sprintf("%d", nowFunc().Sub(startedAt).Milliseconds()),
+				},
+			})
+			return statusOf(fresh), nil
 		}
-		return statusOfOrEmpty(currentSnapshot), fetchErr
+		lastErr = fetchErr
+		lastManifestErrorCode = fetchErr.Code
+		if existing := cachedSnapshotLocked(root, provider); existing != nil {
+			markStaleLocked(existing, fetchErr.Code)
+		}
 	}
-
-	currentSnapshot = fresh
-	lastManifestErrorCode = ""
-	logger().Info("版本清单已刷新", logging.Fields{
+	logger().Warn("版本清单刷新失败", logging.Fields{
+		ErrorCode: lastManifestErrorCode,
 		Attributes: map[string]string{
-			"count":      fmt.Sprintf("%d", len(fresh.versions)),
-			"stale":      "false",
 			"durationMs": fmt.Sprintf("%d", nowFunc().Sub(startedAt).Milliseconds()),
 		},
 	})
-	return statusOf(fresh), nil
+	var fallback *manifestSnapshot
+	for _, provider := range manifestProviderOrder() {
+		if existing := cachedSnapshotLocked(root, provider); existing != nil {
+			if fallback == nil || existing.fetchedAtMs > fallback.fetchedAtMs {
+				fallback = existing
+			}
+		}
+	}
+	if fallback == nil {
+		if lastErr == nil {
+			lastErr = newExternalError(ErrorCodeManifestFetch, messageManifestNetworkFailed, true)
+		}
+		return ManifestStatus{Available: false, LastErrorCode: lastErr.Code}, lastErr
+	}
+	markStaleLocked(fallback, lastErr.Code)
+	return statusOf(fallback), lastErr
 }
 
 // ensureSnapshotLocked 返回可用清单，必要时先刷新。
@@ -348,41 +374,45 @@ func RefreshManifest() (ManifestStatus, *AppError) {
 // 调用前提：持有 stateMu。返回的 snapshot 可能带 stale 标记，但不会是 nil。
 func ensureSnapshotLocked(root string) (*manifestSnapshot, *AppError) {
 	now := nowFunc()
-
-	if currentSnapshot == nil {
-		if cached, _ := loadCache(root); cached != nil {
-			currentSnapshot = cached
+	var stale *manifestSnapshot
+	var lastErr *AppError
+	for _, provider := range manifestProviderOrder() {
+		snapshot := cachedSnapshotLocked(root, provider)
+		if snapshot != nil && !expiredAt(snapshot, now) {
+			return snapshot, nil
+		}
+		startedAt := nowFunc()
+		fresh, fetchErr := fetchManifest(context.Background(), root, provider)
+		if fetchErr == nil {
+			setSnapshotForProvider(provider, fresh)
+			lastManifestErrorCode = ""
+			return fresh, nil
+		}
+		lastErr = fetchErr
+		lastManifestErrorCode = fetchErr.Code
+		logger().Warn("版本清单获取失败", logging.Fields{
+			ErrorCode: fetchErr.Code,
+			Attributes: map[string]string{
+				"provider":   string(provider),
+				"hasCache":   fmt.Sprintf("%t", snapshot != nil),
+				"durationMs": fmt.Sprintf("%d", nowFunc().Sub(startedAt).Milliseconds()),
+			},
+		})
+		if snapshot != nil {
+			markStaleLocked(snapshot, fetchErr.Code)
+			if stale == nil || snapshot.fetchedAtMs > stale.fetchedAtMs {
+				stale = snapshot
+			}
 		}
 	}
-
-	if currentSnapshot != nil && !expiredAt(currentSnapshot, now) {
-		return currentSnapshot, nil
-	}
-
-	startedAt := now
-	fresh, fetchErr := fetchManifest(context.Background(), root)
-	if fetchErr == nil {
-		currentSnapshot = fresh
-		lastManifestErrorCode = ""
-		return fresh, nil
-	}
-
-	lastManifestErrorCode = fetchErr.Code
-	logger().Warn("版本清单获取失败", logging.Fields{
-		ErrorCode: fetchErr.Code,
-		Attributes: map[string]string{
-			"hasCache":   fmt.Sprintf("%t", currentSnapshot != nil),
-			"durationMs": fmt.Sprintf("%d", nowFunc().Sub(startedAt).Milliseconds()),
-		},
-	})
-
-	if currentSnapshot != nil {
+	if stale != nil {
 		// 离线降级：返回旧缓存并标记过期，列表仍可展示。
-		markStaleLocked(currentSnapshot, fetchErr.Code)
-		return currentSnapshot, nil
+		return stale, nil
 	}
-
-	return nil, fetchErr
+	if lastErr == nil {
+		lastErr = newExternalError(ErrorCodeManifestFetch, messageManifestNetworkFailed, true)
+	}
+	return nil, lastErr
 }
 
 // markStaleLocked 把清单标记为过期并记录告警与错误码。
@@ -407,13 +437,14 @@ func expiredAt(snapshot *manifestSnapshot, now time.Time) bool {
 // statusOf 把清单状态转换为对外 DTO。
 func statusOf(snapshot *manifestSnapshot) ManifestStatus {
 	return ManifestStatus{
-		Available:     true,
-		FetchedAtMs:   snapshot.fetchedAtMs,
-		Stale:         snapshot.stale,
-		Count:         len(snapshot.versions),
-		SourceHost:    snapshot.sourceHost,
-		LastErrorCode: snapshot.lastErrorCode,
-		Verified:      snapshot.verified,
+		Available:      true,
+		FetchedAtMs:    snapshot.fetchedAtMs,
+		Stale:          snapshot.stale,
+		Count:          len(snapshot.versions),
+		SourceHost:     snapshot.sourceHost,
+		SourceProvider: snapshot.sourceProvider,
+		LastErrorCode:  snapshot.lastErrorCode,
+		Verified:       snapshot.verified,
 	}
 }
 
@@ -453,7 +484,7 @@ func toVersionSummary(item manifestVersion, verified bool) VersionSummary {
 			LaunchSupported:   false,
 			LoaderSupported:   false,
 		},
-		Verified: verified,
+		Verified:      verified,
 		LoaderSupport: loaderSupport,
 	}
 }
@@ -477,30 +508,45 @@ func parseTypeFilter(raw string) map[string]bool {
 	return types
 }
 
-// fetchManifest 从官方源获取清单，校验后写入缓存并返回内存状态。
+// fetchManifest 从指定 provider 获取清单，校验后写入该 provider 的缓存槽。
 //
 // 调用前提：持有 stateMu（保证同一时刻只有一个刷新流程）。
-// 网络失败、状态码异常与非 304 的响应都按 VERSION_MANIFEST_001 返回；
-// 结构非法返回 VERSION_MANIFEST_002；地址非法返回 VERSION_URL_001。
-func fetchManifest(ctx context.Context, root string) (*manifestSnapshot, *AppError) {
-	if appErr := validateManifestURL(manifestURL); appErr != nil {
+// 官方候选继续使用严格白名单重定向校验；BMCLAPI 候选使用放宽到 CDN 的
+// HTTPS/跳数校验。网络失败、状态码异常与非 304 的响应都按 VERSION_MANIFEST_001
+// 返回；结构非法返回 VERSION_MANIFEST_002；地址非法返回 VERSION_URL_001。
+func fetchManifest(ctx context.Context, root string, provider source.ProviderID) (*manifestSnapshot, *AppError) {
+	location, found := manifestLocationFor(provider)
+	if !found {
+		return nil, newInputError(ErrorCodeURLInvalid, messageURLHostNotAllowed)
+	}
+	if provider == source.ProviderOfficial {
+		if appErr := validateManifestURL(location.URL); appErr != nil {
+			return nil, appErr
+		}
+	} else if appErr := validateCandidateURL(location.URL); appErr != nil {
 		return nil, appErr
 	}
 
-	client := newManifestHTTPClient()
+	var client *http.Client
+	if provider == source.ProviderOfficial {
+		client = newManifestHTTPClient()
+	} else {
+		client = manifestMirrorClientFactory()
+	}
 
 	var etag string
-	if currentSnapshot != nil {
-		etag = currentSnapshot.etag
-	} else if cached, err := readCacheMeta(root); err == nil {
+	if snapshot := snapshotForProvider(provider); snapshot != nil {
+		etag = snapshot.etag
+	} else if cached, err := readCacheMetaForProvider(root, provider); err == nil {
 		etag = cached.ETag
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, manifestHTTPTimeout)
 	defer cancel()
 
-	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, manifestURL, nil)
+	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, location.URL, nil)
 	if err != nil {
+		markMetadataFailure(provider, 0, 0)
 		return nil, newExternalError(ErrorCodeManifestFetch, messageManifestNetworkFailed, true)
 	}
 	request.Header.Set("Accept", "application/json")
@@ -510,6 +556,7 @@ func fetchManifest(ctx context.Context, root string) (*manifestSnapshot, *AppErr
 
 	response, err := client.Do(request)
 	if err != nil {
+		markMetadataFailure(provider, 0, 0)
 		var rejected *redirectRejectedError
 		if errors.As(err, &rejected) {
 			return nil, rejected.appErr
@@ -521,36 +568,42 @@ func fetchManifest(ctx context.Context, root string) (*manifestSnapshot, *AppErr
 	}()
 
 	if response.StatusCode == http.StatusNotModified {
-		return useNotModifiedSnapshot(root, etag)
+		markMetadataSuccess(provider)
+		return useNotModifiedSnapshot(root, provider, etag)
 	}
 
 	if response.StatusCode != http.StatusOK {
+		markMetadataFailure(provider, response.StatusCode, source.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now()))
 		return nil, newExternalError(ErrorCodeManifestFetch, messageManifestStatusFailed, true)
 	}
 
 	raw, readErr := io.ReadAll(io.LimitReader(response.Body, manifestMaxBodyBytes+1))
 	if readErr != nil {
+		markMetadataFailure(provider, 0, 0)
 		return nil, newExternalError(ErrorCodeManifestFetch, messageManifestNetworkFailed, true)
 	}
 	if len(raw) > manifestMaxBodyBytes {
+		markMetadataFailure(provider, response.StatusCode, 0)
 		return nil, newExternalError(ErrorCodeManifestInvalid, messageManifestTooLarge, false)
 	}
 
 	snapshot, appErr := parseManifest(raw)
 	if appErr != nil {
+		markMetadataFailure(provider, response.StatusCode, 0)
 		return nil, appErr
 	}
 
 	meta := manifestMeta{
-		FetchedAtMs: nowFunc().UnixMilli(),
-		ETag:        response.Header.Get("ETag"),
-		SHA256:      hashSHA256(raw),
-		Size:        int64(len(raw)),
-		SourceHost:  manifestSourceHost,
+		FetchedAtMs:    nowFunc().UnixMilli(),
+		ETag:           response.Header.Get("ETag"),
+		SHA256:         hashSHA256(raw),
+		Size:           int64(len(raw)),
+		SourceHost:     hostOfURL(location.URL),
+		SourceProvider: string(provider),
 	}
 
 	// 缓存写入失败不影响本次展示：内存状态仍然有效，只记录告警。
-	if writeErr := writeCache(root, raw, meta); writeErr != nil {
+	if writeErr := writeCacheForProvider(root, provider, raw, meta); writeErr != nil {
 		logger().Warn("版本清单缓存写入失败", logging.Fields{
 			Attributes: map[string]string{"reason": cacheWriteReason(writeErr)},
 		})
@@ -559,8 +612,10 @@ func fetchManifest(ctx context.Context, root string) (*manifestSnapshot, *AppErr
 	snapshot.fetchedAtMs = meta.FetchedAtMs
 	snapshot.etag = meta.ETag
 	snapshot.sourceHost = meta.SourceHost
+	snapshot.sourceProvider = string(provider)
 	snapshot.stale = false
 	snapshot.warningCode = ""
+	markMetadataSuccess(provider)
 	return snapshot, nil
 }
 
@@ -568,10 +623,10 @@ func fetchManifest(ctx context.Context, root string) (*manifestSnapshot, *AppErr
 //
 // 只有在已有缓存时才会发送 If-None-Match，因此这里旧内容必然存在；
 // 若磁盘缓存已被外部删除，则退化为一次错误（提示稍后重试）。
-func useNotModifiedSnapshot(root string, etag string) (*manifestSnapshot, *AppError) {
-	previous := currentSnapshot
+func useNotModifiedSnapshot(root string, provider source.ProviderID, etag string) (*manifestSnapshot, *AppError) {
+	previous := snapshotForProvider(provider)
 	if previous == nil {
-		cached, loadErr := loadCache(root)
+		cached, loadErr := loadCacheForProvider(root, provider)
 		if loadErr != nil || cached == nil {
 			return nil, newExternalError(ErrorCodeManifestFetch, messageManifestNetworkFailed, true)
 		}
@@ -586,15 +641,16 @@ func useNotModifiedSnapshot(root string, etag string) (*manifestSnapshot, *AppEr
 	refreshed.etag = etag
 
 	// 304 没有响应体，用缓存文件内容重算摘要；读不到就保留旧元数据。
-	if raw, readErr := os.ReadFile(cachePath(root)); readErr == nil {
+	if raw, readErr := os.ReadFile(cachePathForProvider(root, provider)); readErr == nil {
 		meta := manifestMeta{
-			FetchedAtMs: fetchedAt,
-			ETag:        etag,
-			SHA256:      hashSHA256(raw),
-			Size:        int64(len(raw)),
-			SourceHost:  refreshed.sourceHost,
+			FetchedAtMs:    fetchedAt,
+			ETag:           etag,
+			SHA256:         hashSHA256(raw),
+			Size:           int64(len(raw)),
+			SourceHost:     refreshed.sourceHost,
+			SourceProvider: string(provider),
 		}
-		if writeErr := writeMetaCache(root, meta); writeErr != nil {
+		if writeErr := writeMetaCacheForProvider(root, provider, meta); writeErr != nil {
 			logger().Warn("版本清单元数据写入失败", logging.Fields{
 				Attributes: map[string]string{"reason": cacheWriteReason(writeErr)},
 			})
@@ -666,6 +722,7 @@ func parseManifest(raw []byte) (*manifestSnapshot, *AppError) {
 		latestSnapshot: latestSnapshot,
 		verified:       false,
 		sourceHost:     manifestSourceHost,
+		sourceProvider: string(source.ProviderOfficial),
 	}, nil
 }
 

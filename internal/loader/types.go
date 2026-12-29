@@ -84,6 +84,7 @@ type VersionList struct {
 	Versions         []Version `json:"versions"`
 	Recommended      string    `json:"recommended"`
 	Stale            bool      `json:"stale"`
+	SourceProvider   string    `json:"sourceProvider,omitempty"`
 }
 
 // VersionListRequest asks for loader releases compatible with one Minecraft version.

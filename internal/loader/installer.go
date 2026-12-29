@@ -12,6 +12,7 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 const installerChecksumMaxBytes = 4 << 10
@@ -69,9 +70,9 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 		return Installer{}, inputError(err.Error())
 	}
 	fetchChecksum := func(version, url string) ([]byte, error) {
-		body, _, fetchErr := fetchMetadataDocument(
+		body, _, _, fetchErr := fetchRuntimeMetadataDocument(
 			ctx, root, kind, mc, "installer-checksum-"+version,
-			url+".sha1", installerChecksumMaxBytes,
+			url+".sha1", installerChecksumMaxBytes, source.CategoryChecksum, acceptSHA1Body,
 		)
 		return body, fetchErr
 	}

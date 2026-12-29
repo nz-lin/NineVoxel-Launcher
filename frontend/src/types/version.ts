@@ -111,6 +111,8 @@ export interface ManifestStatus {
   count: number
   /** 清单来源 host（只有 host，不含路径）。 */
   sourceHost: string
+  /** 清单实际来源 provider：official / bmclapi。 */
+  sourceProvider?: string
   /** 最近一次获取失败的稳定错误码；成功时为空字符串。 */
   lastErrorCode: string
   /** 是否经过哈希校验；恒为 false。 */

@@ -245,6 +245,10 @@ export interface DownloadTask {
   artifactCount?: number;
   /** 失败原因（仅失败时出现）。 */
   errorMessage?: string;
+  /** 实际下载来源：official / bmclapi / mixed。 */
+  sourceProvider?: string;
+  /** 是否经历过候选回退。 */
+  sourceFallback?: boolean;
 }
 
 export interface LogEntry {
@@ -265,7 +269,7 @@ export interface CrashDiagnosis {
 }
 
 export interface LauncherSettings {
-  downloadSource: 'official' | 'bmclapi';
+  downloadSource: 'auto' | 'official' | 'bmclapi';
   /** Adoptium 归档的独立下载偏好；其他 Java 发行版仍用其官方来源。 */
   javaDownloadSource: 'official' | 'tuna';
   javaPath: string;

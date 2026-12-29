@@ -199,6 +199,14 @@ func TestDecideResponseTable(t *testing.T) {
 			wantOffset: 0,
 		},
 		{
+			name:       "206响应缺少实体标记必须重写",
+			plan:       ResumePlan{Action: ResumeActionResume, Offset: 40},
+			part:       PartState{Size: 40, ETag: `"a"`},
+			response:   RangeResponse{StatusCode: 206, ContentRange: "bytes 40-99/100"},
+			wantAction: OutcomeRewrite,
+			wantOffset: 0,
+		},
+		{
 			name:       "206缺少Content-Range无法确认必须重写",
 			plan:       ResumePlan{Action: ResumeActionFresh, Offset: 0},
 			part:       PartState{},

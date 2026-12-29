@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 const profileLibrarySHA1MaxBytes = 4 << 10
@@ -241,9 +242,9 @@ func resolveMavenArtifactURL(base, relative string) (string, error) {
 }
 
 func fetchProfileLibrarySHA1(ctx context.Context, root string, kind Kind, minecraftVersion, artifactURL string) (string, error) {
-	body, _, err := fetchMetadataDocument(
+	body, _, _, err := fetchRuntimeMetadataDocument(
 		ctx, root, kind, minecraftVersion, "profile-library-sha1",
-		artifactURL+".sha1", profileLibrarySHA1MaxBytes,
+		artifactURL+".sha1", profileLibrarySHA1MaxBytes, source.CategoryChecksum, acceptSHA1Body,
 	)
 	if err != nil {
 		return "", errors.New("缺少 SHA-1 且无法从官方 Maven 获取。")

@@ -68,6 +68,8 @@ function toDesignTask(view: DownloadTaskView): DownloadTask {
     completedCount: view.completedCount,
     artifactCount: view.artifactCount,
     errorMessage: view.error?.message ?? undefined,
+    sourceProvider: view.sourceProvider || undefined,
+    sourceFallback: view.sourceFallback === true,
   };
 }
 

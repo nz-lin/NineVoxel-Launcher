@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 func TestTransportReportsLargeBodyProgress(t *testing.T) {
@@ -35,6 +37,11 @@ func TestTransportReportsLargeBodyProgress(t *testing.T) {
 
 func TestMirrorFailureCoolsDownThenRetries(t *testing.T) {
 	now := time.Unix(1000, 0)
+	selector := source.NewSelector(source.SelectorOptions{
+		ModeProvider:    func() source.Mode { return source.ModeBMCLAPI },
+		Now:             func() time.Time { return now },
+		BMCLAPIInterval: -1,
+	})
 	roundTripper := &stubRoundTripper{fn: func(request *http.Request) (*http.Response, error) {
 		if request.URL.Hostname() == defaultMirrorHost {
 			return stubResponse(503, "", 0, nil), nil
@@ -43,7 +50,8 @@ func TestMirrorFailureCoolsDownThenRetries(t *testing.T) {
 	}}
 	transport := NewHTTPTransport(HTTPTransportOptions{
 		RoundTripper: roundTripper, Registry: NewSourceRegistry(true),
-		Sink: &fakeStagingSink{}, Now: func() time.Time { return now },
+		Selector: selector,
+		Sink:     &fakeStagingSink{}, Now: func() time.Time { return now },
 	})
 	task := Task{SourceURI: officialLibraryURL, ExpectedSize: 20}
 	if result := transport.Transfer(context.Background(), task); result.Err != nil {
@@ -61,7 +69,7 @@ func TestMirrorFailureCoolsDownThenRetries(t *testing.T) {
 		t.Fatalf("冷却期内应直接请求官方，实际请求数=%d 最后一次=%s", got, roundTripper.request(got-1).URL.Hostname())
 	}
 
-	now = now.Add(mirrorFailureCooldown + time.Second)
+	now = now.Add(2*time.Minute + time.Second)
 	if result := transport.Transfer(context.Background(), task); result.Err != nil {
 		t.Fatalf("冷却结束后重试镜像、回退官方应成功: %v", result.Err)
 	}
@@ -72,19 +80,23 @@ func TestMirrorFailureCoolsDownThenRetries(t *testing.T) {
 
 func TestMirrorSuccessClearsCooldown(t *testing.T) {
 	now := time.Unix(2000, 0)
-	transport := NewHTTPTransport(HTTPTransportOptions{Registry: NewSourceRegistry(true)})
-	transport.markMirrorUnhealthy(defaultMirrorHost, now)
-	ordered := transport.preferHealthyCandidates([]string{
-		"https://" + defaultMirrorHost + "/x", "https://libraries.minecraft.net/x",
-	}, "libraries.minecraft.net", now.Add(time.Second))
-	if got := HostOf(ordered[0]); got != "libraries.minecraft.net" {
+	selector := source.NewSelector(source.SelectorOptions{
+		ModeProvider:    func() source.Mode { return source.ModeBMCLAPI },
+		Now:             func() time.Time { return now },
+		BMCLAPIInterval: -1,
+	})
+	locations := []source.Location{
+		{URL: "https://" + defaultMirrorHost + "/x", Provider: source.ProviderBMCLAPI},
+		{URL: "https://libraries.minecraft.net/x", Provider: source.ProviderOfficial},
+	}
+	selector.MarkFailure(source.ProviderBMCLAPI, source.CategoryFile, 0)
+	ordered := selector.Order(locations, source.CategoryFile)
+	if got := ordered[0].Provider; got != source.ProviderOfficial {
 		t.Fatalf("冷却期应把镜像置后，实际首项 %s", got)
 	}
-	transport.markMirrorHealthy(defaultMirrorHost)
-	ordered = transport.preferHealthyCandidates([]string{
-		"https://" + defaultMirrorHost + "/x", "https://libraries.minecraft.net/x",
-	}, "libraries.minecraft.net", now.Add(time.Second))
-	if got := HostOf(ordered[0]); got != defaultMirrorHost {
+	selector.MarkSuccess(source.ProviderBMCLAPI, source.CategoryFile)
+	ordered = selector.Order(locations, source.CategoryFile)
+	if got := ordered[0].Provider; got != source.ProviderBMCLAPI {
 		t.Fatalf("恢复健康后应恢复镜像优先，实际首项 %s", got)
 	}
 }

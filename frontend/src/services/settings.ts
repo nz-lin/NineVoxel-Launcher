@@ -29,8 +29,8 @@ export const SETTINGS_KEY = {
   windowMaximized: 'window.maximized',
   /** 更新渠道，只读占位。 */
   updateChannel: 'update.channel',
-  /** Minecraft 文件的 BMCLAPI 镜像开关；没有镜像映射的文件继续走官方源。 */
-  downloadMirrorEnabled: 'download.mirrorEnabled',
+  /** 单一下载源模式：auto / official / bmclapi，文件与元数据统一生效。 */
+  downloadSourceMode: 'download.sourceMode',
   /** Adoptium/Temurin 归档启用动态镜像源（自动测速）；失败时自动回退其他镜像与官方发布源。 */
   javaMirrorEnabled: 'download.javaMirrorEnabled',
   /**
@@ -76,6 +76,9 @@ export type LanguageValue = 'zh-Hans' | 'zh-Hant' | 'en'
 /** 更新渠道取值。 */
 export type UpdateChannelValue = 'stable' | 'beta' | 'nightly'
 
+/** 下载源模式取值。 */
+export type DownloadSourceMode = 'auto' | 'official' | 'bmclapi'
+
 /**
  * 设置快照（前端视图模型）。
  *
@@ -96,12 +99,11 @@ export interface SettingsSnapshot {
   /** 更新渠道（只读）。 */
   updateChannel: string
   /**
-   * 下载镜像开关（D-37 / D-54）。
+   * 下载源模式（auto / official / bmclapi）。
    *
-   * 该值只能来自后端快照的真实回显：界面不得用本地默认值兜底，
-   * 否则用户会看到「保存成功但永远是关闭」，而下载实际上已走镜像。
+   * 该值只能来自后端快照的真实回显，缺失或非法时按契约错误处理。
    */
-  downloadMirrorEnabled: boolean
+  downloadSourceMode: DownloadSourceMode
   /** Adoptium/Temurin 归档是否启用动态镜像源（自动测速，失败自动回退）。 */
   javaMirrorEnabled: boolean
   /**
@@ -186,8 +188,8 @@ const SETTINGS_FIELD_MISMATCH_CODE = 'APP_CONFIG_002'
  * 归一化只做类型收敛，不改数值：字符串字段为空时回退默认值，
  * 数值字段非法时回退默认值，避免界面出现 `undefined` 或 NaN。
  *
- * 例外：`downloadMirrorEnabled` **不做默认值兜底**。它是「用户能否确认镜像已生效」的唯一
- * 依据，若绑定缺该字段却静默按 false 处理，界面会永远显示「关闭」而下载实际已走镜像，
+ * 例外：`downloadSourceMode` **不做默认值兜底**。它是「用户能否确认下载源偏好已生效」的唯一
+ * 依据，若绑定缺该字段却静默按默认模式处理，界面会显示错误偏好，
  * 属于界面与真实状态不符。因此字段缺失或类型不符时抛稳定错误码，由界面显示错误态。
  *
  * @param raw 生成物返回的原始快照
@@ -197,11 +199,11 @@ const SETTINGS_FIELD_MISMATCH_CODE = 'APP_CONFIG_002'
 export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
   // 逐字段读取：绑定尚未重新生成时该字段在运行期不存在，不能依赖类型声明存在就一定存在。
   const rawRecord = raw as unknown as Record<string, unknown>
-  const mirrorEnabled = rawRecord['downloadMirrorEnabled']
-  if (typeof mirrorEnabled !== 'boolean') {
+  const sourceMode = rawRecord['downloadSourceMode']
+  if (sourceMode !== 'auto' && sourceMode !== 'official' && sourceMode !== 'bmclapi') {
     throw toAppError({
       code: SETTINGS_FIELD_MISMATCH_CODE,
-      message: '设置快照缺少下载镜像开关字段，请更新后端或重新生成绑定后再试。',
+      message: '设置快照缺少合法的下载源模式字段，请更新后端或重新生成绑定后再试。',
       retryable: false,
     })
   }
@@ -213,11 +215,11 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
     windowHeight: normalizeDimension(raw.windowHeight, WINDOW_LIMITS.minHeight, WINDOW_LIMITS.maxHeight, 760),
     windowMaximized: typeof raw.windowMaximized === 'boolean' ? raw.windowMaximized : false,
     updateChannel: isUpdateChannelValue(raw.updateChannel) ? raw.updateChannel : 'stable',
-    downloadMirrorEnabled: mirrorEnabled,
+    downloadSourceMode: sourceMode,
     // 旧快照没有独立字段时默认官方；不能从 BMCLAPI 的开关推导。
     javaMirrorEnabled: rawRecord['javaMirrorEnabled'] === true,
     // 路径型字段缺失时回退空串：空串本身就是「未指定」的合法语义，
-    // 与 downloadMirrorEnabled 不同，这里不需要把缺字段当成契约破坏。
+    // 与 downloadSourceMode 不同，这里不需要把缺字段当成契约破坏。
     launchJavaPath:
       typeof rawRecord['launchJavaPath'] === 'string' ? (rawRecord['launchJavaPath'] as string) : '',
     launchMaxMemoryMb: normalizeDimension(

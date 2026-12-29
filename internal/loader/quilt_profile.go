@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 const (
@@ -139,8 +141,8 @@ func assembleQuiltProfileFromLoaderMetadata(minecraftVersion, loaderVersion stri
 // fetchQuiltProfileFromLoaderMetadata 下载官方加载器元数据并组装 profile。
 func fetchQuiltProfileFromLoaderMetadata(ctx context.Context, root, minecraftVersion, loaderVersion string) ([]byte, *Error) {
 	endpoint := quiltLoaderMetadataEndpoint(minecraftVersion, loaderVersion)
-	body, _, err := fetchMetadataDocument(ctx, root, KindQuilt, minecraftVersion,
-		"loader-meta-"+loaderVersion, endpoint, metadataMaxSmallBytes)
+	body, _, _, err := fetchRuntimeMetadataDocument(ctx, root, KindQuilt, minecraftVersion,
+		"loader-meta-"+loaderVersion, endpoint, metadataMaxSmallBytes, source.CategoryMetadata, acceptAnyJSON)
 	if err != nil {
 		var statusErr *metadataHTTPStatusError
 		if errors.As(err, &statusErr) && statusErr.status == 404 {

@@ -23,6 +23,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/loader"
 	"example.com/ninevoxel/launcher/internal/runtime"
 	"example.com/ninevoxel/launcher/internal/settings"
+	"example.com/ninevoxel/launcher/internal/source"
 	"example.com/ninevoxel/launcher/internal/version"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsEvents "github.com/wailsapp/wails/v3/pkg/events"
@@ -97,15 +98,19 @@ func RegisterVersionService(in Bootstrap) Bootstrap {
 //
 // 参数 in 为 package main 构造的装配输入；返回值为追加下载服务后的副本。
 func RegisterDownloadService(in Bootstrap) Bootstrap {
-	// P3-15（D-57）：把设置服务里的镜像开关注入下载模块。
+	// 把单一三态下载源模式注入共享 source 选择器，文件与元数据共用。
 	//
 	// 为什么用 Provider 而不是让 internal/download import internal/settings：
 	// 下载是能力层，依赖设置服务会把「业务配置」的依赖方向倒置。这里注入的
 	// 是一个闭包，读的是设置服务的内存快照（不做磁盘 IO），因此下载在每次
 	// 选择候选地址前调用它都能拿到用户最新的开关值。
 	//
-	download.SetMirrorEnabledProvider(func() bool {
-		return settings.BoolSetting(settings.KeyDownloadMirrorEnabled, false)
+	source.SetDefaultModeProvider(func() source.Mode {
+		mode, ok := source.ParseMode(settings.StringSetting(settings.KeyDownloadSourceMode, string(source.ModeAuto)))
+		if !ok {
+			return source.ModeAuto
+		}
+		return mode
 	})
 
 	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService、

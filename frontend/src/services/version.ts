@@ -171,6 +171,7 @@ function normalizeStatus(raw: unknown): ManifestStatus {
     stale: asBoolean(record.stale, true),
     count: asNumber(record.count, 0),
     sourceHost: asString(record.sourceHost, ''),
+    sourceProvider: asString(record.sourceProvider, '') || undefined,
     lastErrorCode: asString(record.lastErrorCode, ''),
     verified: asBoolean(record.verified, false),
   }

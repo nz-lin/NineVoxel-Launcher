@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"example.com/ninevoxel/launcher/internal/source"
+
 	"example.com/ninevoxel/launcher/internal/logging"
 )
 
@@ -457,18 +459,18 @@ func TestTransferFallsBackToOfficialAfterMirrorFailure(t *testing.T) {
 }
 
 func TestTransferReadsMirrorSettingForEachTask(t *testing.T) {
-	enabled := false
-	SetMirrorEnabledProvider(func() bool { return enabled })
-	t.Cleanup(func() { SetMirrorEnabledProvider(nil) })
+	mode := source.ModeOfficial
+	source.SetDefaultModeProvider(func() source.Mode { return mode })
+	t.Cleanup(func() { source.SetDefaultModeProvider(func() source.Mode { return source.ModeOfficial }) })
 	roundTripper := &stubRoundTripper{fn: func(*http.Request) (*http.Response, error) {
 		return stubResponse(200, "ok", 2, nil), nil
 	}}
 	transport := NewHTTPTransport(HTTPTransportOptions{RoundTripper: roundTripper, Sink: &fakeStagingSink{}})
-	for _, state := range []bool{false, true} {
-		enabled = state
+	for _, state := range []source.Mode{source.ModeOfficial, source.ModeBMCLAPI} {
+		mode = state
 		result := transport.Transfer(context.Background(), Task{SourceURI: officialLibraryURL, ExpectedSize: 2})
 		if result.Err != nil {
-			t.Fatalf("enabled=%v transfer failed: %v", state, result.Err)
+			t.Fatalf("mode=%v transfer failed: %v", state, result.Err)
 		}
 	}
 	if got := roundTripper.request(0).URL.Hostname(); got != "libraries.minecraft.net" {

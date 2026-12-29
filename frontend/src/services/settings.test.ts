@@ -10,7 +10,7 @@ function fullSnapshot(overrides: Record<string, unknown> = {}) {
     windowHeight: 800,
     windowMaximized: false,
     updateChannel: 'stable',
-    downloadMirrorEnabled: true,
+    downloadSourceMode: 'auto',
     javaMirrorEnabled: false,
     launchJavaPath: '',
     launchMaxMemoryMb: 8192,
@@ -31,12 +31,16 @@ function fullSnapshot(overrides: Record<string, unknown> = {}) {
 }
 
 describe('normalizeSnapshot 启动设置字段', () => {
-  it('独立解析 Java 镜像字段，缺失时回退官方而不继承 BMCLAPI', () => {
-    const snapshot = normalizeSnapshot(fullSnapshot({ downloadMirrorEnabled: true, javaMirrorEnabled: true }) as never)
-    expect(snapshot.downloadMirrorEnabled).toBe(true)
+  it('解析三态下载源，并独立解析 Java 镜像字段', () => {
+    const snapshot = normalizeSnapshot(fullSnapshot({ downloadSourceMode: 'bmclapi', javaMirrorEnabled: true }) as never)
+    expect(snapshot.downloadSourceMode).toBe('bmclapi')
     expect(snapshot.javaMirrorEnabled).toBe(true)
-    const legacy = normalizeSnapshot(fullSnapshot({ downloadMirrorEnabled: true, javaMirrorEnabled: undefined }) as never)
+    const legacy = normalizeSnapshot(fullSnapshot({ downloadSourceMode: 'bmclapi', javaMirrorEnabled: undefined }) as never)
     expect(legacy.javaMirrorEnabled).toBe(false)
+  })
+  it('下载源字段缺失或非法时按契约错误处理，不伪装默认值', () => {
+    expect(() => normalizeSnapshot(fullSnapshot({ downloadSourceMode: undefined }) as never)).toThrow()
+    expect(() => normalizeSnapshot(fullSnapshot({ downloadSourceMode: 'mirror' }) as never)).toThrow()
   })
   it('解析新持久化字段并保留合法值', () => {
     const snapshot = normalizeSnapshot(fullSnapshot({

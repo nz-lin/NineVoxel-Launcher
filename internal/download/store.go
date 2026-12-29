@@ -41,15 +41,15 @@ type TaskStore interface {
 const taskColumns = `id, parent_task_id, artifact_id, version_id, operation_id, task_type, state, source_uri,
 	staging_rel_path, target_rel_path, target_kind, expected_size, downloaded_size,
 	range_start, expected_sha1, expected_sha256, etag, last_modified, plan_hash,
-	retry_count, error_code, error_message_safe, verified_at_ms, created_at_ms,
-	updated_at_ms, completed_at_ms`
+	retry_count, error_code, error_message_safe, verified_at_ms, source_provider,
+	source_fallback, created_at_ms, updated_at_ms, completed_at_ms`
 
 // saveTaskSQL 是幂等写入语句。
 //
 // 用 ON CONFLICT(id) DO UPDATE 而不是「先查后写」：状态推进频率高（每秒多次进度），
 // 先查后写会在并发下产生竞态，也让每次更新多一次往返。
 const saveTaskSQL = `INSERT INTO download_tasks (` + taskColumns + `)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT(id) DO UPDATE SET
 		operation_id = excluded.operation_id,
 		state = excluded.state,
@@ -68,6 +68,8 @@ const saveTaskSQL = `INSERT INTO download_tasks (` + taskColumns + `)
 		error_code = excluded.error_code,
 		error_message_safe = excluded.error_message_safe,
 		verified_at_ms = excluded.verified_at_ms,
+		source_provider = excluded.source_provider,
+		source_fallback = excluded.source_fallback,
 		updated_at_ms = excluded.updated_at_ms,
 		completed_at_ms = excluded.completed_at_ms`
 
@@ -116,6 +118,8 @@ func (s *SQLiteTaskStore) Save(ctx context.Context, task Task) error {
 		task.ErrorCode,
 		task.ErrorMessageSafe,
 		task.VerifiedAtMs,
+		task.SourceProvider,
+		task.SourceFallback,
 		task.CreatedAtMs,
 		task.UpdatedAtMs,
 		task.CompletedAtMs,
@@ -178,6 +182,8 @@ func (s *SQLiteTaskStore) LoadAll(ctx context.Context) ([]Task, error) {
 			&task.ErrorCode,
 			&task.ErrorMessageSafe,
 			&task.VerifiedAtMs,
+			&task.SourceProvider,
+			&task.SourceFallback,
 			&task.CreatedAtMs,
 			&task.UpdatedAtMs,
 			&task.CompletedAtMs,

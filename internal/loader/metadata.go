@@ -22,6 +22,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/platform"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 const (
@@ -114,13 +115,14 @@ func ListVersions(ctx context.Context, req VersionListRequest) (VersionList, *Er
 
 	var versions []Version
 	var stale bool
+	var sourceProvider source.ProviderID
 	switch kind {
 	case KindFabric, KindQuilt:
-		versions, stale, err = listProfileLoaderVersions(ctx, root, kind, minecraftVersion)
+		versions, stale, sourceProvider, err = listProfileLoaderVersionsWithSource(ctx, root, kind, minecraftVersion)
 	case KindForge:
-		versions, stale, err = listForgeVersions(ctx, root, minecraftVersion)
+		versions, stale, sourceProvider, err = listForgeVersionsWithSource(ctx, root, minecraftVersion)
 	case KindNeoForge:
-		versions, stale, err = listNeoForgeVersions(ctx, root, minecraftVersion)
+		versions, stale, sourceProvider, err = listNeoForgeVersionsWithSource(ctx, root, minecraftVersion)
 	default:
 		err = fmt.Errorf("unsupported loader")
 	}
@@ -129,6 +131,7 @@ func ListVersions(ctx context.Context, req VersionListRequest) (VersionList, *Er
 	}
 	result.Versions = versions
 	result.Stale = stale
+	result.SourceProvider = string(sourceProvider)
 	for _, version := range versions {
 		if version.Recommended {
 			result.Recommended = version.Version
@@ -148,12 +151,17 @@ type profileLoaderEntry struct {
 }
 
 func listProfileLoaderVersions(ctx context.Context, root string, kind Kind, minecraftVersion string) ([]Version, bool, error) {
+	versions, stale, _, err := listProfileLoaderVersionsWithSource(ctx, root, kind, minecraftVersion)
+	return versions, stale, err
+}
+
+func listProfileLoaderVersionsWithSource(ctx context.Context, root string, kind Kind, minecraftVersion string) ([]Version, bool, source.ProviderID, error) {
 	base := "https://meta.fabricmc.net/v2/versions/loader/"
 	if kind == KindQuilt {
 		base = "https://meta.quiltmc.org/v3/versions/loader/"
 	}
 	endpoint := base + url.PathEscape(minecraftVersion)
-	body, stale, err := fetchMetadataDocument(ctx, root, kind, minecraftVersion, "catalog", endpoint, metadataMaxListBytes)
+	body, provider, stale, err := fetchRuntimeMetadataDocument(ctx, root, kind, minecraftVersion, "catalog", endpoint, metadataMaxListBytes, source.CategoryMetadata, acceptJSONArray)
 	if err != nil {
 		// Fabric 对不支持的旧 MC 版本返回 400（响应体可能是 `[]`），Quilt 返回 404。
 		// 这类结果是「该 Minecraft 版本没有可用构建」，不是服务故障：归一化为
@@ -165,16 +173,16 @@ func listProfileLoaderVersions(ctx context.Context, root string, kind Kind, mine
 				(statusErr.status == http.StatusBadRequest || statusErr.status == http.StatusNotFound) ||
 				kind == KindQuilt && statusErr.status == http.StatusNotFound
 			if unsupported {
-				return []Version{}, false, nil
+				return []Version{}, false, provider, nil
 			}
 		}
-		return nil, false, err
+		return nil, false, provider, err
 	}
 	var entries []profileLoaderEntry
 	if err := json.Unmarshal(body, &entries); err != nil {
-		return nil, false, errors.New("加载器版本列表格式不正确。")
+		return nil, false, provider, errors.New("加载器版本列表格式不正确。")
 	}
-	return parseProfileLoaderVersions(entries), stale, nil
+	return parseProfileLoaderVersions(entries), stale, provider, nil
 }
 
 func parseProfileLoaderVersions(entries []profileLoaderEntry) []Version {
@@ -313,8 +321,9 @@ func matchForgeLoaderVersion(coordinates []string, minecraftVersion, value strin
 // resolveForgeLoaderVersionAlias 用 Forge 官方 Maven 元数据把短别名解析成真实
 // 版本值。元数据不可用时原样返回，让调用方按原有错误路径处理。
 func resolveForgeLoaderVersionAlias(ctx context.Context, root, minecraftVersion, loaderVersion string) string {
-	body, _, err := fetchMetadataDocument(
+	body, _, _, err := fetchRuntimeMetadataDocument(
 		ctx, root, KindForge, minecraftVersion, "maven-metadata", forgeMavenMetadataURL, metadataMaxListBytes,
+		source.CategoryMetadata, acceptForgeMetadata,
 	)
 	if err != nil {
 		return loaderVersion
@@ -330,32 +339,32 @@ func resolveForgeLoaderVersionAlias(ctx context.Context, root, minecraftVersion,
 }
 
 func listForgeVersions(ctx context.Context, root string, minecraftVersion string) ([]Version, bool, error) {
+	versions, stale, _, err := listForgeVersionsWithSource(ctx, root, minecraftVersion)
+	return versions, stale, err
+}
+
+func listForgeVersionsWithSource(ctx context.Context, root string, minecraftVersion string) ([]Version, bool, source.ProviderID, error) {
 	if _, unsupported := forgeInstallUnsupported(minecraftVersion); unsupported {
-		return []Version{}, false, nil
+		return []Version{}, false, "", nil
 	}
-	promotionsBody, promotionsStale, promotionsErr := fetchMetadataDocument(
-		ctx, root, KindForge, minecraftVersion, "promotions",
-		"https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json",
-		metadataMaxSmallBytes,
-	)
-	var promotions forgePromotions
-	if promotionsErr == nil {
-		promotions, promotionsErr = parseForgePromotions(promotionsBody)
-	}
-	metadataBody, metadataStale, metadataErr := fetchMetadataDocument(
+	promotions, promotionsProvider, promotionsStale, promotionsErr := fetchForgePromotions(ctx, root, KindForge, minecraftVersion)
+	metadataBody, metadataProvider, metadataStale, metadataErr := fetchRuntimeMetadataDocument(
 		ctx, root, KindForge, minecraftVersion, "maven-metadata",
-		forgeMavenMetadataURL,
-		metadataMaxListBytes,
+		forgeMavenMetadataURL, metadataMaxListBytes, source.CategoryMetadata, acceptForgeMetadata,
 	)
 	if metadataErr != nil && promotionsErr != nil {
-		return nil, false, errors.New("无法获取 Forge 官方版本列表，请检查网络后重试。")
+		return nil, false, "", errors.New("无法获取 Forge 官方版本列表，请检查网络后重试。")
+	}
+	provider := metadataProvider
+	if metadataErr != nil {
+		provider = promotionsProvider
 	}
 	versionsByValue := make(map[string]Version)
 	var coordinates []string
 	if metadataErr == nil {
 		parsed, parseErr := parseForgeMavenMetadata(metadataBody)
 		if parseErr != nil {
-			return nil, false, parseErr
+			return nil, false, provider, parseErr
 		}
 		coordinates = parsed
 		prefix := minecraftVersion + "-"
@@ -399,22 +408,27 @@ func listForgeVersions(ctx context.Context, root string, minecraftVersion string
 	if len(versions) > 0 && (recommended == "" || !recommendedExists) {
 		markRecommended(versions)
 	}
-	return versions, promotionsStale || metadataStale, nil
+	return versions, promotionsStale || metadataStale, provider, nil
 }
 
 func listNeoForgeVersions(ctx context.Context, root string, minecraftVersion string) ([]Version, bool, error) {
+	versions, stale, _, err := listNeoForgeVersionsWithSource(ctx, root, minecraftVersion)
+	return versions, stale, err
+}
+
+func listNeoForgeVersionsWithSource(ctx context.Context, root string, minecraftVersion string) ([]Version, bool, source.ProviderID, error) {
 	groupPath, prefix, displayPrefix, supported := neoForgeCatalog(minecraftVersion)
 	if !supported {
-		return []Version{}, false, nil
+		return []Version{}, false, "", nil
 	}
 	endpoint := "https://maven.neoforged.net/releases/net/neoforged/" + groupPath + "/maven-metadata.xml"
-	body, stale, err := fetchMetadataDocument(ctx, root, KindNeoForge, minecraftVersion, "maven-metadata", endpoint, metadataMaxListBytes)
+	body, provider, stale, err := fetchRuntimeMetadataDocument(ctx, root, KindNeoForge, minecraftVersion, "maven-metadata", endpoint, metadataMaxListBytes, source.CategoryMetadata, acceptNeoForgeMetadata)
 	if err != nil {
-		return nil, false, errors.New("无法获取 NeoForge 官方版本列表，请检查网络后重试。")
+		return nil, false, provider, errors.New("无法获取 NeoForge 官方版本列表，请检查网络后重试。")
 	}
 	var metadata mavenMetadata
 	if err := xml.Unmarshal(body, &metadata); err != nil {
-		return nil, false, errors.New("NeoForge 官方版本列表格式不正确。")
+		return nil, false, provider, errors.New("NeoForge 官方版本列表格式不正确。")
 	}
 	versionsByValue := make(map[string]Version)
 	for _, coordinate := range metadata.Versions {
@@ -438,7 +452,7 @@ func listNeoForgeVersions(ctx context.Context, root string, minecraftVersion str
 	}
 	sortVersions(versions)
 	markRecommended(versions)
-	return versions, stale, nil
+	return versions, stale, provider, nil
 }
 
 // neoForgeCatalog maps a Minecraft version to the official Maven coordinate
@@ -607,6 +621,38 @@ func probeMetadataFileSize(ctx context.Context, endpoint string) (int64, error) 
 	if err := validateMetadataURL(endpoint); err != nil {
 		return 0, errors.New("加载器文件地址不受信任。")
 	}
+	selector := source.DefaultSelector()
+	candidates := selector.Order(source.Locate(endpoint, selector.Mode()), source.CategoryChecksum)
+	var lastErr error
+	for _, location := range candidates {
+		if err := selector.Wait(ctx, location.Provider); err != nil {
+			if ctx.Err() != nil {
+				return 0, ctx.Err()
+			}
+			lastErr = err
+			continue
+		}
+		client := metadataHTTPClientFactory()
+		if location.Provider != source.ProviderOfficial {
+			client = metadataCandidateClient(location.Provider)
+		}
+		size, probeErr := probeMetadataFileSizeAt(ctx, location.URL, client)
+		if probeErr == nil {
+			selector.MarkSuccess(location.Provider, source.CategoryChecksum)
+			return size, nil
+		}
+		lastErr = probeErr
+		if !strings.Contains(probeErr.Error(), "状态") && !strings.Contains(probeErr.Error(), "大小") {
+			selector.MarkFailure(location.Provider, source.CategoryChecksum, 0)
+		}
+	}
+	if lastErr == nil {
+		lastErr = errors.New("无法获取加载器文件大小，请检查网络后重试。")
+	}
+	return 0, lastErr
+}
+
+func probeMetadataFileSizeAt(ctx context.Context, endpoint string, client *http.Client) (int64, error) {
 	requestCtx, cancel := context.WithTimeout(ctx, metadataRequestTimeout)
 	defer cancel()
 
@@ -615,7 +661,7 @@ func probeMetadataFileSize(ctx context.Context, endpoint string) (int64, error) 
 		return 0, errors.New("无法创建加载器文件大小探测请求。")
 	}
 	head.Header.Set("User-Agent", "NineVoxel-Launcher")
-	response, err := metadataHTTPClientFactory().Do(head)
+	response, err := client.Do(head)
 	if err != nil {
 		return 0, errors.New("无法连接加载器官方文件服务。")
 	}
@@ -636,7 +682,7 @@ func probeMetadataFileSize(ctx context.Context, endpoint string) (int64, error) 
 	}
 	get.Header.Set("Range", "bytes=0-0")
 	get.Header.Set("User-Agent", "NineVoxel-Launcher")
-	response, err = metadataHTTPClientFactory().Do(get)
+	response, err = client.Do(get)
 	if err != nil {
 		return 0, errors.New("无法连接加载器官方文件服务。")
 	}

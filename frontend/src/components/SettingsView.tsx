@@ -732,18 +732,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <fieldset disabled={saving} className="disabled:opacity-60">
-            <legend className="mb-2 text-xs font-semibold text-slate-800 dark:text-neutral-200">Minecraft 文件</legend>
+            <legend className="mb-2 text-xs font-semibold text-slate-800 dark:text-neutral-200">下载源</legend>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[
-                { id: 'bmclapi' as const, name: 'BMCLAPI 优先', desc: '优先尝试支持的镜像资源，未收录或失败时回退到官方源' },
-                { id: 'official' as const, name: '仅官方源', desc: '使用 Minecraft 文件各自的官方地址' },
+                { id: 'auto' as const, name: '自动选择（推荐）', desc: '优先官方源；官方不可用、超时或明显变慢时自动切换到 BMCLAPI，失败时回退官方源' },
+                { id: 'official' as const, name: '仅官方源', desc: '所有文件与元数据只使用官方来源' },
+                { id: 'bmclapi' as const, name: 'BMCLAPI 优先', desc: '优先使用 BMCLAPI 提供的文件与元数据，失败时回退官方源；镜像可能滞后或缺少条目' },
               ].map((src) => (
                 <label key={src.id} className={`flex items-start gap-2.5 p-3.5 rounded-xl border cursor-pointer transition-all ${
                   localSettings.downloadSource === src.id
                     ? 'bg-emerald-500/15 border-emerald-500/50 ring-1 ring-emerald-500/20'
                     : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
                 }`}>
-                  <input type="radio" name="minecraft-download-source" checked={localSettings.downloadSource === src.id}
+                  <input type="radio" name="download-source-mode" checked={localSettings.downloadSource === src.id}
                     onChange={() => handleSave({ ...localSettings, downloadSource: src.id })} className="mt-0.5 accent-emerald-500" />
                   <span>
                     <span className="block text-xs font-bold text-slate-800 dark:text-neutral-200">{src.name}</span>
@@ -752,6 +753,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </label>
               ))}
             </div>
+            <p className="mt-2 text-[11px] text-slate-500 dark:text-neutral-400">文件仍会校验完整性；选择 BMCLAPI 优先或以自动模式回退到 BMCLAPI 时，版本信息与校验值也以 BMCLAPI 提供的元数据为准。</p>
           </fieldset>
 
           <fieldset disabled={saving} className="disabled:opacity-60">

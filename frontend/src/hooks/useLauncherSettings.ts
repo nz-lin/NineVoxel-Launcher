@@ -1,7 +1,7 @@
 /**
  * 启动器设置的状态钩子。
  *
- * 设置服务分别持久化 Minecraft 下载源与 Java 归档来源（动态镜像源开关）。
+ * 设置服务持久化单一下载源模式（auto / official / bmclapi）与 Java 归档来源。
  * 不支持持久化的字段在 `unsupportedFields` 中列出。
  */
 import { errorMessage } from '../services/errors'
@@ -60,7 +60,7 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     // 后端支持 system（跟随系统）；设计稿只有两态，这里把 system 解析成当前系统
     // 实际呈现的主题，避免界面显示与实际观感不一致。
     theme: resolveTheme(snapshot.theme),
-    downloadSource: snapshot.downloadMirrorEnabled ? 'bmclapi' : 'official',
+    downloadSource: snapshot.downloadSourceMode,
     // 内部沿用既有字面量 'tuna' 以保持旧设置兼容；界面名称为「动态镜像源（自动测速）」。
     javaDownloadSource: snapshot.javaMirrorEnabled ? 'tuna' : 'official',
     // 后端存的是绝对路径；空串表示「未指定」，此时启动器只用自己安装的运行时。
@@ -128,7 +128,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
   // 记录最后一次写入成功的值，用于判断是否需要再次写盘，避免无意义的重复更新。
   const persistedRef = useRef<{
     theme: string;
-    mirror: boolean;
+    sourceMode: string;
     javaMirror: boolean;
     javaPath: string;
     maxMemoryMb: number;
@@ -156,7 +156,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         setSettings((prev) => mergeSnapshot(prev, snapshot));
         persistedRef.current = {
           theme: snapshot.theme,
-          mirror: snapshot.downloadMirrorEnabled,
+          sourceMode: snapshot.downloadSourceMode,
           javaMirror: snapshot.javaMirrorEnabled,
           javaPath: snapshot.launchJavaPath,
           maxMemoryMb: snapshot.launchMaxMemoryMb,
@@ -202,10 +202,10 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
       });
     }
 
-    const wantsMirror = next.downloadSource === 'bmclapi';
-    if (previous === null || previous.mirror !== wantsMirror) {
+    const wantsSource = next.downloadSource;
+    if (previous === null || previous.sourceMode !== wantsSource) {
       tasks.push(async () => {
-        await updateSingleSetting(SETTINGS_KEY.downloadMirrorEnabled, wantsMirror);
+        await updateSingleSetting(SETTINGS_KEY.downloadSourceMode, wantsSource);
       });
     }
 
@@ -285,7 +285,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         }
         persistedRef.current = {
           theme: next.theme,
-          mirror: wantsMirror,
+          sourceMode: wantsSource,
           javaMirror: wantsJavaMirror,
           javaPath: next.javaPath,
           maxMemoryMb: next.maxMemoryMb,

@@ -37,12 +37,14 @@ func setupTestDataRoot(t *testing.T) string {
 
 	stateMu.Lock()
 	currentSnapshot = nil
+	bmclSnapshot = nil
 	lastManifestErrorCode = ""
 	stateMu.Unlock()
 
 	t.Cleanup(func() {
 		stateMu.Lock()
 		currentSnapshot = nil
+		bmclSnapshot = nil
 		lastManifestErrorCode = ""
 		stateMu.Unlock()
 		SetDataRootProvider(nil)

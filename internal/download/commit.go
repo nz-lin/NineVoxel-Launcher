@@ -195,6 +195,29 @@ func NewStagingSink(dataRoot string) StagingSink {
 	return &stagingSink{dataRoot: dataRoot, now: currentMillis}
 }
 
+// VerifyTask 在候选成功返回前校验 staging 的大小与哈希。
+//
+// 只有当前候选之后还有下一个候选时 transport 才会调用；最终任务仍由 Commit
+// 做最终校验。未提供任何期望哈希时只校验大小，保持与 commit 的判定一致。
+func (s *stagingSink) VerifyTask(ctx context.Context, task Task) *Error {
+	if ctx.Err() != nil {
+		return newExternalError(ErrorCodeNetwork, messageCancelled, false)
+	}
+	if task.ExpectedSize <= 0 {
+		return newInputError(ErrorCodeSize, messageExpectedSizeInvalid)
+	}
+	paths, pathErr := resolveStagingPaths(s.dataRoot, task.ID)
+	if pathErr != nil {
+		return pathErr
+	}
+	_, verifyErr := VerifyFile(paths.PartAbs, VerifyExpectation{
+		ExpectedSize:   task.ExpectedSize,
+		ExpectedSHA1:   task.ExpectedSHA1,
+		ExpectedSHA256: task.ExpectedSHA256,
+	})
+	return verifyErr
+}
+
 // Open 打开 staging 写入句柄。
 //
 // truncate 为 true 时丢弃已有内容（服务器忽略 Range、或续传位点不可信），

@@ -128,6 +128,12 @@ export interface DownloadTaskView {
   /** 失败信息，仅在失败时出现。 */
   error: DownloadTaskError | null
 
+  /** 实际下载来源：official / bmclapi / mixed；未知时为空。 */
+  sourceProvider?: string
+
+  /** 是否经历过候选回退。 */
+  sourceFallback?: boolean
+
   /** 制品总数（父任务为子任务数，子任务为 1）。 */
   artifactCount: number
 
