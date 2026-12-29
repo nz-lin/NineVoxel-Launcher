@@ -629,7 +629,7 @@ func TestEventFiresAfterStatePersisted(t *testing.T) {
 			return TransferResult{Downloaded: 1024, TotalSize: 1024}
 		},
 		Sink: func(task Task, _ float64) {
-			current, exists := queueSnapshotState(queue, task.ID)
+			current, exists := queueViewState(queue, task.ID)
 			if !exists {
 				return
 			}
@@ -654,15 +654,16 @@ func TestEventFiresAfterStatePersisted(t *testing.T) {
 	}
 }
 
-// queueSnapshotState 读取队列内部某任务的当前状态。
-func queueSnapshotState(queue *Queue, id string) (State, bool) {
-	queue.mu.Lock()
-	defer queue.mu.Unlock()
-	task, exists := queue.tasks[id]
-	if !exists {
+// queueViewState 读取队列对外视图中的当前状态。
+//
+// 事件发送的是聚合后的展示状态，必须与 Get/List 返回一致，而不是计划父任务
+// 内部用于控制的原始状态。
+func queueViewState(queue *Queue, id string) (State, bool) {
+	view, appErr := queue.Get(id)
+	if appErr != nil {
 		return "", false
 	}
-	return task.State, true
+	return State(view.State), true
 }
 
 // TestListFilterAndLimit 校验列表过滤、排序与分页上限。

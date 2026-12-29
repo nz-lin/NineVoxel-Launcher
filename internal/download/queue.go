@@ -173,6 +173,7 @@ type QueueOptions struct {
 type progressState struct {
 	lastEmitMs int64
 	lastRatio  float64
+	lastState  State
 }
 
 // Queue 是下载任务队列。
@@ -203,6 +204,11 @@ type Queue struct {
 	cancels map[string]context.CancelFunc
 	// progress 保存进度事件节流状态。
 	progress map[string]*progressState
+	// aggregateProgress 保存计划父任务的聚合事件节流状态。
+	//
+	// 子任务的状态/进度事件统一转发为父任务事件；单独记账可避免与子任务
+	// 自身的进度节流相互覆盖。
+	aggregateProgress map[string]*progressState
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -234,6 +240,7 @@ func NewQueue(options QueueOptions) *Queue {
 		adaptiveConcurrency:     min(initialGlobalConcurrency, normalized.GlobalConcurrency),
 		cancels:                 make(map[string]context.CancelFunc, 8),
 		progress:                make(map[string]*progressState, 64),
+		aggregateProgress:       make(map[string]*progressState, 16),
 		ctx:                     ctx,
 		cancel:                  cancel,
 		kick:                    make(chan struct{}, 1),
@@ -506,8 +513,21 @@ func (q *Queue) observeTransferProgress(id, host string, downloaded int64) {
 	}
 	firstForTask := task.lastProgressObserved == 0
 	task.lastProgressObserved = downloaded
+	if downloaded > task.liveDownloaded {
+		task.liveDownloaded = downloaded
+	}
+	task.UpdatedAtMs = now
+	updateSpeedSample(
+		&task.SpeedBytesPerSecond,
+		&task.lastSampleAtMs,
+		&task.lastSampleBytes,
+		downloadedBytesOf(*task),
+		now,
+	)
+	snapshot := *task
 	if len(q.pending) == 0 {
 		q.mu.Unlock()
+		q.emit(snapshot)
 		return
 	}
 	if firstForTask || q.lastProgressRampAtMs == 0 {
@@ -515,10 +535,12 @@ func (q *Queue) observeTransferProgress(id, host string, downloaded int64) {
 		// 旧时间戳造成立即扩窗。
 		q.lastProgressRampAtMs = now
 		q.mu.Unlock()
+		q.emit(snapshot)
 		return
 	}
 	if now-q.lastProgressRampAtMs < progressRampIntervalMs {
 		q.mu.Unlock()
+		q.emit(snapshot)
 		return
 	}
 	raised := false
@@ -534,6 +556,7 @@ func (q *Queue) observeTransferProgress(id, host string, downloaded int64) {
 		q.lastProgressRampAtMs = now
 	}
 	q.mu.Unlock()
+	q.emit(snapshot)
 	if raised {
 		q.kickLoop()
 	}
@@ -844,7 +867,12 @@ func (q *Queue) applyTransferResult(id string, result TransferResult) {
 		q.mu.Unlock()
 		return
 	}
-	task.DownloadedSize += result.Downloaded
+	settled := task.DownloadedSize + result.Downloaded
+	if task.liveDownloaded > settled {
+		settled = task.liveDownloaded
+	}
+	task.DownloadedSize = settled
+	task.liveDownloaded = 0
 	if result.TotalSize > 0 {
 		task.ExpectedSize = result.TotalSize
 	}
@@ -860,7 +888,7 @@ func (q *Queue) applyTransferResult(id string, result TransferResult) {
 		&task.SpeedBytesPerSecond,
 		&task.lastSampleAtMs,
 		&task.lastSampleBytes,
-		task.DownloadedSize,
+		settled,
 		task.UpdatedAtMs,
 	)
 	snapshot := *task
@@ -999,7 +1027,7 @@ func progressRatio(task Task) float64 {
 	if task.ExpectedSize <= 0 {
 		return 0
 	}
-	ratio := float64(task.DownloadedSize) / float64(task.ExpectedSize)
+	ratio := float64(downloadedBytesOf(task)) / float64(task.ExpectedSize)
 	if ratio < 0 {
 		return 0
 	}
@@ -1024,10 +1052,129 @@ func (q *Queue) persist(task Task) {
 
 // emit 发状态变化事件（sink 为 nil 时不发）。
 func (q *Queue) emit(task Task) {
+	q.emitTask(task, false)
+}
+
+// forceEmit 发送聚合事件并跳过进度节流，仅用于父任务聚合字段刚发生关键变化。
+func (q *Queue) forceEmit(task Task) {
+	q.emitTask(task, true)
+}
+
+func (q *Queue) emitTask(task Task, force bool) {
 	if q.options.Sink == nil {
 		return
 	}
-	q.options.Sink(task, progressRatio(task))
+	event, ratio, ok := q.aggregateEvent(task)
+	if !ok {
+		return
+	}
+	if event.TaskType == TaskTypePlan {
+		q.mu.Lock()
+		shouldEmit := q.shouldEmitAggregateLocked(event, ratio)
+		if force && !shouldEmit {
+			q.markAggregateEmittedLocked(event, ratio)
+		}
+		if !shouldEmit && !force {
+			q.mu.Unlock()
+			return
+		}
+		q.mu.Unlock()
+	}
+	q.options.Sink(event, ratio)
+}
+
+// aggregateEvent 把子任务事件归并到所属计划父任务，并返回聚合后的展示状态。
+//
+// 子任务永远不直接向前端发事件：前端只展示计划父任务。父任务的持久化状态
+// 仍负责控制语义（暂停/恢复/取消），事件和视图使用由子任务推导的展示状态。
+func (q *Queue) aggregateEvent(task Task) (Task, float64, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	source, exists := q.tasks[task.ID]
+	if !exists {
+		return task, progressRatio(task), true
+	}
+	root := source
+	if source.ParentTaskID != "" {
+		parent, parentExists := q.tasks[source.ParentTaskID]
+		if !parentExists {
+			return Task{}, 0, false
+		}
+		root = parent
+	}
+	if root.TaskType != TaskTypePlan {
+		if source.ParentTaskID != "" {
+			return Task{}, 0, false
+		}
+		return *source, progressRatio(*source), true
+	}
+	children := make([]Task, 0, 8)
+	for _, candidate := range q.tasks {
+		if candidate.ParentTaskID == root.ID {
+			children = append(children, *candidate)
+		}
+	}
+	view := taskToView(*root)
+	applyPlanAggregate(&view, *root, children)
+	event := *root
+	event.State = State(view.State)
+	event.SpeedBytesPerSecond = 0
+	if view.SpeedBytesPerSecond != nil {
+		event.SpeedBytesPerSecond = *view.SpeedBytesPerSecond
+	}
+	if view.TotalBytes != nil {
+		event.ExpectedSize = *view.TotalBytes
+	}
+	event.DownloadedSize = view.DownloadedBytes
+	event.liveDownloaded = 0
+	event.UpdatedAtMs = q.now()
+	ratio := 0.0
+	if view.Progress != nil {
+		ratio = *view.Progress
+	}
+	return event, ratio, true
+}
+
+// shouldEmitAggregateLocked 判断聚合事件是否需要发送。
+//
+// 状态变化必须立即发送；同一状态下的进度按既有 250ms / 1% 规则节流。
+// 调用方必须持有 q.mu。
+func (q *Queue) shouldEmitAggregateLocked(task Task, ratio float64) bool {
+	now := q.now()
+	state := q.aggregateProgress[task.ID]
+	if state == nil {
+		q.aggregateProgress[task.ID] = &progressState{
+			lastEmitMs: now,
+			lastRatio:  ratio,
+			lastState:  task.State,
+		}
+		return true
+	}
+	if state.lastState != task.State {
+		state.lastState = task.State
+		state.lastEmitMs = now
+		state.lastRatio = ratio
+		return true
+	}
+	if now-state.lastEmitMs >= progressEmitIntervalMs || ratio-state.lastRatio >= progressEmitDelta {
+		state.lastEmitMs = now
+		state.lastRatio = ratio
+		return true
+	}
+	return false
+}
+
+// markAggregateEmittedLocked 更新聚合事件节流基线，调用方必须持有 q.mu。
+func (q *Queue) markAggregateEmittedLocked(task Task, ratio float64) {
+	now := q.now()
+	state := q.aggregateProgress[task.ID]
+	if state == nil {
+		state = &progressState{}
+		q.aggregateProgress[task.ID] = state
+	}
+	state.lastEmitMs = now
+	state.lastRatio = ratio
+	state.lastState = task.State
 }
 
 // bumpParent 在子任务进入终态后更新父任务的聚合进度。
@@ -1114,7 +1261,9 @@ func (q *Queue) bumpParent(id string) {
 
 	q.persist(snapshot)
 	if shouldEmit {
-		q.emit(snapshot)
+		// 子任务完成时，applyTransition 已先发过一次聚合事件；此时父任务的
+		// 完成计数与失败原因刚刚更新，必须强制再发一次，不能被节流吞掉。
+		q.forceEmit(snapshot)
 	}
 }
 
@@ -1447,16 +1596,22 @@ func (q *Queue) viewOf(id string) (DownloadTaskView, *Error) {
 	if !exists {
 		return DownloadTaskView{}, newInputError(ErrorCodeState, messageTaskNotFound)
 	}
-	view := taskToView(snapshot)
-	if snapshot.TaskType == TaskTypePlan {
-		applyPlanAggregate(&view, snapshot, q.childrenOf(id))
-	} else {
-		view.ArtifactCount = 1
-		if snapshot.State == StateCompleted {
-			view.CompletedCount = 1
-		}
-	}
+	view := buildTaskView(snapshot, q.childrenOf(id))
 	return view, nil
+}
+
+// buildTaskView 构造单条任务视图；计划任务额外聚合子任务字段。
+func buildTaskView(task Task, children []Task) DownloadTaskView {
+	view := taskToView(task)
+	if task.TaskType == TaskTypePlan {
+		applyPlanAggregate(&view, task, children)
+		return view
+	}
+	view.ArtifactCount = 1
+	if task.State == StateCompleted {
+		view.CompletedCount = 1
+	}
+	return view
 }
 
 // childrenOf 返回某个父任务的全部子任务快照。
@@ -1479,20 +1634,31 @@ func (q *Queue) childrenOf(parentID string) []Task {
 func applyPlanAggregate(view *DownloadTaskView, parent Task, children []Task) {
 	view.ArtifactCount = int(parent.ExpectedSize)
 	view.CompletedCount = int(parent.DownloadedSize)
+	// 父任务本身不调度也不传输，对外展示的状态与速率必须由子任务推导。
+	// 持久化的 parent.State 仍用于暂停/恢复/取消等控制语义，二者不能混用。
+	view.State = string(effectivePlanState(parent, children))
+	view.SpeedBytesPerSecond = nil
 	if len(children) == 0 {
 		view.TotalBytes = nil
 		view.DownloadedBytes = 0
 		view.Progress = nil
 		return
 	}
-	var totalBytes, downloadedBytes int64
+	var totalBytes, downloadedBytes, speedBytes int64
 	for _, child := range children {
 		if child.ExpectedSize > 0 {
 			totalBytes += child.ExpectedSize
 		}
-		if child.DownloadedSize > 0 {
-			downloadedBytes += child.DownloadedSize
+		if downloaded := downloadedBytesOf(child); downloaded > 0 {
+			downloadedBytes += downloaded
 		}
+		if child.State == StateDownloading && child.SpeedBytesPerSecond > 0 {
+			speedBytes += child.SpeedBytesPerSecond
+		}
+	}
+	if speedBytes > 0 && !IsTerminal(State(view.State)) {
+		speed := speedBytes
+		view.SpeedBytesPerSecond = &speed
 	}
 	if totalBytes > 0 {
 		view.TotalBytes = &totalBytes
@@ -1516,6 +1682,78 @@ func applyPlanAggregate(view *DownloadTaskView, parent Task, children []Task) {
 	}
 }
 
+// effectivePlanState 根据子任务推导计划父任务的展示状态。
+//
+// 父任务不参与调度，因此自己的 queued 只表示「计划已入队」。只要任一子任务
+// 正在传输，就应展示下载中；同阶段优先级以用户最关心的活动为准：
+// downloading > verifying > committing > resolving。
+func effectivePlanState(parent Task, children []Task) State {
+	if IsTerminal(parent.State) {
+		return parent.State
+	}
+	if len(children) == 0 {
+		return parent.State
+	}
+	hasQueued := false
+	hasPaused := false
+	completed, failed, cancelled := 0, 0, 0
+	active := State("")
+	setActive := func(candidate State) {
+		rank := func(state State) int {
+			switch state {
+			case StateDownloading:
+				return 4
+			case StateVerifying:
+				return 3
+			case StateCommitting:
+				return 2
+			case StateResolving:
+				return 1
+			default:
+				return 0
+			}
+		}
+		if rank(candidate) > rank(active) {
+			active = candidate
+		}
+	}
+	for _, child := range children {
+		switch child.State {
+		case StateQueued:
+			hasQueued = true
+		case StatePaused:
+			hasPaused = true
+		case StateResolving, StateDownloading, StateVerifying, StateCommitting:
+			setActive(child.State)
+		case StateCompleted:
+			completed++
+		case StateFailed:
+			failed++
+		case StateCancelled:
+			cancelled++
+		}
+	}
+	if active != "" {
+		return active
+	}
+	if hasQueued {
+		return StateQueued
+	}
+	if hasPaused {
+		return StatePaused
+	}
+	if completed+failed+cancelled == len(children) {
+		if failed > 0 {
+			return StateFailed
+		}
+		if cancelled > 0 {
+			return StateCancelled
+		}
+		return StateCompleted
+	}
+	return parent.State
+}
+
 // ClearCompleted 删除所有已结束任务（completed / failed / cancelled）及其持久化记录。
 func (q *Queue) ClearCompleted(ctx context.Context) int {
 	q.mu.Lock()
@@ -1526,6 +1764,7 @@ func (q *Queue) ClearCompleted(ctx context.Context) int {
 			delete(q.tasks, id)
 			delete(q.seq, id)
 			delete(q.progress, id)
+			delete(q.aggregateProgress, id)
 			delete(q.ownedPlans, id)
 		}
 	}
@@ -1604,37 +1843,47 @@ func (q *Queue) CancelOperation(operationID string) int {
 // List 返回任务列表（内存过滤 + 排序 + 分页）。
 func (q *Queue) List(filter DownloadTaskFilter) DownloadTaskList {
 	q.mu.Lock()
-	candidates := make([]Task, 0, len(q.tasks))
-	stateSet := make(map[string]bool, len(filter.States))
-	for _, state := range filter.States {
-		stateSet[state] = true
-	}
-	for _, task := range q.tasks {
-		if filter.ParentsOnly && task.ParentTaskID != "" {
-			continue
-		}
-		if len(stateSet) > 0 && !stateSet[string(task.State)] {
-			continue
-		}
-		if filter.VersionID != "" && task.VersionID != filter.VersionID {
-			continue
-		}
-		candidates = append(candidates, *task)
-	}
-	q.mu.Unlock()
-
-	// 计划任务的字节与速度需要子任务聚合；一次性构建索引，避免逐条加锁。
-	q.mu.Lock()
+	allTasks := make([]Task, 0, len(q.tasks))
 	childrenByParent := make(map[string][]Task, 8)
 	for _, task := range q.tasks {
+		allTasks = append(allTasks, *task)
 		if task.ParentTaskID != "" {
 			childrenByParent[task.ParentTaskID] = append(childrenByParent[task.ParentTaskID], *task)
 		}
 	}
 	q.mu.Unlock()
 
-	sortTasksForDisplay(candidates)
-	total := len(candidates)
+	stateSet := make(map[string]bool, len(filter.States))
+	for _, state := range filter.States {
+		stateSet[state] = true
+	}
+	views := make([]DownloadTaskView, 0, len(allTasks))
+	for _, task := range allTasks {
+		if filter.ParentsOnly && task.ParentTaskID != "" {
+			continue
+		}
+		if filter.VersionID != "" && task.VersionID != filter.VersionID {
+			continue
+		}
+		view := buildTaskView(task, childrenByParent[task.ID])
+		if len(stateSet) > 0 && !stateSet[view.State] {
+			continue
+		}
+		views = append(views, view)
+	}
+
+	sort.SliceStable(views, func(i, j int) bool {
+		iTerminal := IsTerminal(State(views[i].State))
+		jTerminal := IsTerminal(State(views[j].State))
+		if iTerminal != jTerminal {
+			return !iTerminal
+		}
+		if views[i].CreatedAtMs != views[j].CreatedAtMs {
+			return views[i].CreatedAtMs > views[j].CreatedAtMs
+		}
+		return views[i].ID < views[j].ID
+	})
+	total := len(views)
 	offset := filter.Offset
 	if offset < 0 {
 		offset = 0
@@ -1653,20 +1902,7 @@ func (q *Queue) List(filter DownloadTaskFilter) DownloadTaskList {
 	if end > total {
 		end = total
 	}
-	views := make([]DownloadTaskView, 0, end-offset)
-	for index := offset; index < end; index++ {
-		view := taskToView(candidates[index])
-		if candidates[index].TaskType == TaskTypePlan {
-			applyPlanAggregate(&view, candidates[index], childrenByParent[candidates[index].ID])
-		} else {
-			view.ArtifactCount = 1
-			if candidates[index].State == StateCompleted {
-				view.CompletedCount = 1
-			}
-		}
-		views = append(views, view)
-	}
-	return DownloadTaskList{Tasks: views, Total: total}
+	return DownloadTaskList{Tasks: views[offset:end], Total: total}
 }
 
 // newTaskID 生成任务标识（时间戳 + 随机后缀，避免同一毫秒碰撞）。

@@ -84,6 +84,14 @@ describe('DownloadsDrawer', () => {
     expect(screen.getByRole('alert').textContent).toContain('任务当前状态不允许取消')
   })
 
+  it('总速率累加所有任务汇报的活动速率，不依赖原始阶段文案', () => {
+    render(<DownloadsDrawer {...baseProps} tasks={[
+      task('downloading-task', 'downloading', { speedBytesPerSecond: 2048 }),
+      task('mixed-stage-task', 'verifying', { speedBytesPerSecond: 3072 }),
+    ]} />)
+    expect(screen.getByText('下载总速率: 5.0 KB/s')).toBeTruthy()
+  })
+
   it('已下载的计划不会覆盖 Forge 处理阶段，实例取消不调用单个下载的取消', () => {
     const cancelInstall = vi.fn()
     const cancelDownload = vi.fn()

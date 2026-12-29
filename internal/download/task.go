@@ -347,6 +347,13 @@ type Task struct {
 	// SpeedBytesPerSecond 为最近一次采样得到的瞬时速度（仅内存）。
 	SpeedBytesPerSecond int64
 
+	// liveDownloaded 为传输层最近一次报告的当前文件累计字节（仅内存）。
+	//
+	// 它与持久化的 DownloadedSize 分开：进度回调发生在单文件下载过程中，
+	// 而 DownloadedSize 只在 Transfer 成功返回时结算。视图取两者较大值，
+	// 避免大文件下载期间进度和速率一直为 0，也避免完成时重复累加。
+	liveDownloaded int64
+
 	// lastSampleAtMs / lastSampleBytes 是速度采样的内部基线。
 	lastSampleAtMs  int64
 	lastSampleBytes int64
@@ -531,7 +538,7 @@ func taskToView(task Task) DownloadTaskView {
 		ID:              task.ID,
 		Title:           task.Title(),
 		State:           string(task.State),
-		DownloadedBytes: task.DownloadedSize,
+		DownloadedBytes: downloadedBytesOf(task),
 		OperationID:     task.OperationID,
 		CreatedAtMs:     task.CreatedAtMs,
 		UpdatedAtMs:     task.UpdatedAtMs,
@@ -544,7 +551,7 @@ func taskToView(task Task) DownloadTaskView {
 	if task.ExpectedSize > 0 {
 		total := task.ExpectedSize
 		view.TotalBytes = &total
-		progress := float64(task.DownloadedSize) / float64(task.ExpectedSize)
+		progress := float64(downloadedBytesOf(task)) / float64(task.ExpectedSize)
 		if progress < 0 {
 			progress = 0
 		}
@@ -561,6 +568,17 @@ func taskToView(task Task) DownloadTaskView {
 		}
 	}
 	return view
+}
+
+// downloadedBytesOf 返回任务当前已落盘的可信进度。
+//
+// 运行中的传输只更新内存 liveDownloaded；成功结算后才写入 DownloadedSize。
+// 两者取较大值可同时覆盖「正在下载的大文件」与「已完成/已持久化」两类任务。
+func downloadedBytesOf(task Task) int64 {
+	if task.liveDownloaded > task.DownloadedSize {
+		return task.liveDownloaded
+	}
+	return task.DownloadedSize
 }
 
 // sortTasksForDisplay 按「未结束优先、创建时间倒序」排序，供列表接口使用。

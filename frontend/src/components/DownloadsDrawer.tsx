@@ -98,9 +98,12 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
     onCancelRuntimeInstall(taskId);
   };
 
-  const totalSpeed = tasks
-    .filter((task) => task.rawState === 'downloading')
-    .reduce((sum, task) => sum + (task.speedBytesPerSecond ?? 0), 0);
+  // 只累加后端明确给出的活动速率；不对原始阶段再筛选，避免聚合阶段与
+  // 传输阶段交错时漏掉仍在传输的任务。
+  const totalSpeed = tasks.reduce(
+    (sum, task) => sum + Math.max(0, task.speedBytesPerSecond ?? 0),
+    0,
+  );
 
   if (!isOpen) return null;
 
