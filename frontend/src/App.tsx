@@ -138,6 +138,11 @@ export default function App() {
   const [detailInstance, setDetailInstance] = useState<Instance | null>(null);
   /** 模组工坊当前展示的内容类别；从实例详情页签跳转时同步。 */
   const [hubKind, setHubKind] = useState<ContentKind>('mod');
+  /**
+   * 模组工坊的目标实例 id：从某个实例详情跳转时显式指定，
+   * 不修改全局当前实例；为 null 时沿用当前选中实例。
+   */
+  const [modsTargetInstanceId, setModsTargetInstanceId] = useState<string | null>(null);
   const [pendingDeleteInstance, setPendingDeleteInstance] = useState<Instance | null>(null);
   /** 等待确认的批量移入回收站实例 ID；空数组表示没有待确认操作。 */
   const [pendingBatchDeleteIds, setPendingBatchDeleteIds] = useState<string[]>([]);
@@ -250,6 +255,11 @@ export default function App() {
   const currentInstance = instances.find((i) => i.id === instancesState.selectedId) || instances[0];
   // 选中 id 可能因删除/重载失效；对外一律使用实际回退后的实例 id，避免高亮与内容不一致。
   const currentInstanceId = currentInstance?.id ?? '';
+  // 模组工坊优先使用显式目标实例；目标已被删除时回退到当前实例。
+  const modsTargetInstance = modsTargetInstanceId
+    ? instances.find((i) => i.id === modsTargetInstanceId)
+    : undefined;
+  const modsInstance = modsTargetInstance ?? currentInstance;
   /** 最近一次启动状态所属实例：控制台标题与日志必须对齐同一实例，不能跟着当前选中实例跑。 */
   const launchInstance = launchProcess.status?.instanceId
     ? instances.find((item) => item.id === launchProcess.status?.instanceId)
@@ -472,6 +482,7 @@ export default function App() {
       try {
         await instanceService.remove(target.id);
         if (detailInstance?.id === target.id) setDetailInstance(null);
+        if (modsTargetInstanceId === target.id) setModsTargetInstanceId(null);
         await instancesState.reload();
         void groupsState.reload();
         showToast('已移入实例回收站，可随时还原。');
@@ -609,8 +620,16 @@ export default function App() {
   /** 从实例详情的内容页签跳到模组工坊，并预选对应类别。 */
   const handleOpenContentHub = (kind: ContentKind) => {
     setHubKind(kind);
+    // 绑定到发起跳转的实例，而不是全局当前选中实例。
+    setModsTargetInstanceId(detailInstance?.id ?? null);
     setDetailInstance(null);
     setCurrentTab('mods');
+  };
+
+  /** 直接点击侧栏导航进入模组工坊时清除显式目标，恢复沿用当前选中实例。 */
+  const handleSelectTab = (tab: NavTab) => {
+    if (tab === 'mods') setModsTargetInstanceId(null);
+    setCurrentTab(tab);
   };
 
   // Manage Java Runtimes：安装走真实下载（Azul Zulu 元数据 + SHA-256 校验），
@@ -735,7 +754,7 @@ export default function App() {
       <div className="flex-1 flex overflow-hidden relative">
         <Sidebar
           currentTab={currentTab}
-          onSelectTab={setCurrentTab}
+          onSelectTab={handleSelectTab}
           currentAccount={currentAccount}
           onOpenAccountModal={() => setAccountModalOpen(true)}
           activeInstance={currentInstance}
@@ -814,10 +833,10 @@ export default function App() {
             />
           )}
 
-          {currentTab === 'mods' && currentInstance && (
+          {currentTab === 'mods' && modsInstance && (
             <ModsHubView
-              key={currentInstance.id}
-              currentInstance={currentInstance}
+              key={modsInstance.id}
+              currentInstance={modsInstance}
               initialKind={hubKind}
             />
           )}
