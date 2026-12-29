@@ -93,7 +93,6 @@ export default function App() {
   const instancesState = useInstances();
   const groupsState = useInstanceGroups();
   const instances = instancesState.instances;
-  const currentInstanceId = instancesState.selectedId;
   // 账号改为真实后端：列表、当前账号、登录流程全部来自 AccountService（凭证不出后端）。
   const accountsState = useAccounts();
   // 设置改为走后端持久化：主题与下载线路会真正写进设置库，其余字段仅本次运行有效。
@@ -246,7 +245,9 @@ export default function App() {
     showToast(nextTheme === 'light' ? '已切换为明亮界面 (Light Theme)' : '已切换为暗黑界面 (Dark Theme)');
   };
 
-  const currentInstance = instances.find((i) => i.id === currentInstanceId) || instances[0];
+  const currentInstance = instances.find((i) => i.id === instancesState.selectedId) || instances[0];
+  // 选中 id 可能因删除/重载失效；对外一律使用实际回退后的实例 id，避免高亮与内容不一致。
+  const currentInstanceId = currentInstance?.id ?? '';
   /** 最近一次启动状态所属实例：控制台标题与日志必须对齐同一实例，不能跟着当前选中实例跑。 */
   const launchInstance = launchProcess.status?.instanceId
     ? instances.find((item) => item.id === launchProcess.status?.instanceId)
@@ -422,7 +423,7 @@ export default function App() {
    */
   const handleLaunchFromInstanceMenu = async (inst: Instance) => {
     try {
-      await launchInstanceFromMenu(inst, instancesState.selectedId, instancesState.select, startInstanceGame);
+      await launchInstanceFromMenu(inst, currentInstanceId, instancesState.select, startInstanceGame);
     } catch (cause) {
       reportError(cause);
     }
