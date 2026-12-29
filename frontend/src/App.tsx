@@ -905,6 +905,8 @@ export default function App() {
           groups={groupsState.groups}
           defaultGroup={groupsState.defaultGroup}
           onOpenContentHub={handleOpenContentHub}
+          running={launchActive && launchProcess.status?.instanceId === detailInstance.id}
+          totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
         />
       )}
 
