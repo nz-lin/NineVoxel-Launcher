@@ -164,7 +164,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           {/* View mode toggle */}
           <div className="flex items-center bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 p-1 rounded-xl text-xs shadow-xs">
             <button
+              type="button"
               onClick={() => setViewMode('grouped')}
+              aria-pressed={viewMode === 'grouped'}
               className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                 viewMode === 'grouped' ? 'bg-slate-100 dark:bg-neutral-800 text-slate-900 dark:text-white font-bold' : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
               }`}
@@ -174,7 +176,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               <span>按分组</span>
             </button>
             <button
+              type="button"
               onClick={() => setViewMode('grid')}
+              aria-pressed={viewMode === 'grid'}
               className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                 viewMode === 'grid' ? 'bg-slate-100 dark:bg-neutral-800 text-slate-900 dark:text-white font-bold' : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
               }`}
@@ -501,7 +505,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           ) : (
             <button
               onClick={() => onSelectCurrent(inst)}
-              className="opacity-0 group-hover:opacity-100 text-[10px] text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 border border-slate-200 dark:border-neutral-700 transition-all shrink-0 cursor-pointer"
+              className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 text-[10px] text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 border border-slate-200 dark:border-neutral-700 transition-all shrink-0 cursor-pointer"
             >
               设为当前
             </button>

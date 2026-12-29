@@ -1,5 +1,5 @@
 import ninevoxelHero from '../assets/images/ninevoxel_hero_bg_1793533498523.jpg';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { formatJavaRequirement } from '../utils/javaRequirement';
 import {
   Play,
@@ -104,6 +104,26 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
   onRepairInstance
 }) => {
   const [selectorOpen, setSelectorOpen] = useState(false);
+  const selectorRef = useRef<HTMLDivElement>(null);
+
+  // 下拉选择器支持 Esc 与点击外部关闭，避免只能再次点击触发按钮收起。
+  useEffect(() => {
+    if (!selectorOpen) return undefined;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (selectorRef.current && !selectorRef.current.contains(event.target as Node)) {
+        setSelectorOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectorOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [selectorOpen]);
 
   // 实例跟随全局内存时 memoryMb 为 0，显示全局值并标注来源。
   const memoryDisplay = resolveMemoryDisplay({
@@ -220,10 +240,13 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
 
         {/* Top Floating Selector Overlay */}
         <div className="absolute top-5 left-8 z-30">
-          <div className="relative">
+          <div ref={selectorRef} className="relative">
             <button
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded={selectorOpen}
               onClick={() => setSelectorOpen(!selectorOpen)}
-              className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-white/90 dark:bg-neutral-900/80 hover:bg-white dark:hover:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 backdrop-blur-md text-xs text-slate-800 dark:text-neutral-200 transition-all shadow-md group cursor-pointer"
+              className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-white/90 dark:bg-neutral-900/80 hover:bg-white dark:hover:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 backdrop-blur-md text-xs text-slate-800 dark:text-neutral-200 transition-all shadow-md group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
             >
               <span className="text-base">{currentInstance.icon}</span>
               <span className="font-semibold text-slate-900 dark:text-neutral-100">{currentInstance.name}</span>
@@ -472,8 +495,17 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
               return (
                 <div
                   key={inst.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSelected}
                   onClick={() => onSelectInstance(inst)}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer text-left flex flex-col justify-between ${
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onSelectInstance(inst);
+                    }
+                  }}
+                  className={`p-3.5 rounded-xl border transition-all cursor-pointer text-left flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                     isSelected
                       ? 'bg-white dark:bg-neutral-900 border-emerald-500/60 shadow-md shadow-emerald-500/10'
                       : 'bg-white/80 dark:bg-neutral-900/40 hover:bg-white dark:hover:bg-neutral-900/80 border-slate-200 dark:border-neutral-800/80 hover:border-slate-300 dark:hover:border-neutral-700 shadow-xs'
