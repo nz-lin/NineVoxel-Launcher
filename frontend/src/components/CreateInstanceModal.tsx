@@ -97,8 +97,9 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
         icon,
         memoryMode,
         memoryMb: memoryMode === 'custom' ? memoryMb : globalMemoryMb,
-        jvmMode: 'custom',
-        jvmArgs: '-XX:+UseG1GC',
+        // 新建实例默认跟随全局 JVM 预设，避免写死参数覆盖设置页选择的 Aikar / ZGC 等预设。
+        jvmMode: 'global',
+        jvmArgs: '',
         javaMode: 'global',
         description: '',
         isFavorite: false,
