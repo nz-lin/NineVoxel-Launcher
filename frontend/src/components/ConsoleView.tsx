@@ -5,7 +5,9 @@ import {
   Trash2,
   Search,
   RefreshCw,
-  Loader2
+  Loader2,
+  Check,
+  AlertCircle
 } from 'lucide-react';
 import { Instance } from '../types/launcher';
 import { useGameLog } from '../hooks/useGameLog';
@@ -25,7 +27,12 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   const [filterLevel, setFilterLevel] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [autoScroll, setAutoScroll] = useState(true);
-  const [copied, setCopied] = useState(false);
+  /** 复制结果反馈：null 无反馈，copied 成功，error 失败。 */
+  const [copyStatus, setCopyStatus] = useState<'copied' | 'error' | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+  }, []);
 
   // 真实游戏进程输出：快照恢复 + 增量事件，最新一条在最下方。
   const gameLog = useGameLog(launchId);
@@ -50,11 +57,19 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   const reloadLogs = () => {
     void gameLog.reload();
   };
-  const copyAllLogs = () => {
+  const copyAllLogs = async () => {
     const text = logs.map(l => `[${l.timestamp}] [${l.source}/${l.level}]: ${l.message}`).join('\n');
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyStatus('copied');
+    } catch {
+      setCopyStatus('error');
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      setCopyStatus(null);
+    }, 2000);
   };
 
   return (
@@ -94,12 +109,22 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
 
           {/* Copy Logs */}
           <button
-            onClick={copyAllLogs}
-            className="p-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
-            title="复制全部日志"
+            type="button"
+            onClick={() => void copyAllLogs()}
+            className="p-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+            title={copyStatus === 'copied' ? '已复制全部日志' : copyStatus === 'error' ? '复制失败，请重试' : '复制全部日志'}
+            aria-label={copyStatus === 'copied' ? '已复制全部日志' : copyStatus === 'error' ? '复制失败' : '复制全部日志'}
+            disabled={logs.length === 0}
           >
-            <Copy className="w-3.5 h-3.5" />
+            {copyStatus === 'copied'
+              ? <Check className="w-3.5 h-3.5 text-emerald-500" />
+              : copyStatus === 'error'
+                ? <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+                : <Copy className="w-3.5 h-3.5" />}
           </button>
+          <span role="status" aria-live="polite" className={`text-[11px] ${copyStatus === 'error' ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'}`}>
+            {copyStatus === 'copied' ? '已复制全部日志' : copyStatus === 'error' ? '复制失败' : ''}
+          </span>
 
           {/* 只清空当前界面；后端 game-*.log 不会被删除。 */}
           <button
