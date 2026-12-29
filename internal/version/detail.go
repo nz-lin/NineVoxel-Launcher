@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/libresolve"
 )
 
 // 解析限制与继承深度上限。
@@ -590,27 +591,52 @@ func mergeInstallParent(child *installMergedVersion, parent *installVersionJSON)
 	child.Libraries = appendLibraries(child.Libraries, parent.Libraries)
 }
 
-// appendLibraries 把父版本的库追加到子版本库列表末尾，坐标相同者跳过。
+// appendLibraries 按统一规则合并继承链上的库。
+//
+// 身份同时包含 groupId:artifactId、载荷种类（普通库/旧式 natives 声明）与
+// 平台规则：同一身份的高版本替换低版本；同版本但载荷不同（例如同一坐标的
+// 普通 jar 与 natives 条目）两者都保留。旧实现按 name 完全去重，会把父版本
+// 中带 natives 的第二个条目丢掉，导致实例安装时从未下载与解压 natives。
 func appendLibraries(child, parent []installLibraryJSON) []installLibraryJSON {
 	merged := make([]installLibraryJSON, 0, len(child)+len(parent))
-	merged = append(merged, cloneLibraries(child)...)
-
-	seen := make(map[string]bool, len(child))
 	for _, lib := range child {
-		if lib.Name != "" {
-			seen[lib.Name] = true
-		}
+		merged = upsertInstallLibrary(merged, lib)
 	}
 	for _, lib := range parent {
-		if lib.Name != "" && seen[lib.Name] {
-			continue
-		}
-		merged = append(merged, cloneLibraries([]installLibraryJSON{lib})...)
-		if lib.Name != "" {
-			seen[lib.Name] = true
-		}
+		merged = upsertInstallLibrary(merged, lib)
 	}
 	return merged
+}
+
+// upsertInstallLibrary 把一条库按变体身份裁决后写入结果。
+func upsertInstallLibrary(list []installLibraryJSON, incoming installLibraryJSON) []installLibraryJSON {
+	if strings.TrimSpace(incoming.Name) == "" {
+		return append(list, cloneLibraries([]installLibraryJSON{incoming})...)
+	}
+	key := installLibraryVariantKey(incoming)
+	incomingVersion := libresolve.ParseCoordinate(incoming.Name).Version
+	for index := range list {
+		if strings.TrimSpace(list[index].Name) == "" || installLibraryVariantKey(list[index]) != key {
+			continue
+		}
+		existingVersion := libresolve.ParseCoordinate(list[index].Name).Version
+		comparison := libresolve.CompareVersions(incomingVersion, existingVersion)
+		if comparison > 0 {
+			list[index] = cloneLibraries([]installLibraryJSON{incoming})[0]
+		}
+		// 同版本保留先出现的条目：继承链里子版本先于父版本。
+		return list
+	}
+	return append(list, cloneLibraries([]installLibraryJSON{incoming})...)
+}
+
+func installLibraryVariantKey(lib installLibraryJSON) string {
+	payload := "plain"
+	if len(lib.Natives) > 0 {
+		payload = "natives"
+	}
+	rules, _ := json.Marshal(lib.Rules)
+	return libresolve.VariantKey(lib.Name, payload, libresolve.RulesKey(rules))
 }
 
 // downloadsClient 返回版本级客户端 jar 的下载描述；缺失时返回 nil。

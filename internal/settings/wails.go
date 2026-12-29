@@ -135,6 +135,9 @@ type SnapshotDTO struct {
 	// LaunchCloseOnLaunch 对应 `launch.closeOnLaunch`。
 	LaunchCloseOnLaunch bool `json:"launchCloseOnLaunch"`
 
+	// LaunchSkipFileCheck 对应 `launch.skipFileCheck`：启动前跳过文件检查。
+	LaunchSkipFileCheck bool `json:"launchSkipFileCheck"`
+
 	// UpdatedAtMs 为最近一次写入时间（UTC Unix 毫秒）；从未写入时为 0。
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 
@@ -214,6 +217,7 @@ func toDTO(source SettingsSnapshot) SnapshotDTO {
 		LaunchResolutionWidth:  source.LaunchResolutionWidth,
 		LaunchResolutionHeight: source.LaunchResolutionHeight,
 		LaunchCloseOnLaunch:    source.LaunchCloseOnLaunch,
+		LaunchSkipFileCheck:    source.LaunchSkipFileCheck,
 		UpdatedAtMs:            source.UpdatedAtMs,
 		Enabled:                source.Enabled,
 		StorageKind:            source.StorageKind,

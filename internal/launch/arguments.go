@@ -1157,19 +1157,33 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	// 否则 JVM 会先加载未打补丁的原版类导致 Forge 转换器报错。NeoForge 的补丁
 	// 客户端放在原版之后，由 FML 识别生产环境并屏蔽原版；universal 补在库末尾。
 	classPathEntries := make([]string, 0, len(merged.Libraries)+2)
-	libraryEntries := make([]string, 0, len(merged.Libraries))
 	missingLibraries := make([]string, 0, 8)
+	seenClassPath := make(map[string]struct{}, len(merged.Libraries)+2)
+	addClassPath := func(entry string) {
+		if strings.TrimSpace(entry) == "" {
+			return
+		}
+		key := filepath.Clean(entry)
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if _, exists := seenClassPath[key]; exists {
+			return
+		}
+		seenClassPath[key] = struct{}{}
+		classPathEntries = append(classPathEntries, entry)
+	}
 
 	runtimeClasspath := resolveLoaderRuntimeClasspath(resourceRoot, merged)
 	clientJarPath := resolveClientJarPath(resourceRoot, merged)
 	if runtimeClasspath.PatchedClient != "" && !runtimeClasspath.PatchedAfterVanilla {
-		classPathEntries = append(classPathEntries, runtimeClasspath.PatchedClient)
+		addClassPath(runtimeClasspath.PatchedClient)
 	}
 	if clientJarPath != "" && clientJarPath != runtimeClasspath.PatchedClient {
-		classPathEntries = append(classPathEntries, clientJarPath)
+		addClassPath(clientJarPath)
 	}
 	if runtimeClasspath.PatchedClient != "" && runtimeClasspath.PatchedAfterVanilla {
-		classPathEntries = append(classPathEntries, runtimeClasspath.PatchedClient)
+		addClassPath(runtimeClasspath.PatchedClient)
 	}
 
 	// 依赖库：只加入已存在的文件；缺失的记入 warning（相对路径摘要，不含绝对路径）。
@@ -1198,13 +1212,14 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 				// 已在普通库之前按补丁客户端处理，不能再作为普通库追加一次。
 				continue
 			}
-			libraryEntries = append(libraryEntries, absolute)
+			addClassPath(absolute)
 			continue
 		}
 		missingLibraries = append(missingLibraries, relative)
 	}
-	classPathEntries = append(classPathEntries, libraryEntries...)
-	classPathEntries = append(classPathEntries, runtimeClasspath.ExtraLibraries...)
+	for _, entry := range runtimeClasspath.ExtraLibraries {
+		addClassPath(entry)
+	}
 
 	// classpath 为空即无法启动（连客户端 JAR 都没有）。
 	if len(classPathEntries) == 0 {
@@ -1278,6 +1293,16 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	// 4. JVM 参数：新格式 `arguments.jvm`；旧格式无 JVM 参数（JVM 参数由启动器自身提供）。
 	jvmParts, warnings, unresolved := expandArguments(
 		decodeArgumentElements(merged.JVMMajorArguments), argumentSourceArgumentsJVM, table, warnings, unresolved)
+	// Forge/NeoForge 的 BootstrapLauncher 用 -DignoreList 排除原版客户端 jar，
+	// 避免原版模块与补丁客户端模块重复导出同一个包。官方 manifest 常写成
+	// ${version_name}.jar，但继承版本的客户端 jar 实际是 versions/<mc>/<mc>.jar；
+	// 这里把真实文件名补进 ignoreList，不需要改变其它参数。
+	jvmParts = appendClientJarToIgnoreList(jvmParts, clientJarPath)
+	// NeoForge 21.1–21.8 的客户端补丁产物名为 neoforge-<ver>-client.jar，
+	// BootstrapLauncher 会把 classpath 上它和 universal 也按自动模块加入，
+	// 与 FML 自己创建的 minecraft/neoforge 模块重复。官方这些版本的
+	// ignoreList 通常已包含 neoforge-；继承版本生成的清单漏写时补上。
+	jvmParts = appendNeoForgeIgnorePrefix(jvmParts, classPathEntries)
 
 	// 5. 游戏参数：新格式优先；旧格式仅在没有任何新格式游戏参数时使用。
 	//
@@ -1328,9 +1353,16 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	for _, item := range additionalJvmArgs {
 		jvmParts = append(jvmParts, ArgumentPart{Value: item, Source: argumentSourceLauncher})
 	}
+	// 旧版 LaunchWrapper/FML（1.6.x 等）需要知道真实客户端 jar 路径，并忽略
+	// 安装器重新打包造成的签名/补丁差异；缺少 minecraft.client.jar 时 FML
+	// 会把原版 jar 误判为损坏并报 ClientBrandRetriever 未关联。
+	jvmParts = appendLegacyFmlJvmProperties(jvmParts, merged.MainClass, clientJarPath)
 	for _, item := range additionalGameArgs {
 		gameParts = append(gameParts, ArgumentPart{Value: item, Source: argumentSourceLauncher})
 	}
+	// Forge 1.7.2 在 Java 8u20+ 上会在 FML 排序 tweaker 时触发 CME。
+	// 追加一个引导 tweaker，把不安全排序替换为不改 modCount 的实现。
+	gameParts = appendLegacyForgeSortingTweak(gameParts, merged)
 
 	// 7. 离线占位身份提示（D-5 要求 UI 明示非登录）。
 	warnings = append(warnings, ArgumentWarning{
@@ -1369,7 +1401,7 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 		UnresolvedPlaceholders: unresolved,
 		SafeToLaunch:           safeToLaunch,
 	}
-	if legacyAppletWindowVersion(merged) {
+	if legacyAppletWindowVersion(merged) || legacyForgeWindowResizeVersion(merged) {
 		widthText, heightText := resolutionOverrideValues(additionalGameArgs)
 		width, _ := strconv.Atoi(widthText)
 		height, _ := strconv.Atoi(heightText)
@@ -1379,12 +1411,57 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 		if height <= 0 {
 			height = defaultResolutionHeight
 		}
-		plan.LegacyAppletWindow = &LegacyAppletWindowSpec{
-			Width: width, Height: height, Maximized: hasArgumentFlag(additionalGameArgs, "--fullscreen"),
+		maximized := hasArgumentFlag(additionalGameArgs, "--fullscreen")
+		if legacyAppletWindowVersion(merged) {
+			plan.LegacyAppletWindow = &LegacyAppletWindowSpec{
+				Width: width, Height: height, Maximized: maximized,
+			}
+		}
+		if legacyForgeWindowResizeVersion(merged) {
+			plan.LegacyWindowResize = &LegacyWindowResizeSpec{
+				Width: width, Height: height, Maximized: maximized,
+			}
 		}
 	}
 
 	return plan, nil
+}
+
+const legacyForgeSortingBootstrap = "com.ninezhou.ninevoxel.legacyfix.LegacySortBootstrap"
+
+// appendLegacyForgeSortingTweak 为 Forge 1.7.2 追加安全排序 tweaker。
+//
+// 只匹配 LaunchWrapper 主类与 1.7.2-forge-* 版本 id；新版 Forge 已修复该排序
+// 问题，不应改变它们的 tweak 列表。
+func appendLegacyForgeSortingTweak(parts []ArgumentPart, merged *mergedVersion) []ArgumentPart {
+	if merged == nil || strings.TrimSpace(merged.MainClass) != "net.minecraft.launchwrapper.Launch" {
+		return parts
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(merged.ID)), "1.7.2-forge-") {
+		return parts
+	}
+	for _, part := range parts {
+		if strings.TrimSpace(part.Value) == legacyForgeSortingBootstrap {
+			return parts
+		}
+	}
+	return append(parts,
+		ArgumentPart{Value: "--tweakClass", Source: argumentSourceLauncher},
+		ArgumentPart{Value: legacyForgeSortingBootstrap, Source: argumentSourceLauncher},
+	)
+}
+
+// legacyForgeWindowResizeVersion 判断是否为忽略 --width/--height、但又必须保留
+// LaunchWrapper/FML 启动链的旧 Forge 版本。
+//
+// 1.5.2 Forge 的主类是 Launch，FMLTweaker 最终启动 Minecraft#main；它内部
+// 创建固定 854×480 的 AWT Frame。不能套用原版 Applet 包装器（会绕过 FML），
+// 因此由引导器在同一 JVM 中调整游戏窗口客户区。
+func legacyForgeWindowResizeVersion(merged *mergedVersion) bool {
+	if merged == nil || strings.TrimSpace(merged.MainClass) != "net.minecraft.launchwrapper.Launch" {
+		return false
+	}
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(merged.ID)), "1.5.2-forge-")
 }
 
 // legacyAppletWindowVersion 判断是否为需要 Applet 包装窗口的原版旧版本。
@@ -1395,7 +1472,131 @@ func legacyAppletWindowVersion(merged *mergedVersion) bool {
 	if merged == nil || len(merged.GameArguments) > 0 || len(merged.JVMMajorArguments) > 0 || merged.MinecraftArguments == "" {
 		return false
 	}
-	return merged.ID == "1.4.7" || merged.ID == "1.5.2"
+	return legacyAppletWindowVersions[merged.ID]
+}
+
+// legacyAppletWindowVersions 是入口仍不解析 --width/--height 的原版正式版本。
+// 1.6.4 起入口已解析宽高，不能仅按参数格式放宽。
+var legacyAppletWindowVersions = map[string]bool{
+	"1.0":   true,
+	"1.1":   true,
+	"1.2.1": true,
+	"1.2.2": true,
+	"1.2.3": true,
+	"1.2.4": true,
+	"1.2.5": true,
+	"1.3.1": true,
+	"1.3.2": true,
+	"1.4.2": true,
+	"1.4.4": true,
+	"1.4.5": true,
+	"1.4.6": true,
+	"1.4.7": true,
+	"1.5.1": true,
+	"1.5.2": true,
+}
+
+// appendNeoForgeIgnorePrefix 在 classpath 含 neoforge- 开头的 jar 时，把
+// "neoforge-" 补进已经存在的 -DignoreList。
+//
+// 仅检查文件名的固定前缀：Forge 版本的 classpath 不含这类文件，不会受影响。
+// ignoreList 已包含该前缀时保持原样，不重复追加。
+func appendNeoForgeIgnorePrefix(parts []ArgumentPart, classPath []string) []ArgumentPart {
+	if len(parts) == 0 || len(classPath) == 0 {
+		return parts
+	}
+	hasNeoForgeJar := false
+	for _, entry := range classPath {
+		name := strings.ToLower(filepath.Base(strings.TrimSpace(entry)))
+		if strings.HasPrefix(name, "neoforge-") {
+			hasNeoForgeJar = true
+			break
+		}
+	}
+	if !hasNeoForgeJar {
+		return parts
+	}
+	for index := range parts {
+		value := strings.TrimSpace(parts[index].Value)
+		if !strings.HasPrefix(value, "-DignoreList=") {
+			continue
+		}
+		items := strings.Split(strings.TrimPrefix(value, "-DignoreList="), ",")
+		found := false
+		for _, item := range items {
+			if strings.EqualFold(strings.TrimSpace(item), "neoforge-") {
+				found = true
+				break
+			}
+		}
+		if found {
+			continue
+		}
+		parts[index].Value = value + ",neoforge-"
+	}
+	return parts
+}
+
+// appendLegacyFmlJvmProperties 为旧版 LaunchWrapper/FML 补上客户端 jar 路径与
+// 忽略签名/补丁差异的标准属性。
+//
+// 只针对 net.minecraft.launchwrapper.Launch 主类：现代版本由各自的启动器
+// 提供这些信息，不应多塞参数。已有同名属性时保持用户值不变。
+func appendLegacyFmlJvmProperties(parts []ArgumentPart, mainClass, clientJarPath string) []ArgumentPart {
+	if strings.TrimSpace(mainClass) != "net.minecraft.launchwrapper.Launch" {
+		return parts
+	}
+	required := make([]string, 0, 3)
+	if path := strings.TrimSpace(clientJarPath); path != "" {
+		required = append(required, "-Dminecraft.client.jar="+filepath.Clean(path))
+	}
+	required = append(required,
+		"-Dfml.ignoreInvalidMinecraftCertificates=true",
+		"-Dfml.ignorePatchDiscrepancies=true",
+	)
+	for _, argument := range required {
+		prefix := argument
+		if equals := strings.Index(argument, "="); equals >= 0 {
+			prefix = argument[:equals+1]
+		}
+		if hasJvmArgumentPrefix(parts, prefix) {
+			continue
+		}
+		parts = append(parts, ArgumentPart{Value: argument, Source: argumentSourceLauncher})
+	}
+	return parts
+}
+
+// appendClientJarToIgnoreList 把真实客户端 jar 文件名补进 -DignoreList。
+//
+// 只修改已经存在的 ignoreList 参数；普通版本没有该参数时保持原样。
+func appendClientJarToIgnoreList(parts []ArgumentPart, clientJarPath string) []ArgumentPart {
+	if clientJarPath == "" || len(parts) == 0 {
+		return parts
+	}
+	name := filepath.Base(filepath.Clean(clientJarPath))
+	if name == "" || name == "." {
+		return parts
+	}
+	for index := range parts {
+		value := strings.TrimSpace(parts[index].Value)
+		if !strings.HasPrefix(value, "-DignoreList=") {
+			continue
+		}
+		items := strings.Split(strings.TrimPrefix(value, "-DignoreList="), ",")
+		found := false
+		for _, item := range items {
+			if strings.EqualFold(strings.TrimSpace(item), name) {
+				found = true
+				break
+			}
+		}
+		if found {
+			continue
+		}
+		parts[index].Value = value + "," + name
+	}
+	return parts
 }
 
 // hasArgumentFlag 判断已校验的附加参数是否包含某个独立开关。

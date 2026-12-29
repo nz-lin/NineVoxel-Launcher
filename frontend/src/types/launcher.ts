@@ -282,4 +282,6 @@ export interface LauncherSettings {
   jvmPreset: 'standard' | 'aikar' | 'zgc' | 'shenandoah';
   enableDiscordRPC: boolean;
   closeOnLaunch: boolean;
+  /** 启动前跳过实例文件检查，直接尝试启动。 */
+  skipFileCheck: boolean;
 }

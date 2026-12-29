@@ -77,6 +77,7 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     resolutionWidth: snapshot.launchResolutionWidth,
     resolutionHeight: snapshot.launchResolutionHeight,
     closeOnLaunch: snapshot.launchCloseOnLaunch,
+    skipFileCheck: snapshot.launchSkipFileCheck,
   };
 }
 
@@ -138,6 +139,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     resolutionWidth: number;
     resolutionHeight: number;
     closeOnLaunch: boolean;
+    skipFileCheck: boolean;
   } | null>(null);
   // 串行化写入：设置项连续变化时按顺序落盘，避免后发先至覆盖。
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -165,6 +167,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
           resolutionWidth: snapshot.launchResolutionWidth,
           resolutionHeight: snapshot.launchResolutionHeight,
           closeOnLaunch: snapshot.launchCloseOnLaunch,
+          skipFileCheck: snapshot.launchSkipFileCheck,
         };
       } catch {
         // 读取失败时保留初始值，界面不提示「已保存」；错误由调用方的
@@ -263,6 +266,11 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         await updateSingleSetting(SETTINGS_KEY.launchCloseOnLaunch, next.closeOnLaunch)
       })
     }
+    if (previous === null || previous.skipFileCheck !== next.skipFileCheck) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchSkipFileCheck, next.skipFileCheck)
+      })
+    }
 
     if (tasks.length === 0) {
       return;
@@ -288,6 +296,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
           resolutionWidth: next.resolutionWidth,
           resolutionHeight: next.resolutionHeight,
           closeOnLaunch: next.closeOnLaunch,
+          skipFileCheck: next.skipFileCheck,
         };
         // 写入确实成功才打时间戳；界面据此提示「已自动保存」，
         // 失败时不会走到这里（异常被下面的 catch 接住）。

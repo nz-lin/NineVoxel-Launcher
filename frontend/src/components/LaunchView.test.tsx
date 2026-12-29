@@ -52,6 +52,9 @@ interface RenderOptions {
   onRetryInstall?: (instance: Instance) => void
   onLaunchGame?: () => void
   onNavigateTab?: (tab: string) => void
+  launchError?: string | null
+  onDismissLaunchError?: () => void
+  onRepairInstance?: (instance: Instance) => void
 }
 
 function renderLaunch(overrides: Partial<Instance> = {}, options: RenderOptions = {}) {
@@ -67,7 +70,9 @@ function renderLaunch(overrides: Partial<Instance> = {}, options: RenderOptions 
       onForceStopGame={vi.fn()}
       launchState={options.launchState ?? ''}
       launchInstanceId={options.launchInstanceId ?? ''}
-      launchError={null}
+      launchError={options.launchError ?? null}
+      onDismissLaunchError={options.onDismissLaunchError}
+      onRepairInstance={options.onRepairInstance}
       onNavigateTab={options.onNavigateTab ?? vi.fn()}
       onOpenFolder={vi.fn()}
       locallyPreparing={options.locallyPreparing ?? false}
@@ -93,7 +98,7 @@ describe('LaunchView 启动按钮状态', () => {
   })
 
   it.each([
-    ['resolving_runtime', '正在校验实例文件…'],
+    ['resolving_runtime', '正在检查并补全实例文件…'],
     ['building_arguments', '正在准备 Java 与启动参数…'],
     ['starting_process', '正在启动游戏进程…'],
     ['preparing', '正在准备启动…'],
@@ -173,5 +178,25 @@ describe('LaunchView 启动按钮状态', () => {
     expect(screen.getByRole('button', { name: '游戏控制台' })).toBeTruthy()
     expect(screen.getByRole('button', { name: '请求停止' })).toBeTruthy()
     expect(screen.getByText('游戏进程已启动；若游戏窗口尚未出现，请稍候。')).toBeTruthy()
+  })
+
+  it('启动错误以常驻 alert 呈现，可查看日志、打开校验修复或关闭', () => {
+    const onNavigateTab = vi.fn()
+    const onDismissLaunchError = vi.fn()
+    const onRepairInstance = vi.fn()
+    renderLaunch({}, {
+      launchError: '实例文件无法自动修复：缺少 fmlcore。',
+      onNavigateTab,
+      onDismissLaunchError,
+      onRepairInstance,
+    })
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent).toContain('缺少 fmlcore')
+    fireEvent.click(screen.getByRole('button', { name: '查看日志' }))
+    expect(onNavigateTab).toHaveBeenCalledWith('console')
+    fireEvent.click(screen.getByRole('button', { name: '校验并修复' }))
+    expect(onRepairInstance).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(onDismissLaunchError).toHaveBeenCalledOnce()
   })
 })

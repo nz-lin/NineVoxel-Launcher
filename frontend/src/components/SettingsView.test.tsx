@@ -28,6 +28,7 @@ function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSet
     jvmPreset: 'standard',
     enableDiscordRPC: false,
     closeOnLaunch: false,
+    skipFileCheck: false,
     ...overrides,
   }
 }

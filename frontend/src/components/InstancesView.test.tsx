@@ -155,6 +155,17 @@ describe('InstancesView 表格视图与批量管理', () => {
     expect(screen.getByText('已选 0 个实例')).toBeTruthy()
   })
 
+  it('完整实例名搜索只保留精确匹配，避免版本前缀互相干扰', () => {
+    renderInstances({
+      instances: [
+        makeInstance({ id: 'inst-111', name: '1.11 · 原版', mcVersion: '1.11' }),
+        makeInstance({ id: 'inst-1112', name: '1.11.2 · 原版', mcVersion: '1.11.2' }),
+      ],
+    })
+    fireEvent.change(screen.getByPlaceholderText(/搜索实例名称/), { target: { value: '1.11 · 原版' } })
+    expect(screen.queryByText('1.11.2 · 原版')).toBeNull()
+  })
+
   it('批量移入回收站把选中 ID 交给上层确认，不在表格组件内直接删除', () => {
     const { onBatchDelete } = renderInstances()
     fireEvent.click(screen.getByRole('button', { name: '表格视图' }))

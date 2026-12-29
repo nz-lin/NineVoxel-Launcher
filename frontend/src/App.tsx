@@ -377,8 +377,8 @@ export default function App() {
     if (lastLaunchNoticeRef.current === noticeKey) return;
     lastLaunchNoticeRef.current = noticeKey;
     if (status.outcome === 'crashed') {
-      const code = status.hasExitCode ? `（退出码 ${status.exitCode}）` : '';
-      showToast(`游戏异常退出${code}，可在控制台查看日志。`);
+      // 启动失败/异常退出由 useLaunchProcess 同步到常驻错误面板，
+      // 这里不再弹 2.8 秒后消失的 Toast。
     } else if (status.outcome === 'stop_timeout_killed' || status.stopResult === 'timeout') {
       showToast('普通停止超时，已强制结束游戏进程；未保存的数据可能丢失。');
     } else if (status.outcome === 'force_killed' || status.stopResult === 'killed') {
@@ -739,6 +739,8 @@ export default function App() {
               launchState={launchProcess.status?.state ?? ''}
               launchInstanceId={launchProcess.status?.instanceId ?? ''}
               launchError={launchProcess.error}
+              onDismissLaunchError={launchProcess.dismissError}
+              onRepairInstance={(inst) => setDetailInstance(inst)}
               onNavigateTab={(tab) => {
                 if (tab === 'console') setCurrentTab('console');
                 if (tab === 'instances') setCurrentTab('instances');

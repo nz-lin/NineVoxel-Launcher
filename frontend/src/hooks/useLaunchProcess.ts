@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LaunchAcceptedResult, LaunchPhase, LaunchState, LaunchStatus } from '../types/launch'
 import {
   fetchLaunchStatus,
+  fetchGameLog,
   startLaunchProcess,
   stopLaunchProcess,
   subscribeLaunchStateChanged,
@@ -46,6 +47,50 @@ export interface LaunchProcessState {
   start: (instanceId: string, accountId?: string) => Promise<LaunchStatus>
   stop: (force?: boolean) => Promise<LaunchStatus>
   refresh: () => Promise<void>
+  /** 关闭常驻启动错误；后端同一失败快照不会再次把它弹回来。 */
+  dismissError: () => void
+}
+
+/** 启动失败或异常退出的提示。 */
+function isLaunchFailureStatus(status: LaunchStatus): boolean {
+  return status.state === 'failed' || (status.state === 'exited' && status.outcome === 'crashed')
+}
+
+/** 同一次启动、同一个终态只提示一次：用户关闭后刷新状态不会重新显示。 */
+function failureNoticeKey(status: LaunchStatus): string {
+  return `${status.launchId}:${status.state}:${status.stateChangedAtMs}:${status.outcome}`
+}
+
+function failureNoticeMessage(status: LaunchStatus): string {
+  const message = status.errorMessage.trim()
+  if (message) return message
+  if (status.state === 'failed') return '启动失败，请查看日志或执行校验并修复。'
+  if (status.outcome === 'crashed') {
+    const code = status.hasExitCode ? `（退出码 ${status.exitCode}）` : ''
+    return `游戏异常退出${code}，请查看日志或执行校验并修复。`
+  }
+  return ''
+}
+
+/** 从游戏日志尾部提取可操作的崩溃原因建议；无法识别时返回空串。 */
+function diagnoseLaunchLog(lines: string[]): string {
+  const text = lines.join('\n')
+  if (text.includes('OpenAL') && (text.includes('EXCEPTION_ACCESS_VIOLATION') || text.includes('OpenAL64.dll'))) {
+    return '检测到 OpenAL 音频原生库崩溃。可尝试更新音频驱动、切换音频设备或关闭游戏声音后再试。'
+  }
+  if (text.includes('duplicate ASM classes')) {
+    return '检测到类路径中重复的 ASM 版本；请执行校验并修复，或重新安装该加载器版本。'
+  }
+  if (text.includes('Missing forge!') || (text.includes('Invalid paths argument') && text.includes('fmlcore'))) {
+    return '检测到 Forge 运行文件不完整；请执行校验并修复，必要时重新安装对应版本的 Forge。'
+  }
+  if (text.includes('InaccessibleObjectException') && text.includes('BootstrapLauncher')) {
+    return '检测到 Forge 引导器模块访问失败；请执行校验并修复，或更新启动器后重试。'
+  }
+  if (text.includes("Couldn't find") && text.includes('DetectedVersion.class')) {
+    return '检测到 NeoForge 补丁客户端未进入启动类路径；请执行校验并修复或重新安装 NeoForge。'
+  }
+  return ''
 }
 
 /**
@@ -56,14 +101,37 @@ export interface LaunchProcessState {
 export function useLaunchProcess(): LaunchProcessState {
   const [status, setStatus] = useState<LaunchStatus | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [launchError, setLaunchError] = useState<string | null>(null)
+  const [statusError, setStatusError] = useState<string | null>(null)
   const statusRef = useRef<LaunchStatus | null>(null)
   const mountedRef = useRef(false)
   const refreshTimerRef = useRef<number | null>(null)
+  const dismissedNoticeKeyRef = useRef('')
 
   const applyStatus = useCallback((next: LaunchStatus) => {
     statusRef.current = next
     setStatus(next)
+    if (isLaunchFailureStatus(next)) {
+      const key = failureNoticeKey(next)
+      if (dismissedNoticeKeyRef.current !== key) {
+        const baseMessage = failureNoticeMessage(next)
+        setLaunchError(baseMessage)
+        if (next.outcome === 'crashed' && !next.errorMessage.trim()) {
+          // 异常退出的原因通常只在日志尾部：异步读取一小段日志做轻量识别，
+          // 结果只补充提示文案，不改变启动状态。
+          void fetchGameLog({ launchId: next.launchId, beforeMs: 0, limit: 200 })
+            .then((log) => {
+              if (!mountedRef.current || dismissedNoticeKeyRef.current === key) return
+              const hint = diagnoseLaunchLog(log.lines.map((line) => line.text))
+              if (hint) setLaunchError((previous) => (previous ? `${previous}\n${hint}` : hint))
+            })
+            .catch(() => {})
+        }
+      }
+    } else if (ACTIVE_STATES.has(next.state)) {
+      // 新一轮启动已经进入活动状态，旧的启动错误不再是当前状态。
+      setLaunchError(null)
+    }
   }, [])
 
   const refresh = useCallback(async () => {
@@ -71,10 +139,10 @@ export function useLaunchProcess(): LaunchProcessState {
       const next = await fetchLaunchStatus('')
       if (!mountedRef.current) return
       applyStatus(next)
-      setError(null)
+      setStatusError(null)
     } catch (cause) {
       if (!mountedRef.current) return
-      setError(toAppError(cause).message)
+      setStatusError(toAppError(cause).message)
     } finally {
       if (mountedRef.current) setLoading(false)
     }
@@ -109,7 +177,9 @@ export function useLaunchProcess(): LaunchProcessState {
   }, [status?.state, refresh])
 
   const start = useCallback(async (instanceId: string, accountId = ''): Promise<LaunchStatus> => {
-    setError(null)
+    setLaunchError(null)
+    setStatusError(null)
+    dismissedNoticeKeyRef.current = ''
     setLoading(true)
     let accepted: LaunchAcceptedResult
     try {
@@ -121,7 +191,7 @@ export function useLaunchProcess(): LaunchProcessState {
       })
     } catch (cause) {
       const appError = toAppError(cause)
-      if (mountedRef.current) setError(appError.message)
+      if (mountedRef.current) setLaunchError(appError.message)
       throw appError
     } finally {
       if (mountedRef.current) setLoading(false)
@@ -157,7 +227,7 @@ export function useLaunchProcess(): LaunchProcessState {
   }, [applyStatus])
 
   const stop = useCallback(async (force = false): Promise<LaunchStatus> => {
-    setError(null)
+    setStatusError(null)
     try {
       const next = await stopLaunchProcess({
         launchId: statusRef.current?.launchId ?? '',
@@ -167,18 +237,28 @@ export function useLaunchProcess(): LaunchProcessState {
       return next
     } catch (cause) {
       const appError = toAppError(cause)
-      if (mountedRef.current) setError(appError.message)
+      if (mountedRef.current) setLaunchError(appError.message)
       throw appError
     }
   }, [applyStatus])
+
+  const dismissError = useCallback(() => {
+    const current = statusRef.current
+    if (current && isLaunchFailureStatus(current)) {
+      dismissedNoticeKeyRef.current = failureNoticeKey(current)
+    }
+    setLaunchError(null)
+    setStatusError(null)
+  }, [])
 
   return {
     status,
     phase: toLaunchPhase(status?.state),
     loading,
-    error,
+    error: launchError ?? statusError,
     start,
     stop,
     refresh,
+    dismissError,
   }
 }

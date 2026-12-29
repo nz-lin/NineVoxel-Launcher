@@ -106,6 +106,9 @@ type SettingsSnapshot struct {
 	// LaunchCloseOnLaunch 对应 `launch.closeOnLaunch`：启动成功后最小化主窗口。
 	LaunchCloseOnLaunch bool `json:"launchCloseOnLaunch"`
 
+	// LaunchSkipFileCheck 对应 `launch.skipFileCheck`：启动前跳过文件检查。
+	LaunchSkipFileCheck bool `json:"launchSkipFileCheck"`
+
 	// UpdatedAtMs 为最近一次写入时间（UTC Unix 毫秒）；从未写入时为 0。
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 
@@ -271,6 +274,7 @@ func (s *Service) buildSnapshotLocked() SettingsSnapshot {
 		LaunchResolutionWidth:  intValue(s.snapshot, KeyLaunchResolutionWidth, 854),
 		LaunchResolutionHeight: intValue(s.snapshot, KeyLaunchResolutionHeight, 480),
 		LaunchCloseOnLaunch:    boolValue(s.snapshot, KeyLaunchCloseOnLaunch, false),
+		LaunchSkipFileCheck:    boolValue(s.snapshot, KeyLaunchSkipFileCheck, false),
 		Enabled:                s.enabled,
 		PathKind:               s.pathStatus,
 		InitErrorCode:          s.initErr,
@@ -387,6 +391,7 @@ func SnapshotOrDefault() SettingsSnapshot {
 		LaunchResolutionWidth:  854,
 		LaunchResolutionHeight: 480,
 		LaunchCloseOnLaunch:    false,
+		LaunchSkipFileCheck:    false,
 		Enabled:                false,
 		StorageKind:            StorageKindMemory,
 		PathKind:               PathKindUnavailable,

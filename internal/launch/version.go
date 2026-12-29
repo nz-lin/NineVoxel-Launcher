@@ -10,7 +10,8 @@
 // 继承（Q-2 已冻结，决策记录「Q-2 生效后的追加冻结」）：
 //   - 递归解析父版本 JSON，**递归深度 ≤ 5**；
 //   - **必须检测循环引用**，发现即报 `VERSION_METADATA_001`；
-//   - `libraries` 按 `name` 去重、子覆盖父；
+//   - `libraries` 按变体身份（groupId:artifactId + 载荷 + 平台规则）裁决，
+//     同变体高版本优先，同版本不同载荷（普通 jar 与 natives）都保留；
 //   - `arguments` 父在前、子在后追加；
 //   - 旧版 `jar` 字段可能与 `id` 不同：客户端 jar 按 `jar` 定位，缺失时回退 `id`。
 //
@@ -27,6 +28,7 @@ import (
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/libresolve"
 )
 
 // 版本识别相关的常量。
@@ -804,6 +806,30 @@ func resolveClientJarPath(root string, merged *mergedVersion) string {
 			}
 		}
 	}
+	// 旧版 Forge 的版本 JSON 可能既没有 jar 字段也没有 inheritsFrom，
+	// 但真正客户端 jar 仍位于 versions/<原版版本>/<原版版本>.jar。
+	// 版本 ID 形如 1.7.2-forge-… / 1.5.2-forge-…，按最长前缀匹配已存在的
+	// 原版目录（必须真实存在 <id>.jar），避免凭空猜测。
+	if entries, readErr := os.ReadDir(filepath.Join(root, "versions")); readErr == nil {
+		best := ""
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			candidate := entry.Name()
+			if !strings.HasPrefix(merged.ID, candidate+"-") || len(candidate) <= len(best) {
+				continue
+			}
+			if path := tryVersion(candidate, candidate); path != "" {
+				best = candidate
+			}
+		}
+		if best != "" {
+			if path := tryVersion(best, best); path != "" {
+				return path
+			}
+		}
+	}
 	return ""
 }
 
@@ -821,9 +847,9 @@ func copyLibraries(libraries []libraryJSON) []libraryJSON {
 
 // appendParentCollections 把父版本的 libraries 与 arguments 追加到合并视图。
 //
-// 顺序语义（Q-2 冻结）：
-//   - `libraries` 按 `name` 去重、**子覆盖父**：子版本已有的 name 保留子版本条目，
-//     父版本中同名条目被忽略；父版本独有的条目追加到末尾。
+// 顺序语义（Q-2，已按统一库规则修正）：
+//   - `libraries` 按变体身份裁决：同一 groupId:artifactId、载荷种类与平台规则
+//     下高版本优先；同版本但载荷不同（普通 jar 与 natives 条目）都保留。
 //   - `arguments` **父在前、子在后追加**：父版本参数必须排在子版本之前，
 //     因为后者可能依赖前者的设置。
 //     由于本实现是「子已就位、后追加父」，为保证「父在前」，这里把父参数
@@ -833,26 +859,15 @@ func appendParentCollections(merged *mergedVersion, parent *versionJSON) {
 		return
 	}
 
-	// libraries：按 name 去重，子覆盖父。
-	existing := make(map[string]int, len(merged.Libraries))
-	for index, library := range merged.Libraries {
-		if library.Name == "" {
-			continue
-		}
-		existing[library.Name] = index
+	// libraries：按统一变体规则裁决。先规整已合并部分，再逐个加入父版本条目。
+	resolved := make([]libraryJSON, 0, len(merged.Libraries)+len(parent.Libraries))
+	for _, library := range merged.Libraries {
+		resolved = upsertLaunchLibrary(resolved, library)
 	}
 	for _, parentLibrary := range parent.Libraries {
-		if parentLibrary.Name == "" {
-			// 无名条目不参与去重，直接追加（保持信息完整）。
-			merged.Libraries = append(merged.Libraries, parentLibrary)
-			continue
-		}
-		if _, ok := existing[parentLibrary.Name]; ok {
-			// 子版本已有同 name：子覆盖父，跳过父版本条目。
-			continue
-		}
-		merged.Libraries = append(merged.Libraries, parentLibrary)
+		resolved = upsertLaunchLibrary(resolved, parentLibrary)
 	}
+	merged.Libraries = resolved
 
 	// arguments：父在前、子在后。
 	if parent.Arguments != nil {
@@ -864,6 +879,70 @@ func appendParentCollections(merged *mergedVersion, parent *versionJSON) {
 	if merged.MinecraftArguments == "" && parent.MinecraftArguments != "" {
 		merged.MinecraftArguments = parent.MinecraftArguments
 	}
+}
+
+// upsertLaunchLibrary 以与安装侧相同的变体规则裁决一条库。
+func upsertLaunchLibrary(list []libraryJSON, incoming libraryJSON) []libraryJSON {
+	if strings.TrimSpace(incoming.Name) == "" {
+		return append(list, cloneLibrary(incoming))
+	}
+	key := launchLibraryVariantKey(incoming)
+	incomingVersion := libresolve.ParseCoordinate(incoming.Name).Version
+	for index := range list {
+		if strings.TrimSpace(list[index].Name) == "" || launchLibraryVariantKey(list[index]) != key {
+			continue
+		}
+		existingVersion := libresolve.ParseCoordinate(list[index].Name).Version
+		comparison := libresolve.CompareVersions(incomingVersion, existingVersion)
+		if comparison > 0 {
+			// 高版本替换低版本。
+			list[index] = cloneLibrary(incoming)
+		}
+		// 同版本保留先出现的条目：继承链里子版本先于父版本。
+		return list
+	}
+	return append(list, cloneLibrary(incoming))
+}
+
+func launchLibraryVariantKey(library libraryJSON) string {
+	payload := "plain"
+	if len(library.Natives) > 0 {
+		payload = "natives"
+	}
+	return libresolve.VariantKey(library.Name, payload, libresolve.RulesKey(library.Rules))
+}
+
+func cloneLibrary(library libraryJSON) libraryJSON {
+	cloned := library
+	if library.Natives != nil {
+		cloned.Natives = make(map[string]string, len(library.Natives))
+		for key, value := range library.Natives {
+			cloned.Natives[key] = value
+		}
+	}
+	if library.Downloads != nil {
+		downloads := &libraryDownloadsJSON{}
+		if library.Downloads.Artifact != nil {
+			artifact := *library.Downloads.Artifact
+			downloads.Artifact = &artifact
+		}
+		if library.Downloads.Classifiers != nil {
+			downloads.Classifiers = make(map[string]*downloadArtifactJSON, len(library.Downloads.Classifiers))
+			for key, value := range library.Downloads.Classifiers {
+				if value == nil {
+					downloads.Classifiers[key] = nil
+					continue
+				}
+				item := *value
+				downloads.Classifiers[key] = &item
+			}
+		}
+		cloned.Downloads = downloads
+	}
+	if library.Rules != nil {
+		cloned.Rules = append(json.RawMessage(nil), library.Rules...)
+	}
+	return cloned
 }
 
 // appendBefore 把 parent 追加到 current 之前。

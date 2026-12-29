@@ -115,7 +115,14 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     });
   }, [instances]);
 
-  const filteredInstances = instances.filter((inst) => {
+  // 搜索词恰好等于某个实例的完整名称时只保留该实例：版本号前缀相同
+  // （1.8 与 1.8.9、1.11 与 1.11.2 等）不应再让完整名称搜索出现多张卡片。
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const exactNameMatches = normalizedQuery
+    ? instances.filter((inst) => inst.name.toLowerCase() === normalizedQuery)
+    : [];
+  const searchCandidates = exactNameMatches.length === 1 ? exactNameMatches : instances;
+  const filteredInstances = searchCandidates.filter((inst) => {
     const matchesSearch =
       inst.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       inst.mcVersion.includes(searchQuery) ||

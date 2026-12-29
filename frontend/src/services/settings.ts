@@ -60,6 +60,8 @@ export const SETTINGS_KEY = {
   launchResolutionHeight: 'launch.resolutionHeight',
   /** 游戏成功启动后最小化启动器主窗口。 */
   launchCloseOnLaunch: 'launch.closeOnLaunch',
+  /** 启动前跳过实例文件检查。 */
+  launchSkipFileCheck: 'launch.skipFileCheck',
 } as const
 
 /** 设置项 key 的联合类型。 */
@@ -123,6 +125,8 @@ export interface SettingsSnapshot {
   launchResolutionHeight: number
   /** 游戏成功启动后是否最小化启动器主窗口。 */
   launchCloseOnLaunch: boolean
+  /** 启动前是否跳过实例文件检查。 */
+  launchSkipFileCheck: boolean
   /** 最近一次写入时间（UTC Unix 毫秒）；从未写入为 0。 */
   updatedAtMs: number
   /** 是否处于持久化模式。 */
@@ -256,6 +260,8 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
     ),
     launchCloseOnLaunch:
       typeof rawRecord['launchCloseOnLaunch'] === 'boolean' ? (rawRecord['launchCloseOnLaunch'] as boolean) : false,
+    launchSkipFileCheck:
+      typeof rawRecord['launchSkipFileCheck'] === 'boolean' ? (rawRecord['launchSkipFileCheck'] as boolean) : false,
     updatedAtMs: typeof raw.updatedAtMs === 'number' && raw.updatedAtMs > 0 ? raw.updatedAtMs : 0,
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : false,
     storageKind: typeof raw.storageKind === 'string' ? raw.storageKind : 'memory',

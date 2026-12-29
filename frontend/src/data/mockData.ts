@@ -522,7 +522,8 @@ export const INITIAL_SETTINGS: LauncherSettings = {
   resolutionHeight: 1080,
   jvmPreset: 'aikar',
   enableDiscordRPC: true,
-  closeOnLaunch: false
+  closeOnLaunch: false,
+  skipFileCheck: false
 };
 
 export const SAMPLE_LOGS: LogEntry[] = [

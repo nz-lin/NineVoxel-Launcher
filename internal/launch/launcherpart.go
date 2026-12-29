@@ -62,6 +62,8 @@ const (
 	launcherPartKeyLegacyWindowHeight    = "legacyWindowHeight"
 	launcherPartKeyLegacyWindowMaximized = "legacyWindowMaximized"
 	launcherPartLegacyWindowModeApplet   = "applet"
+	// 旧 Forge 需要保留 LaunchWrapper 启动链，只能在进程内调整窗口尺寸。
+	launcherPartLegacyWindowModeResize = "resize"
 )
 
 // prepareLauncherPart 把内嵌的引导器字节码写到临时目录，返回 classpath 根与清理函数。
@@ -138,10 +140,24 @@ func buildPlanLaunchScript(plan *LaunchPlan) (string, *Error) {
 	if plan == nil {
 		return buildLaunchScriptWithWindow("", nil, nil)
 	}
+	if plan.LegacyWindowResize != nil {
+		resize := plan.LegacyWindowResize
+		return buildLaunchScriptWithMode(plan.MainClass, plan.GameArguments,
+			launcherPartLegacyWindowModeResize,
+			&LegacyAppletWindowSpec{Width: resize.Width, Height: resize.Height, Maximized: resize.Maximized})
+	}
 	return buildLaunchScriptWithWindow(plan.MainClass, plan.GameArguments, plan.LegacyAppletWindow)
 }
 
 func buildLaunchScriptWithWindow(mainClass string, parts []ArgumentPart, legacy *LegacyAppletWindowSpec) (string, *Error) {
+	mode := ""
+	if legacy != nil {
+		mode = launcherPartLegacyWindowModeApplet
+	}
+	return buildLaunchScriptWithMode(mainClass, parts, mode, legacy)
+}
+
+func buildLaunchScriptWithMode(mainClass string, parts []ArgumentPart, legacyMode string, legacy *LegacyAppletWindowSpec) (string, *Error) {
 	trimmedMain := strings.TrimSpace(mainClass)
 	if trimmedMain == "" {
 		return "", newInputError(ErrorCodeLaunchArgs, messageVersionMainClassMissing)
@@ -177,7 +193,7 @@ func buildLaunchScriptWithWindow(mainClass string, parts []ArgumentPart, legacy 
 		}
 		builder.WriteString(launcherPartKeyLegacyWindowMode)
 		builder.WriteByte(' ')
-		builder.WriteString(launcherPartLegacyWindowModeApplet)
+		builder.WriteString(legacyMode)
 		builder.WriteByte('\n')
 		builder.WriteString(launcherPartKeyLegacyWindowWidth)
 		builder.WriteByte(' ')

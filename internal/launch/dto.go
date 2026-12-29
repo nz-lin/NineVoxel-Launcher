@@ -434,6 +434,13 @@ type LaunchPlan struct {
 	// 引导器使用，不进入预览或前端 DTO。
 	LegacyAppletWindow *LegacyAppletWindowSpec `json:"-"`
 
+	// LegacyWindowResize 非空表示游戏入口忽略 --width/--height，且不能改用
+	// Applet 包装器（例如 Forge 1.5.2 要走 LaunchWrapper/FML）。引导器会在
+	// 同一个 JVM 内观察游戏的 AWT 窗口，把客户区调整到指定尺寸。
+	//
+	// 仅供进程层内嵌引导器使用，不进入前端 DTO。
+	LegacyWindowResize *LegacyWindowResizeSpec `json:"-"`
+
 	// LaunchIDPlaceholder 为 launchId 占位；P2-06 尚未分配时留空（本卡不涉及进程）。
 	LaunchIDPlaceholder string `json:"launchIdPlaceholder"`
 
@@ -492,6 +499,13 @@ type LaunchPlan struct {
 
 // LegacyAppletWindowSpec 是由内嵌 Java 引导器创建的旧版窗口尺寸。
 type LegacyAppletWindowSpec struct {
+	Width     int
+	Height    int
+	Maximized bool
+}
+
+// LegacyWindowResizeSpec 是引导器在进程内调整旧版 AWT 游戏窗口的目标尺寸。
+type LegacyWindowResizeSpec struct {
 	Width     int
 	Height    int
 	Maximized bool

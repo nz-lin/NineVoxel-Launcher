@@ -206,6 +206,8 @@ func Options(in Bootstrap) application.Options {
 		}
 		return instanceToLaunchConfig(config), nil
 	})
+	// 启动异常结束（崩溃/启动阶段失败）时记录实例标记，下次启动升级为完整校验。
+	launch.SetLaunchOutcomeHook(instance.MarkInstanceLaunchAbnormalAfterOutcome)
 	launch.SetInstanceJavaResolver(func(instanceID string) (launch.InstanceLaunchConfig, error) {
 		config, err := instance.ResolveJavaLaunchConfig(instanceID)
 		if err != nil {

@@ -90,6 +90,10 @@ const (
 
 	// KeyLaunchCloseOnLaunch 表示游戏成功启动后最小化启动器主窗口。
 	KeyLaunchCloseOnLaunch = "launch.closeOnLaunch"
+
+	// KeyLaunchSkipFileCheck 表示启动前跳过当前实例的完整性检查，直接尝试启动。
+	// 默认关闭：默认只查文件存在/大小并自动补全，异常退出后的完整哈希校验不受影响。
+	KeyLaunchSkipFileCheck = "launch.skipFileCheck"
 )
 
 // 各设置项的合法取值。
@@ -346,6 +350,12 @@ var schemaDefinitions = []Schema{
 		Kind:        KindBool,
 		Default:     false,
 		Description: "游戏成功启动后最小化启动器主窗口。",
+	},
+	{
+		Key:         KeyLaunchSkipFileCheck,
+		Kind:        KindBool,
+		Default:     false,
+		Description: "启动前跳过当前实例的文件检查并直接启动；默认关闭。",
 	},
 }
 

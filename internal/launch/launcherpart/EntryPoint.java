@@ -77,6 +77,9 @@ public final class EntryPoint {
         if (legacyWindow.applet) {
             launchLegacyApplet(gameArguments, legacyWindow);
         } else {
+            if (legacyWindow.resize) {
+                LegacyWindowResizer.start(legacyWindow.width, legacyWindow.height, legacyWindow.maximized);
+            }
             launch(mainClassName, gameArguments);
         }
     }
@@ -114,6 +117,7 @@ public final class EntryPoint {
             }
             if (KEY_LEGACY_WINDOW_MODE.equals(key)) {
                 legacyWindow.applet = "applet".equals(value);
+                legacyWindow.resize = "resize".equals(value);
                 continue;
             }
             if (KEY_LEGACY_WINDOW_WIDTH.equals(key)) {
@@ -147,6 +151,7 @@ public final class EntryPoint {
     /** 旧版窗口配置只来自启动器生成的 stdin 协议，不来自游戏参数。 */
     private static final class LegacyWindowOptions {
         private boolean applet;
+        private boolean resize;
         private int width;
         private int height;
         private boolean maximized;
@@ -184,7 +189,6 @@ public final class EntryPoint {
         try {
             Class<?> mainClass = Class.forName(mainClassName);
             Method mainMethod = mainClass.getMethod("main", String[].class);
-            mainMethod.setAccessible(true);
             mainMethod.invoke(null, (Object) arguments);
         } catch (ClassNotFoundException notFound) {
             reportFailure("找不到游戏主类 " + mainClassName, notFound);

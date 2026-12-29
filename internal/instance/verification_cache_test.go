@@ -349,22 +349,25 @@ func TestDebouncedCacheFlushHandlesFiredCallbackRestart(t *testing.T) {
 	}
 }
 
-// triggerStaleVerification 把 TTL 临时设为极小值，让下一次列表触发后台核验，
-// 然后恢复 TTL 以便后续轮询能命中新缓存。
+// triggerStaleVerification 显式让已有核验缓存失效，使下一次列表重新登记
+// 后台核验。列表刷新本身不再按时间窗口自动重扫。
 func triggerStaleVerification(t *testing.T, s *InstanceService) {
 	t.Helper()
-	originalTTL := coreVerificationTTL
-	coreVerificationTTL = time.Nanosecond
-	t.Cleanup(func() { coreVerificationTTL = originalTTL })
-	time.Sleep(2 * time.Millisecond)
 	list, err := s.ListInstances()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Items) != 1 || !list.Items[0].VerificationInProgress {
-		t.Fatalf("缓存过期后下一次列表应触发后台核验：%+v", list.Items)
+	if len(list.Items) != 1 {
+		t.Fatalf("测试实例数量异常：%+v", list.Items)
 	}
-	coreVerificationTTL = originalTTL
+	s.invalidateVerification(list.Items[0].ID)
+	list, err = s.ListInstances()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || !list.Items[0].VerificationInProgress {
+		t.Fatalf("缓存失效后下一次列表应重新登记后台核验：%+v", list.Items)
+	}
 }
 
 // TestVerificationCacheInvalidatesOnMtimeAndSizeChange 验证文件 mtime/size 变化

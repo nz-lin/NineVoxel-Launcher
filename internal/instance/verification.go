@@ -62,12 +62,6 @@ type coreVerificationTask struct {
 	run        *coreVerificationRun
 }
 
-// coreVerificationTTL 是核验结果的「新鲜」窗口。
-//
-// 窗口内列表直接信任结果、不触发任何文件遍历；过期后列表仍先返回缓存状态，
-// 同时在后台重新核验。改为变量便于测试注入短 TTL。
-var coreVerificationTTL = 5 * time.Minute
-
 // coreVerificationNow 是时钟注入点（测试用）。
 var coreVerificationNow = time.Now
 
@@ -384,14 +378,11 @@ func (s *InstanceService) withActualInstallState(item Instance) Instance {
 			s.verificationCache[item.ID] = entry
 			s.scheduleCoreVerificationPersistLocked()
 		}
-		now := coreVerificationNow()
-		age := now.Sub(time.UnixMilli(entry.VerifiedAtMs))
-		fresh := age >= 0 && age <= coreVerificationTTL
-		if !fresh {
-			s.startCoreVerificationLocked(item.ID, versionID, s.verificationPriority[item.ID])
-		}
+		// 缓存只按清单/显式失效来更新，不再因为固定时间窗口到期就把所有实例
+		// 重新排入后台核验。安装、修复、异常退出后的深度校验与手动校验都会
+		// 主动刷新结果，列表刷新本身不承担全量扫描职责。
 		return applyCoreVerificationEntry(item, entry,
-			!fresh || s.verificationInFlight[item.ID] != nil || s.verificationLaunchActive[item.ID] > 0)
+			s.verificationInFlight[item.ID] != nil || s.verificationLaunchActive[item.ID] > 0)
 	}
 
 	// 首次/清单变化：不阻塞列表，登记后台核验。
@@ -617,7 +608,7 @@ func (s *InstanceService) invalidateLaunchVerification(instanceID string, genera
 	}
 }
 
-func verifyCoreForLaunch(ctx context.Context, root, instanceID, versionID string) (bool, CoreVerificationCache, bool) {
+func verifyCoreForLaunch(ctx context.Context, root, instanceID, versionID string, level core.VerifyLevel) (bool, CoreVerificationCache, bool) {
 	coreRoot := instanceCoreRootPackage(root, instanceID)
 	versionDir, found, err := artifact.ResolveVersionDir(coreRoot, versionID)
 	if err != nil || !found {
@@ -634,7 +625,7 @@ func verifyCoreForLaunch(ctx context.Context, root, instanceID, versionID string
 	if readErr != nil || !found {
 		return false, CoreVerificationCache{}, false
 	}
-	report, snapshot, verifyErr := verifyCoreWithSnapshot(ctx, coreRoot, manifest, core.VerifyFast)
+	report, snapshot, verifyErr := verifyCoreWithSnapshot(ctx, coreRoot, manifest, level)
 	if verifyErr != nil {
 		return false, CoreVerificationCache{}, false
 	}
@@ -650,7 +641,10 @@ type coreLaunchVerification struct {
 	release    func()
 }
 
-// prioritizeCoreVerification 暂停同实例后台核验，待其取消后独占核验门闩。
+// prioritizeCoreVerification 暂停同实例后台核验，然后独占核验门闩。
+//
+// 尚未开始执行的后台任务直接从队列移除，不能让它排在其它实例的核验之后
+// 才轮到自己退出；只有已经在运行的任务才取消并等待其快速中止。
 func prioritizeCoreVerification(root, instanceID string) (*coreLaunchVerification, bool) {
 	withoutGate := &coreLaunchVerification{ctx: context.Background(), release: func() {}}
 	service := defaultInstanceService
@@ -681,6 +675,11 @@ func prioritizeCoreVerification(root, instanceID string) (*coreLaunchVerificatio
 	run := service.verificationInFlight[instanceID]
 	if run != nil {
 		run.cancel()
+		if service.removeQueuedCoreVerification(run) {
+			delete(service.verificationInFlight, instanceID)
+			close(run.done)
+			run = nil
+		}
 	}
 	gate := service.verificationGates[instanceID]
 	if gate == nil {

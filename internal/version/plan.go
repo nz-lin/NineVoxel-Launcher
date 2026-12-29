@@ -335,6 +335,19 @@ func appendAssetIndexArtifact(plan *installPlan, merged *installMergedVersion) b
 // 有 natives 映射时额外取对应 classifier 制品，并保留 `extract.exclude`。
 // 缺少地址、大小或哈希的库按卡面跳过并告警，不让整单失败。
 func appendLibraryArtifacts(plan *installPlan, merged *installMergedVersion, facts installPlatformFacts) {
+	// 同一路径只登记一次：旧式版本会为同一条库同时给出普通条目与带 natives
+	// 的条目，两条都含 artifact；保留下来的重复制品不应让下载计划或清单膨胀。
+	seenTargets := make(map[string]struct{}, len(plan.Artifacts))
+	for _, item := range plan.Artifacts {
+		seenTargets[item.TargetRelPath] = struct{}{}
+	}
+	appendArtifact := func(item planArtifact) {
+		if _, exists := seenTargets[item.TargetRelPath]; exists {
+			return
+		}
+		seenTargets[item.TargetRelPath] = struct{}{}
+		plan.Artifacts = append(plan.Artifacts, item)
+	}
 	for _, lib := range merged.Libraries {
 		coordinate := strings.TrimSpace(lib.Name)
 		if coordinate == "" {
@@ -358,7 +371,7 @@ func appendLibraryArtifacts(plan *installPlan, merged *installMergedVersion, fac
 					Message: fmt.Sprintf("库「%s」的下载信息不可用：%s", coordinate, reason),
 				})
 			} else if item, pathErr := mavenPlanArtifact(string(artifact.KindLibrary), coordinate, merged.ID, lib.Downloads.Artifact); pathErr == nil {
-				plan.Artifacts = append(plan.Artifacts, item)
+				appendArtifact(item)
 			} else {
 				plan.Warnings = append(plan.Warnings, planWarning{
 					Code:    WarningLibrarySkipped,
@@ -399,7 +412,7 @@ func appendLibraryArtifacts(plan *installPlan, merged *installMergedVersion, fac
 		if lib.Extract != nil {
 			item.ExtractExclude = append([]string(nil), lib.Extract.Exclude...)
 		}
-		plan.Artifacts = append(plan.Artifacts, item)
+		appendArtifact(item)
 	}
 }
 

@@ -146,6 +146,8 @@ func TestLauncherPartIsJava8Bytecode(t *testing.T) {
 
 	classFiles := 0
 	hasLegacyWindow := false
+	hasLegacyForgeFix := false
+	hasWindowResizer := false
 	if walkErr := filepath.WalkDir(filepath.Join(root, "com", "ninezhou", "ninevoxel"), func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".class") {
 			return err
@@ -153,6 +155,12 @@ func TestLauncherPartIsJava8Bytecode(t *testing.T) {
 		classFiles++
 		if entry.Name() == "LegacyAppletWindow.class" {
 			hasLegacyWindow = true
+		}
+		if entry.Name() == "LegacySortBootstrap.class" {
+			hasLegacyForgeFix = true
+		}
+		if entry.Name() == "LegacyWindowResizer.class" {
+			hasWindowResizer = true
 		}
 		content, readErr := os.ReadFile(path)
 		if readErr != nil {
@@ -173,8 +181,9 @@ func TestLauncherPartIsJava8Bytecode(t *testing.T) {
 	}); walkErr != nil {
 		t.Fatalf("读取引导器字节码失败: %v", walkErr)
 	}
-	if classFiles < 2 || !hasLegacyWindow {
-		t.Fatalf("引导器应包含旧版 Applet 包装器，实际 class=%d legacy=%v", classFiles, hasLegacyWindow)
+	if classFiles < 2 || !hasLegacyWindow || !hasLegacyForgeFix || !hasWindowResizer {
+		t.Fatalf("引导器应包含旧版窗口与 Forge 兼容类，实际 class=%d applet=%v forgeFix=%v resizer=%v",
+			classFiles, hasLegacyWindow, hasLegacyForgeFix, hasWindowResizer)
 	}
 }
 

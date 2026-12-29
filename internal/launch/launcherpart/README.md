@@ -38,19 +38,16 @@ Java 9+ 目标版本的字节码会直接抛 `UnsupportedClassVersionError`。
 
 ## 重新编译
 
-改了本目录任何 `.java` 后，在仓库根目录执行（PowerShell Core）：
+改了本目录任何 `.java` 或 `stubs/` 下的编译期接口声明后，在仓库根目录执行
+（PowerShell Core）：
 
 ```powershell
-pwsh -File scripts/build-launcher-part.ps1
+pwsh -File scripts/build-launcher-part.ps1 -JavacPath <javac.exe 路径>
 ```
 
-或手工执行：
-
-```bash
-javac --release 8 -encoding UTF-8 -Xlint:-options \
-  -d internal/launch/launcherpart/classes \
-  internal/launch/launcherpart/*.java
-```
+脚本会先把 `stubs/` 里的 LaunchWrapper 最小接口声明编译到临时目录，再递归编译
+本目录下的实际源码（含 `legacyfix/` 与 `LegacyWindowResizer.java`）。桩类不会
+进入 `classes/`，运行期始终使用游戏自带的真实 LaunchWrapper 类。
 
 编译产物 `classes/com/ninezhou/ninevoxel/EntryPoint.class` 需要提交到仓库：
 构建时不依赖本机安装 JDK。
@@ -79,7 +76,30 @@ javac --release 8 -encoding UTF-8 -Xlint:-options \
 | `legacyWindowMaximized true/false` | 是否最大化 |
 
 包装器只读取已有游戏参数里的用户名/会话等信息，不写 `options.txt`。
-只有明确的 1.4.7、1.5.2 计划会带这些行；其它版本仍走原来的主类调用。
+只有明确列入白名单的原版旧版本会带这些行；其它版本仍走原来的主类调用。
+
+### 旧版 Forge 1.5.2 的窗口调整
+
+Forge 1.5.2 的主类仍是 LaunchWrapper，直接实例化 `MinecraftApplet` 会绕过
+FMLTweaker，因此不能套用上面的 Applet 模式。计划对它发送：
+
+| 行 | 含义 |
+| --- | --- |
+| `legacyWindowMode resize` | 正常调用游戏主类，但启动守护线程观察 AWT 窗口 |
+| `legacyWindowWidth <正整数>` | 目标客户区宽度 |
+| `legacyWindowHeight <正整数>` | 目标客户区高度 |
+| `legacyWindowMaximized true/false` | 是否最大化 |
+
+观察线程只调整标题包含 `Minecraft` 的可见 Frame；游戏的绘制循环会读取
+Canvas 新尺寸并更新 DisplayMode。
+
+### Forge 1.7.2 排序兼容
+
+Forge 1.7.2 在 Java 8u20+ 上会因 FML 用 `Collections.sort` 排序 tweaker 列表而
+破坏 LaunchWrapper 的迭代器，触发 `ConcurrentModificationException`。启动器为
+该版本追加 `--tweakClass com.ninezhou.ninevoxel.legacyfix.LegacySortBootstrap`：
+它在 FML 注入完级联 tweaker 后替换排序步骤，先排副本再用 `List.set` 写回，
+不修改 modCount。源码位于 `legacyfix/`。
 
 ## 已知取舍
 

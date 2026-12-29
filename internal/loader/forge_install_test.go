@@ -33,6 +33,8 @@ type forgeFixture struct {
 	data map[string]any
 	// libraries 覆盖 version.json 的 libraries 数组。
 	libraries []map[string]any
+	// profileLibraries 覆盖 install_profile.json 的 libraries 数组。
+	profileLibraries []map[string]any
 	// extraFiles 是额外写入安装器 jar 的条目（路径 → 内容）。
 	extraFiles map[string]string
 }
@@ -52,6 +54,7 @@ func buildInstaller(t *testing.T, versionID, mcVersion string, fixture forgeFixt
 		"minecraft":  mcVersion,
 		"data":       fixture.data,
 		"processors": fixture.processors,
+		"libraries":  fixture.profileLibraries,
 	}
 	version := map[string]any{
 		"id":           versionID,
@@ -333,6 +336,72 @@ func TestPlanForgeInstallAcceptsSpecZeroWithProcessors(t *testing.T) {
 	}
 }
 
+// TestPlanForgeInstallExtractsEmbeddedForgeUniversal 覆盖 Forge 1.13–1.16.5：
+// universal 不在 version.json，只在 install_profile 中以空 URL 声明，必须从
+// 安装器 maven/ 解出并登记为运行期产物，启动时才不会报加载器缺失。
+func TestPlanForgeInstallExtractsEmbeddedForgeUniversal(t *testing.T) {
+	stubProcessorJar(t)
+	root, vanillaJar := prepareRoot(t, "1.16.5")
+	specZero := 0
+	const barePath = "net/minecraftforge/forge/1.16.5-36.2.42/forge-1.16.5-36.2.42.jar"
+	const universalPath = "net/minecraftforge/forge/1.16.5-36.2.42/forge-1.16.5-36.2.42-universal.jar"
+	bareBytes := []byte("embedded bare forge jar")
+	universalBytes := []byte("embedded forge universal jar")
+	bareSum := sha1.Sum(bareBytes)
+	universalSum := sha1.Sum(universalBytes)
+	installer := buildInstaller(t, "1.16.5-forge-36.2.42", "1.16.5", forgeFixture{
+		spec: &specZero,
+		data: map[string]any{
+			"PATCHED":     map[string]string{"client": "[com.example:patched:1.0:client]"},
+			"PATCHED_SHA": map[string]string{"client": "'0123456789abcdef0123456789abcdef01234567'"},
+		},
+		processors: []map[string]any{{
+			"sides":   []string{"client"},
+			"jar":     "com.example:patcher:1.0",
+			"outputs": map[string]string{"{PATCHED}": "{PATCHED_SHA}"},
+			"args":    []string{"--output", "{PATCHED}"},
+		}},
+		libraries: []map[string]any{{
+			"name": "net.minecraftforge:forge:1.16.5-36.2.42",
+			"downloads": map[string]any{"artifact": map[string]any{
+				"path": barePath, "url": "", "sha1": hex.EncodeToString(bareSum[:]), "size": len(bareBytes),
+			}},
+		}},
+		profileLibraries: []map[string]any{{
+			"name": "net.minecraftforge:forge:1.16.5-36.2.42:universal",
+			"downloads": map[string]any{"artifact": map[string]any{
+				"path": universalPath, "url": "", "sha1": hex.EncodeToString(universalSum[:]), "size": len(universalBytes),
+			}},
+		}},
+		extraFiles: map[string]string{
+			"maven/" + barePath:      string(bareBytes),
+			"maven/" + universalPath: string(universalBytes),
+		},
+	})
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	if planErr != nil {
+		t.Fatalf("spec 0 且内嵌 universal 的官方布局应可安装: %s", planErr.Message)
+	}
+	defer CleanupTempDir(plan)
+	expectedBare := "libraries/" + barePath
+	expectedUniversal := "libraries/" + universalPath
+	found := map[string]bool{}
+	for _, relative := range plan.ExtractedArtifacts {
+		found[relative] = true
+	}
+	if !found[expectedBare] || !found[expectedUniversal] {
+		t.Fatalf("ExtractedArtifacts 应同时包含裸加载器与 universal：%v", plan.ExtractedArtifacts)
+	}
+	if got, readErr := os.ReadFile(filepath.Join(root, filepath.FromSlash(expectedUniversal))); readErr != nil || string(got) != string(universalBytes) {
+		t.Fatalf("内嵌 universal 未正确解出：%v", readErr)
+	}
+	for _, item := range plan.Libraries {
+		if item.TargetRelPath == expectedUniversal {
+			t.Fatal("已解出的 universal 不应再作为远程下载项")
+		}
+	}
+}
+
 // TestPlanForgeInstallRequiresVanillaJar 验证缺少原版 jar 时提前失败。
 func TestPlanForgeInstallRequiresVanillaJar(t *testing.T) {
 	root, _ := prepareRoot(t, "1.20.1")
@@ -533,6 +602,10 @@ func buildInstallerWithProfileLibraries(t *testing.T, versionID, mcVersion strin
 // 它需要下载但不应进清单，否则重建会永久保留一份运行期用不到的文件。
 func TestProcessorOnlyCoordinates(t *testing.T) {
 	profile := forgeInstallProfile{
+		Processors: []forgeProcessorDocument{{
+			Jar:       "net.neoforged.installertools:installertools:4.0.17:fatjar",
+			Classpath: []string{"net.neoforged:universal-placeholder"},
+		}},
 		Libraries: []forgeLibraryDocument{
 			// 独占于 install_profile → 仅安装期
 			{Name: "net.neoforged.installertools:installertools:4.0.17:fatjar"},
@@ -556,7 +629,7 @@ func TestProcessorOnlyCoordinates(t *testing.T) {
 		t.Fatal("version.json 也有的坐标不应算作仅安装期")
 	}
 	if len(got) != 2 {
-		// installertools 与 universal-placeholder 都是独占项
+		// installertools 与 universal-placeholder 都被 processor 使用，是独占项
 		t.Fatalf("仅安装期坐标数 = %d，期望 2：%v", len(got), got)
 	}
 }
@@ -574,15 +647,23 @@ func TestProcessorOnlyCoordinatesIncludesInheritedRuntimeLibraries(t *testing.T)
 		t.Fatal(err)
 	}
 	child := []byte(`{"id":"forge-child","inheritsFrom":"1.20.1","libraries":[]}`)
-	profile := forgeInstallProfile{Libraries: []forgeLibraryDocument{
-		{Name: "org.example:parent-runtime:1.0"},
-		{Name: "org.example:processor-only:2.0"},
-	}}
+	profile := forgeInstallProfile{
+		Processors: []forgeProcessorDocument{{
+			Classpath: []string{"org.example:processor-only:2.0"},
+		}},
+		Libraries: []forgeLibraryDocument{
+			{Name: "org.example:parent-runtime:1.0"},
+			{Name: "org.example:runtime-only-in-profile:2.0"},
+			{Name: "org.example:processor-only:2.0"},
+		},
+	}
 	got, err := processorOnlyCoordinates(root, "forge-child", child, profile)
 	if err != nil {
 		t.Fatalf("解析继承链失败：%v", err)
 	}
-	if got["org.example:parent-runtime:1.0"] || !got["org.example:processor-only:2.0"] {
+	if got["org.example:parent-runtime:1.0"] ||
+		got["org.example:runtime-only-in-profile:2.0"] ||
+		!got["org.example:processor-only:2.0"] {
 		t.Fatalf("仅安装期依赖分类错误：%v", got)
 	}
 }

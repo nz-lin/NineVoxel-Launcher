@@ -2,17 +2,23 @@ package instance
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/core"
 	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/loader"
+	"example.com/ninevoxel/launcher/internal/settings"
 )
 
 // launchDataRoot is replaceable in tests; production always uses artifact.DataRoot.
 var launchDataRoot = artifact.DataRoot
+
+// settingBoolForLaunch 是启动前检查开关的读取接缝；生产指向设置服务。
+var settingBoolForLaunch = settings.BoolSetting
 
 // LaunchConfig is the filesystem-level configuration needed to launch one
 // instance. It is intentionally not exposed through the Wails service: the
@@ -146,15 +152,68 @@ func resolveLaunchConfig(instanceID string, mode launchConfigMode) (LaunchConfig
 		installed = instanceCoreVersionInstalled(root, id, launchVersionID)
 	}
 	if installed && mode == prioritizeLaunchConfig {
-		complete, entry, ok := verifyCoreForLaunch(reservation.ctx, root, id, launchVersionID)
-		if reservation.ctx.Err() != nil {
-			return LaunchConfig{}, errors.New("实例核心核验已取消，请重试启动")
+		if reservation.service != nil {
+			// 旧 Forge 清单曾漏记 universal / fmlcore 等运行期文件；只对疑似
+			// 缺失的实例重算安装计划并补齐，修复已经安装但无法启动的实例。
+			changed, ensureErr := reservation.service.ensureLegacyForgeRuntimeArtifacts(
+				reservation.ctx, id, manifest.MCVersion, manifest.Loader, manifest.LoaderVersion, launchVersionID)
+			if ensureErr != nil {
+				return LaunchConfig{}, fmt.Errorf("补全加载器运行文件失败：%w", ensureErr)
+			}
+			if changed {
+				reservation.service.invalidateLaunchVerification(id, reservation.generation)
+			}
 		}
-		installed = complete && !entry.LegacyClientJarBad
-		if ok && reservation.service != nil {
-			reservation.service.recordLaunchVerification(id, reservation.generation, entry)
-		} else if reservation.service != nil {
-			reservation.service.invalidateLaunchVerification(id, reservation.generation)
+		// 默认只做存在性/大小检查并在失败时自动补全；上次异常退出过的实例
+		// 消费标记后升级为完整哈希校验。用户显式关闭启动前检查时跳过这一层。
+		if !settingBoolForLaunch(settings.KeyLaunchSkipFileCheck, false) {
+			fullVerify := consumeInstanceLaunchAbnormal(root, id)
+			level := core.VerifyFast
+			if fullVerify {
+				level = core.VerifyFull
+			}
+			complete, entry, ok := verifyCoreForLaunch(reservation.ctx, root, id, launchVersionID, level)
+			if reservation.ctx.Err() != nil {
+				return LaunchConfig{}, errors.New("实例核心核验已取消，请重试启动")
+			}
+			// 先记录本次核验结论，补全失败时列表也能立即反映真实状态。
+			if ok && reservation.service != nil {
+				reservation.service.recordLaunchVerification(id, reservation.generation, entry)
+			} else if reservation.service != nil {
+				reservation.service.invalidateLaunchVerification(id, reservation.generation)
+			}
+			needsNativeRepair := reservation.service != nil &&
+				reservation.service.versionDeclaresNatives(launchVersionID) &&
+				!reservation.service.nativesReady(id)
+			if (!complete || needsNativeRepair) && reservation.service != nil {
+				report, repairErr := reservation.service.repairInstance(reservation.ctx, id, nil)
+				if repairErr != nil {
+					if reservation.ctx.Err() != nil {
+						return LaunchConfig{}, errors.New("实例核心核验已取消，请重试启动")
+					}
+					return LaunchConfig{}, fmt.Errorf("补全实例文件失败：%w", repairErr)
+				}
+				if report.NeedsReinstall {
+					reason := strings.TrimSpace(report.Reason)
+					if reason == "" {
+						reason = "缺少无法自动恢复的加载器文件"
+					}
+					return LaunchConfig{}, fmt.Errorf("实例文件无法自动修复：%s。请到实例详情执行校验并修复或重新安装。", reason)
+				}
+				complete, entry, ok = verifyCoreForLaunch(reservation.ctx, root, id, launchVersionID, core.VerifyFast)
+				if reservation.ctx.Err() != nil {
+					return LaunchConfig{}, errors.New("实例核心核验已取消，请重试启动")
+				}
+			}
+			installed = complete && !entry.LegacyClientJarBad
+			if ok && reservation.service != nil {
+				reservation.service.recordLaunchVerification(id, reservation.generation, entry)
+			} else if reservation.service != nil {
+				reservation.service.invalidateLaunchVerification(id, reservation.generation)
+			}
+			if !installed && reservation.service != nil && !complete {
+				return LaunchConfig{}, errors.New("实例文件缺失或损坏，自动修复后仍不完整。请到实例详情执行校验并修复或重新安装。")
+			}
 		}
 	}
 	// Forge 1.5.2 的 FML 从游戏目录 lib/ 读取旧库。启动前从受清单管理的

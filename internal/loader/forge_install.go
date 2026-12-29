@@ -353,7 +353,14 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 		// 1.13–1.16.5 的 spec 0 安装器也内嵌 version.json 声明、URL 为空的
 		// 裸加载器 jar。processor 只生成 *-client.jar，不能替代它；必须在
 		// 下载与执行前从已校验的安装器解出，并记入产物清单。
-		extracted, extractErr := extractEmbeddedVersionLibraries(root, versionDocument.Libraries, archive.File)
+		//
+		// 同一批安装器的运行期 universal 只在 install_profile 声明且同样
+		// 没有下载 URL（文件在安装器 maven/ 内），FML 会按 libraryDirectory
+		// 直接查找它；漏解会让启动报 `Failed to find forge version`。
+		embeddedLibraries := make([]forgeLibraryDocument, 0, len(versionDocument.Libraries)+2)
+		embeddedLibraries = append(embeddedLibraries, versionDocument.Libraries...)
+		embeddedLibraries = append(embeddedLibraries, embeddedForgeUniversalLibraries(profile.Libraries)...)
+		extracted, extractErr := extractEmbeddedVersionLibraries(root, embeddedLibraries, archive.File)
 		if extractErr != nil {
 			return ForgeInstallPlan{}, extractErr
 		}
@@ -463,12 +470,40 @@ func planLoaderLibraries(plan *ForgeInstallPlan, kind Kind, profile forgeInstall
 			seen[item.TargetRelPath] = struct{}{}
 			plan.Libraries = append(plan.Libraries, *item)
 			name := strings.TrimSpace(library.Name)
-			if installOnly[name] && !(kind == KindNeoForge && isNeoForgeUniversalLibrary(name)) {
+			if installOnly[name] &&
+				!(kind == KindNeoForge && isNeoForgeUniversalLibrary(name)) &&
+				!(kind == KindForge && isForgeUniversalLibrary(name)) {
 				plan.InstallOnlyLibraries = append(plan.InstallOnlyLibraries, item.TargetRelPath)
 			}
 		}
 	}
 	return nil
+}
+
+// embeddedForgeUniversalLibraries 筛选 install_profile 中内嵌在安装器里的
+// Forge universal。只取该坐标：profile 里其余无 URL 的库是 processor 的产物，
+// 并不在安装器 maven/ 内，不能被当作内嵌库解包。
+func embeddedForgeUniversalLibraries(libraries []forgeLibraryDocument) []forgeLibraryDocument {
+	result := make([]forgeLibraryDocument, 0, 1)
+	for _, library := range libraries {
+		if !isForgeUniversalLibrary(library.Name) {
+			continue
+		}
+		if library.Downloads == nil || library.Downloads.Artifact == nil {
+			continue
+		}
+		if strings.TrimSpace(library.Downloads.Artifact.URL) != "" {
+			continue
+		}
+		result = append(result, library)
+	}
+	return result
+}
+
+func isForgeUniversalLibrary(name string) bool {
+	parts := strings.Split(strings.TrimSpace(name), ":")
+	return len(parts) == 4 && parts[0] == "net.minecraftforge" && parts[1] == "forge" &&
+		strings.TrimSpace(parts[2]) != "" && parts[3] == "universal"
 }
 
 func isNeoForgeUniversalLibrary(name string) bool {
@@ -517,21 +552,27 @@ func loaderLibraryPlanItem(library forgeLibraryDocument) (*download.PlanItem, *E
 	}, nil
 }
 
-// processorOnlyCoordinates 返回 install_profile 中没有被继承链版本 JSON 声明的库。
+// processorOnlyCoordinates 返回 install_profile 中只用于运行 processor 的库。
 //
-// 大多数此类库是 processor 的安装期依赖（例如 NeoForge installertools）。
-// NeoForge universal 也会出现在结果里，但 PlanForgeInstall 会按 FML 运行时约定
-// 将它排除出 InstallOnlyLibraries，并由 instance 写入核心 manifest：
-//
-//	version.json 的合并继承链   运行期 classpath，必须下载并记入清单
-//	install_profile 普通库       安装期素材，下载即可，不进清单
-//	install_profile universal    FML 运行时按 libraryDirectory 寻址，清单必须保留
-//
-// 两者可能列出同一坐标；只有**独占于 install_profile** 的才算安装期专用。
+// 只有真正出现在 processor.jars/processor.classpath 里、且没有被继承链版本
+// JSON 声明的坐标才算安装期专用。仅以「不在 version.json 中」判定会把 Forge
+// 的 universal、fmlcore 等运行期仍被 FML 按 libraryDirectory 查找的库一并排除，
+// 表现为安装成功但启动时报缺失 `universal.jar` / `fmlcore`。
 func processorOnlyCoordinates(root, versionID string, versionJSON []byte, profile forgeInstallProfile) (map[string]bool, error) {
 	runtimePaths, err := versionmeta.RuntimeLibraryPaths(root, versionID, versionJSON)
 	if err != nil {
 		return nil, err
+	}
+	processorTools := make(map[string]bool, len(profile.Processors)*2)
+	for _, processor := range profile.Processors {
+		if name := strings.TrimSpace(processor.Jar); name != "" {
+			processorTools[name] = true
+		}
+		for _, name := range processor.Classpath {
+			if name = strings.TrimSpace(name); name != "" {
+				processorTools[name] = true
+			}
+		}
 	}
 	result := make(map[string]bool, len(profile.Libraries))
 	for _, library := range profile.Libraries {
@@ -540,6 +581,11 @@ func processorOnlyCoordinates(root, versionID string, versionJSON []byte, profil
 			continue
 		}
 		if _, required := runtimePaths[name]; required {
+			continue
+		}
+		if !processorTools[name] {
+			// 未被 processor 使用：可能是 FML 运行期仍要读取的库
+			// （universal、fmlcore 等），保留到核心清单中。
 			continue
 		}
 		result[name] = true

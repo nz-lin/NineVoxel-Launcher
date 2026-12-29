@@ -335,6 +335,22 @@ func SetPostLaunchHook(hook func()) {
 	postLaunchHook = hook
 }
 
+// launchOutcomeHook 在启动异常结束（崩溃或启动阶段失败）后回调，供装配层
+// 记录实例级异常标记；不影响收尾流程。
+var launchOutcomeHook func(instanceID, outcome string)
+
+// SetLaunchOutcomeHook 注入启动结局回调；nil 表示停用。
+func SetLaunchOutcomeHook(hook func(instanceID, outcome string)) {
+	launchOutcomeHook = hook
+}
+
+func notifyLaunchOutcome(instanceID, outcome string) {
+	if instanceID == "" || launchOutcomeHook == nil {
+		return
+	}
+	launchOutcomeHook(instanceID, outcome)
+}
+
 // BindSupervisorEmitter 把事件发射器绑定给 supervisor。
 //
 // 供装配层在应用实例就绪后调用；参数为 nil 时视为解绑（此后不发事件）。
@@ -736,6 +752,7 @@ func failLaunch(record *launchRecord, cause *Error) (LaunchAcceptedResult, *Erro
 	}
 	globalSupervisor.mu.Unlock()
 
+	notifyLaunchOutcome(record.instanceID, "startup_failed")
 	return LaunchAcceptedResult{}, cause
 }
 
@@ -882,6 +899,13 @@ func (s *supervisor) finalize(record *launchRecord, process *GameProcess) {
 			"outcome": record.outcome,
 		},
 	})
+	if record != nil {
+		record.mu.Lock()
+		instanceID := record.instanceID
+		outcome := record.outcome
+		record.mu.Unlock()
+		notifyLaunchOutcome(instanceID, outcome)
+	}
 }
 
 // finishRecord 是 `finalize` 的同步包装，供 `StartLaunchProcess` 的异常路径使用。
@@ -1038,6 +1062,7 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 	// 主版本用于「命令行超长时能否改用 @argfile」的判断（见 argfile.go）。
 	plan.JavaExecutablePath = javaPath
 	plan.JavaMajorVersion = javaResult.MajorVersion
+	applyLoaderCompatibilityArguments(plan, resourceRoot, javaResult.MajorVersion)
 
 	return plan, nil
 }

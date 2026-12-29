@@ -812,6 +812,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span>游戏成功启动后最小化启动器主窗口{unsupported.has('closeOnLaunch') && <em className="ml-1 not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}</span>
             </label>
 
+            <label className="flex items-center gap-2.5 text-slate-700 dark:text-neutral-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={localSettings.skipFileCheck}
+                disabled={unsupported.has('skipFileCheck')}
+                onChange={(e) => handleSave({ ...localSettings, skipFileCheck: e.target.checked })}
+                className="accent-emerald-500"
+              />
+              <span title="开启后不再在启动前检查当前实例文件是否存在/大小不符，直接尝试启动；异常退出后的完整校验仍会执行">
+                启动前跳过实例文件检查，直接尝试启动{unsupported.has('skipFileCheck') && <em className="ml-1 not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}
+              </span>
+            </label>
+
             <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-700 dark:text-neutral-300">
               <span className="font-semibold">游戏窗口分辨率</span>
               <label className="flex items-center gap-1.5">

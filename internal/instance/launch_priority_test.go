@@ -59,18 +59,19 @@ func TestLaunchVerificationCancelsBackgroundAndRunsOnce(t *testing.T) {
 	if err := os.Remove(library); err != nil {
 		t.Fatal(err)
 	}
-	config, err = ResolveLaunchConfigForStart(item.ID)
-	if err != nil {
-		t.Fatal(err)
+	// 删除库后：正式启动发现缺文件会尝试自动补全；测试环境没有可用的版本
+	// 下载缓存，补全失败必须明确报错，而不是继续启动。
+	if _, err = ResolveLaunchConfigForStart(item.ID); err == nil {
+		t.Fatal("缺文件且自动补全失败时启动应返回明确错误")
 	}
-	if config.Installed || calls.Load() != 3 {
-		t.Fatalf("正式启动应再次扫描一次并拒绝缺文件的核心，installed=%v calls=%d", config.Installed, calls.Load())
+	if calls.Load() < 3 {
+		t.Fatalf("缺文件后应至少再执行正式核验与修复校验，调用次数 %d", calls.Load())
 	}
 	list, err := s.ListInstances()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list.Items[0].InstallationState != "incomplete" || list.Items[0].VerificationInProgress {
-		t.Fatalf("列表应采用正式核验的损坏结果，不发起重复扫描：%+v", list.Items[0])
+	if list.Items[0].InstallationState != "incomplete" {
+		t.Fatalf("列表应采用正式核验的不完整结果：%+v", list.Items[0])
 	}
 }

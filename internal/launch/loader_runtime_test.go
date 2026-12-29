@@ -104,3 +104,33 @@ func TestBuildLaunchPlanNeoForgeRuntimeJarsAreOptionalForDamagedInstalls(t *test
 		t.Fatalf("缺补丁客户端时应退回原版客户端，实际 %v", plan.ClassPathEntries)
 	}
 }
+
+// TestBuildLaunchPlanAcceptsNeoForgeClientAlias 验证 21.9.x beta 这类直接产出
+// neoforge-<version>-client.jar 的安装方式也能把补丁客户端排到原版之后。
+func TestBuildLaunchPlanAcceptsNeoForgeClientAlias(t *testing.T) {
+	root := t.TempDir()
+	writeVersionJSON(t, root, "1.21.9", `{"id":"1.21.9","type":"release","mainClass":"net.minecraft.client.main.Main"}`)
+	writeClientJar(t, root, "1.21.9", "1.21.9")
+	const universalRel = "libraries/net/neoforged/neoforge/21.9.16-beta/neoforge-21.9.16-beta-universal.jar"
+	const clientRel = "libraries/net/neoforged/neoforge/21.9.16-beta/neoforge-21.9.16-beta-client.jar"
+	writeLibraryJar(t, root, universalRel)
+	writeLibraryJar(t, root, clientRel)
+
+	const versionID = "neoforge-21.9.16-beta"
+	merged := &mergedVersion{
+		ID:           versionID,
+		MainClass:    "net.neoforged.fml.startup.Client",
+		ClientJarID:  versionID,
+		InheritChain: []string{"1.21.9"},
+	}
+	plan, planErr := buildLaunchPlan(root, root, versionID, merged, nil, nil)
+	if planErr != nil {
+		t.Fatalf("构建计划失败: %v", planErr)
+	}
+	if len(plan.ClassPathEntries) != 3 {
+		t.Fatalf("classpath 应为原版、NeoForge client 别名、universal 共 3 项，实际 %v", plan.ClassPathEntries)
+	}
+	if got := filepath.Base(plan.ClassPathEntries[1]); got != "neoforge-21.9.16-beta-client.jar" {
+		t.Fatalf("第二项应为 NeoForge client 别名，实际 %q", got)
+	}
+}

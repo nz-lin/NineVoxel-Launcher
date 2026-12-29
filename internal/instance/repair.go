@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/core"
@@ -172,6 +174,17 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 			pending = append(pending, item)
 		}
 	}
+	// 旧清单可能漏记了 natives 压缩包（1.18.2 及以下 Fabric/Quilt 的安装合并
+	// 缺陷）。先补齐这些压缩包并登记到清单，下面的解压步骤才能拿到真实来源。
+	nativesArchivesRepaired, manifestChanged, archiveErr := s.ensureNativesArchives(
+		ctx, instanceID, coreRoot, &manifest, prepared, runPlan)
+	if archiveErr != nil {
+		// 缺少 native 压缩包又没有下载来源：如实要求重装，而不是留给启动阶段报错。
+		report.NeedsReinstall = true
+		report.Reason = archiveErr.Error()
+		return report, nil
+	}
+	report.Repaired += nativesArchivesRepaired
 	if len(pending) > 0 {
 		if progress != nil {
 			progress("正在恢复文件", 0.2)
@@ -273,6 +286,11 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 
 	if verify.Complete() {
 		// 只补了 natives，核心文件没有变化，不需要重写清单。
+		if manifestChanged {
+			if writeErr := core.WriteManifest(coreRoot, manifest); writeErr != nil {
+				return report, writeErr
+			}
+		}
 		if progress != nil {
 			progress("修复完成", 1)
 		}
@@ -322,6 +340,100 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 		progress("修复完成", 1)
 	}
 	return report, nil
+}
+
+// ensureNativesArchives 确保 prepared 中每个需要解压的 native 压缩包在下载缓存
+// 与实例核心中都存在，并把这些压缩包补记进核心清单。
+//
+// 返回值依次为本次新增/复制的压缩包数量、清单是否变化、错误。只读取清单中缺失
+// 的压缩包，不触碰其它文件；没有下载来源时返回错误，由调用方转为 NeedsReinstall。
+func (s *InstanceService) ensureNativesArchives(
+	ctx context.Context,
+	instanceID string,
+	coreRoot string,
+	manifest *core.Manifest,
+	prepared version.Installation,
+	runPlan func(context.Context, string, download.TransferPlan, float64, float64) error,
+) (int, bool, error) {
+	if manifest == nil || len(prepared.Files) == 0 {
+		return 0, false, nil
+	}
+	planByPath := make(map[string]download.PlanItem, len(prepared.Plan.Items))
+	for _, item := range prepared.Plan.Items {
+		planByPath[item.TargetRelPath] = item
+	}
+	listed := make(map[string]struct{}, len(manifest.Files))
+	for _, file := range manifest.Files {
+		listed[file.Path] = struct{}{}
+	}
+	missingDownloads := make([]download.PlanItem, 0, len(prepared.Files))
+	seenMissing := make(map[string]struct{}, len(prepared.Files))
+	for _, file := range prepared.Files {
+		if !file.Extract {
+			continue
+		}
+		source, pathErr := managedPath(s.root, file.Source)
+		if pathErr != nil {
+			return 0, false, pathErr
+		}
+		if info, statErr := os.Stat(source); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			continue
+		}
+		item, ok := planByPath[file.Source]
+		if !ok {
+			return 0, false, fmt.Errorf("缺少 native 压缩包且没有下载来源：%s", filepath.Base(file.Source))
+		}
+		if _, exists := seenMissing[file.Source]; exists {
+			continue
+		}
+		seenMissing[file.Source] = struct{}{}
+		missingDownloads = append(missingDownloads, item)
+	}
+	if len(missingDownloads) > 0 {
+		plan := download.TransferPlan{
+			VersionID: prepared.Plan.VersionID,
+			PlanHash:  prepared.Plan.PlanHash + "-natives",
+			Items:     missingDownloads,
+		}
+		if runErr := runPlan(ctx, instanceID, plan, 0.7, 0.15); runErr != nil {
+			return 0, false, runErr
+		}
+	}
+	repaired := 0
+	changed := false
+	for _, file := range prepared.Files {
+		if !file.Extract {
+			continue
+		}
+		source, pathErr := managedPath(s.root, file.Source)
+		if pathErr != nil {
+			return repaired, changed, pathErr
+		}
+		info, statErr := os.Stat(source)
+		if statErr != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return repaired, changed, fmt.Errorf("native 压缩包不可用：%s", filepath.Base(file.Source))
+		}
+		coreFile, pathErr := managedPath(coreRoot, file.Source)
+		if pathErr != nil {
+			return repaired, changed, pathErr
+		}
+		if _, statErr := os.Stat(coreFile); statErr != nil {
+			if copyErr := core.CopyFile(s.root, coreRoot, file.Source); copyErr != nil {
+				return repaired, changed, copyErr
+			}
+			repaired++
+		}
+		if _, exists := listed[file.Source]; !exists {
+			entry, entryErr := core.NewManifestFile(coreRoot, file.Source, core.GroupLibrary)
+			if entryErr != nil {
+				return repaired, changed, entryErr
+			}
+			manifest.Files = append(manifest.Files, entry)
+			listed[file.Source] = struct{}{}
+			changed = true
+		}
+	}
+	return repaired, changed, nil
 }
 
 // repairBaseVersion 返回构建下载计划时使用的原版版本。

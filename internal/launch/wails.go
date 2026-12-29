@@ -623,6 +623,12 @@ func (s *LaunchService) StartLaunch(req StartLaunchRequest) (LaunchAcceptedResul
 		if req.InstanceID != "" {
 			attributes["instanceId"] = req.InstanceID
 		}
+		if message := strings.TrimSpace(launchErr.Message); message != "" {
+			if len(message) > 300 {
+				message = message[:300]
+			}
+			attributes["message"] = message
+		}
 		logger().Warn("启动请求被拒绝", logging.Fields{
 			Event:      "launch.start.rejected",
 			ErrorCode:  launchErr.Code,

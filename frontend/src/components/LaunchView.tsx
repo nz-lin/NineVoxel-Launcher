@@ -42,7 +42,7 @@ export function preparingStageLabel(state: LaunchState, locallyPreparing: boolea
     case 'preparing':
       return '正在准备启动…';
     case 'resolving_runtime':
-      return '正在校验实例文件…';
+      return '正在检查并补全实例文件…';
     case 'building_arguments':
       return '正在准备 Java 与启动参数…';
     case 'starting_process':
@@ -77,6 +77,10 @@ interface LaunchViewProps {
   launchError: string | null;
   onNavigateTab: (tab: any) => void;
   onOpenFolder: (path: string) => void;
+  /** 关闭常驻的启动错误提示。 */
+  onDismissLaunchError?: () => void;
+  /** 打开当前实例的校验与修复入口；缺省时跳到实例页。 */
+  onRepairInstance?: (instance: Instance) => void;
 }
 
 export const LaunchView: React.FC<LaunchViewProps> = ({
@@ -94,7 +98,9 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
   launchInstanceId = '',
   launchError,
   onNavigateTab,
-  onOpenFolder
+  onOpenFolder,
+  onDismissLaunchError,
+  onRepairInstance
 }) => {
   const [selectorOpen, setSelectorOpen] = useState(false);
 
@@ -387,9 +393,43 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             )}
 
             {launchError && (
-              <p className="max-w-sm text-right text-[11px] text-rose-300 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
-                {launchError}
-              </p>
+              <div
+                role="alert"
+                className="max-w-sm rounded-lg border border-rose-700/70 bg-rose-950/85 px-3 py-2 text-left text-[11px] text-rose-100 shadow-lg"
+              >
+                <div className="flex items-start gap-1.5">
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300" />
+                  <span className="break-words">{launchError}</span>
+                </div>
+                <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('console')}
+                    className="rounded-md border border-rose-300/30 bg-rose-900/60 px-2 py-1 font-medium text-rose-100 hover:bg-rose-800/70 cursor-pointer"
+                  >
+                    查看日志
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onRepairInstance) onRepairInstance(currentInstance);
+                      else onNavigateTab('instances');
+                    }}
+                    className="rounded-md border border-rose-300/30 bg-rose-900/60 px-2 py-1 font-medium text-rose-100 hover:bg-rose-800/70 cursor-pointer"
+                  >
+                    校验并修复
+                  </button>
+                  {onDismissLaunchError && (
+                    <button
+                      type="button"
+                      onClick={onDismissLaunchError}
+                      className="rounded-md px-2 py-1 text-rose-200 hover:bg-rose-900/70 cursor-pointer"
+                    >
+                      关闭
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
 
             {needsRepair && (
