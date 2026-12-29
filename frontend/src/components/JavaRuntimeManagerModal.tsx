@@ -16,8 +16,9 @@ import {
   CircleX
 } from 'lucide-react';
 import { JavaRuntime } from '../types/launcher';
-import type { RuntimeInstallProgress } from '../types/runtime';
+import type { RuntimeInstallProgress, RuntimeProbeWarning } from '../types/runtime';
 import { runtimeService } from '../services/runtime';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface JavaRuntimeManagerModalProps {
   isOpen: boolean;
@@ -30,8 +31,16 @@ interface JavaRuntimeManagerModalProps {
   selectedRuntimeId?: string;
   /** 选择某个运行时；不传则渲染为只读列表。 */
   onSelectRuntime?: (runtimeId: string) => void;
-  /** 重新探测已绑定与已安装的 Java；不传则「重新探测」按钮不可用。 */
-  onReload?: () => Promise<void>;
+  /** 重新探测已绑定与已安装的 Java；返回是否成功。不传则「重新探测」按钮不可用。 */
+  onReload?: () => Promise<boolean>;
+  /** 运行时列表是否正在读取；加载中不展示「还没有可用运行时」的空态。 */
+  loading?: boolean;
+  /** 读取或探测失败的错误信息。 */
+  error?: string | null;
+  /** 最近一次探测产生的非致命告警。 */
+  warnings?: RuntimeProbeWarning[];
+  /** 最近一次探测时间（毫秒时间戳），0 表示未知。 */
+  probedAtMs?: number;
   /** 让用户选择并追加一个本机 Java 可执行文件；返回是否成功与提示文案。 */
   onChooseJavaPath?: () => Promise<{ ok: boolean; canceled?: boolean; message: string }>;
   /** 移除一个手动绑定的本机 Java；只移除绑定，不删除本机文件。 */
@@ -129,6 +138,10 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
   selectedRuntimeId,
   onSelectRuntime,
   onReload,
+  loading = false,
+  error = null,
+  warnings = [],
+  probedAtMs = 0,
   onChooseJavaPath,
   onRemoveLocalRuntime,
   installProgress,
@@ -137,6 +150,8 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
 }) => {
   const [testingId, setTestingId] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<{ id: string; success: boolean; msg: string } | null>(null);
+  /** 等待确认卸载的启动器托管运行时；确认前不执行删除。 */
+  const [pendingUninstall, setPendingUninstall] = useState<JavaRuntime | null>(null);
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [bindModalOpen, setBindModalOpen] = useState(false);
   const [selectedMajor, setSelectedMajor] = useState<number>(21);
@@ -250,8 +265,12 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
     setTestResult(null);
     try {
       // 后端没有「执行 java -version」的接口，这里调用真实重新探测，
-      // 并把探测到的事实回显，不编造命令行输出。
-      await onReload?.();
+      // 并把探测到的事实回显，不编造命令行输出；失败时如实给出失败结果。
+      const ok = onReload ? await onReload() : false;
+      if (!ok) {
+        setTestResult({ id: runtime.id, success: false, msg: '重新探测失败，请查看列表上方的错误提示。' });
+        return;
+      }
       setTestResult({
         id: runtime.id,
         success: true,
@@ -392,12 +411,49 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
 
         {/* Installed runtimes */}
         <div className="p-6 flex-1 overflow-y-auto space-y-4">
-          {groupedMajors.length === 0 ? (
+          {error && (
+            <div role="alert" className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-start justify-between gap-3">
+              <span className="break-all">{error}</span>
+              {onReload && (
+                <button
+                  type="button"
+                  onClick={() => void onReload()}
+                  className="shrink-0 px-2 py-1 rounded bg-red-500/15 hover:bg-red-500/25 font-semibold cursor-pointer"
+                >
+                  重试
+                </button>
+              )}
+            </div>
+          )}
+          {warnings.length > 0 && (
+            <ul className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-300 space-y-1">
+              {warnings.map((warning, index) => (
+                <li key={`${warning.code}-${index}`}>{warning.message}</li>
+              ))}
+            </ul>
+          )}
+          {probedAtMs > 0 && (
+            <p className="text-[10px] text-slate-500 dark:text-neutral-500">
+              最近探测：{new Date(probedAtMs).toLocaleString()}
+            </p>
+          )}
+          {loading && groupedMajors.length === 0 ? (
+            <div className="p-8 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-dashed border-slate-300 dark:border-neutral-700 flex flex-col items-center justify-center gap-2 text-center">
+              <RefreshCw className="w-6 h-6 text-emerald-500 animate-spin" />
+              <div className="text-sm font-semibold text-slate-700 dark:text-neutral-300">正在读取 Java 运行时…</div>
+            </div>
+          ) : groupedMajors.length === 0 ? (
             <div className="p-8 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-dashed border-slate-300 dark:border-neutral-700 flex flex-col items-center justify-center gap-3 text-center">
               <Coffee className="w-8 h-8 text-slate-400 dark:text-neutral-500" />
               <div className="space-y-1">
-                <div className="text-sm font-semibold text-slate-800 dark:text-neutral-200">还没有可用的 Java 运行时</div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400">下载一个 Java 版本（由 Azul Zulu 提供），或绑定本机已安装的 Java。</div>
+                <div className="text-sm font-semibold text-slate-800 dark:text-neutral-200">
+                  {error ? 'Java 运行时读取失败' : '还没有可用的 Java 运行时'}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-neutral-400">
+                  {error
+                    ? '请检查上方错误信息后重试。'
+                    : '下载一个 Java 版本（由 Azul Zulu 提供），或绑定本机已安装的 Java。'}
+                </div>
               </div>
               <button
                 onClick={() => setDownloadModalOpen(true)}
@@ -479,21 +535,14 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
                           <span>重新探测</span>
                         </button>
 
-                        <button
-                          onClick={() => r.folderPath && onOpenFolder(r.folderPath)}
-                          disabled={!r.folderPath}
-                          className="p-1.5 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-500 dark:text-neutral-400 hover:text-slate-800 dark:hover:text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                          title={r.folderPath ? '打开此版本文件夹' : '未记录此运行的安装目录，无法直接打开'}
-                        >
-                          <FolderOpen className="w-3.5 h-3.5" />
-                        </button>
-
-                        {((r.isDownloadedByLauncher && runtimes.length > 1)
+                        
+                        {((r.isDownloadedByLauncher)
                           || (!r.isDownloadedByLauncher && onRemoveLocalRuntime)) && (
                           <button
                             onClick={() => {
                               if (r.isDownloadedByLauncher) {
-                                onDeleteRuntime(r.id);
+                                // 卸载会删除磁盘上的运行时目录，必须先让用户确认。
+                                setPendingUninstall(r);
                               } else {
                                 onRemoveLocalRuntime?.(r.id);
                               }
@@ -514,7 +563,11 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
                   ))}
 
                   {testResult && groupRuntimes.some((r) => r.id === testResult.id) && (
-                    <div className="p-2.5 rounded-lg bg-emerald-950/20 dark:bg-neutral-900 border border-emerald-500/30 font-mono text-[10px] text-emerald-700 dark:text-emerald-400 whitespace-pre-wrap leading-tight">
+                    <div className={`p-2.5 rounded-lg border font-mono text-[10px] whitespace-pre-wrap leading-tight ${
+                      testResult.success
+                        ? 'bg-emerald-950/20 dark:bg-neutral-900 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
+                        : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
+                    }`}>
                       {testResult.msg}
                     </div>
                   )}
@@ -539,6 +592,21 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
           </button>
         </div>
       </div>
+
+      {pendingUninstall && (
+        <ConfirmDialog
+          title="卸载 Java 运行时"
+          message={`将删除启动器安装的 ${pendingUninstall.vendor} Java ${pendingUninstall.majorVersion}（${pendingUninstall.versionString}）及其文件，正在使用该运行时的实例需要重新选择或安装 Java。`}
+          confirmLabel="卸载"
+          danger
+          onCancel={() => setPendingUninstall(null)}
+          onConfirm={() => {
+            const target = pendingUninstall;
+            setPendingUninstall(null);
+            onDeleteRuntime(target.id);
+          }}
+        />
+      )}
 
       {/* Sub-modal: Bind external Java */}
       {bindModalOpen && (

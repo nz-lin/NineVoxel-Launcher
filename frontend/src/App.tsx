@@ -926,6 +926,10 @@ export default function App() {
         selectedRuntimeId={javaRuntimesState.selectedRuntimeId}
         onSelectRuntime={javaRuntimesState.selectRuntime}
         onReload={() => javaRuntimesState.reload(true)}
+        loading={javaRuntimesState.loading}
+        error={javaRuntimesState.error}
+        warnings={javaRuntimesState.warnings}
+        probedAtMs={javaRuntimesState.probedAtMs}
         onChooseJavaPath={handleChooseJavaPath}
         onRemoveLocalRuntime={handleRemoveLocalRuntime}
         installProgress={javaRuntimesState.installProgress}
