@@ -513,9 +513,12 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           <p className="text-xs text-slate-600 dark:text-neutral-400 line-clamp-2 leading-relaxed">
             {inst.description}
           </p>
-          <div className="mt-2 text-[10px] font-mono text-slate-500 dark:text-neutral-500 truncate flex items-center gap-1">
+          <div
+            className="mt-2 text-[10px] font-mono text-slate-500 dark:text-neutral-500 truncate flex items-center gap-1"
+            title={inst.folderPath}
+          >
             <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-               <span>实例文件夹：{inst.folderPath}</span>
+            <span>独立目录 · 存档与模组互不影响</span>
           </div>
         </div>
 
