@@ -442,7 +442,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             <div className="text-[11px] text-neutral-300 dark:text-neutral-400 flex items-center gap-1.5 drop-shadow-xs">
               <span>登录身份:</span>
               <span className="font-semibold text-white dark:text-neutral-200">{currentAccount.username}</span>
-              <span className="text-neutral-300 dark:text-neutral-500">({currentAccount.type === 'microsoft' ? '微软' : '离线'})</span>
+              <span className="text-neutral-300 dark:text-neutral-500">({currentAccount.type === 'microsoft' ? '微软' : currentAccount.type === 'third_party' ? '第三方账号' : '离线'})</span>
             </div>
           </div>
         </div>
