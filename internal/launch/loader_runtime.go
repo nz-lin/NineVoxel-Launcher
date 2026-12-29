@@ -1,9 +1,6 @@
 package launch
 
 import (
-	"os"
-	"path/filepath"
-	"sort"
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
@@ -12,10 +9,15 @@ import (
 // loaderRuntimeClasspath 描述加载器在普通版本声明之外补充的运行期 classpath 条目。
 //
 // Forge 26.1+ 把打过补丁的客户端放在普通 libraries 中（forge:<ver>:client），
-// 它必须先于原版客户端。NeoForge 的补丁客户端和 universal 都只在
-// install_profile 中声明：补丁客户端排在原版之后，让 FML 的 GameLocator
-// 识别到原版与补丁客户端并屏蔽未打补丁的原版类；universal 本体补在普通库
-// 之后。该顺序由真实 NeoForge 26.4.1 启动验证，不能简单套用 Forge 的前置顺序。
+// 它必须先于原版客户端。使用 BootstrapLauncher 的 NeoForge 版本（21.1–21.8）
+// 把补丁客户端和 universal 只放在 install_profile 中：补丁客户端排在原版
+// 之后，让 FML 的 GameLocator 识别到原版与补丁客户端并屏蔽未打补丁的原版类；
+// universal 本体补在普通库之后。该顺序由真实 NeoForge 26.4.1 启动验证，不能
+// 简单套用 Forge 的前置顺序。
+//
+// FML 10 的 net.neoforged.fml.startup.Client（NeoForge 21.9+）是例外：它必须
+// 保持 production classpath，由 FML 从 libraryDirectory 自行加载补丁客户端与
+// universal，不能在这里追加任何含 Minecraft/NeoForge 类的 jar。
 type loaderRuntimeClasspath struct {
 	// PatchedClient 是打过补丁的客户端 jar 的绝对路径；不存在时为空。
 	PatchedClient string
@@ -32,6 +34,15 @@ type loaderRuntimeClasspath struct {
 func resolveLoaderRuntimeClasspath(root string, merged *mergedVersion) loaderRuntimeClasspath {
 	runtime := loaderRuntimeClasspath{}
 	if merged == nil {
+		return runtime
+	}
+	// NeoForge 21.9+ 的 FML 10 启动器在 production 模式下由 GameLocator
+	// 从 libraryDirectory 自行定位 minecraft-client-patched（或组合
+	// srg/extra/neoforge-client）与 universal。把它们放进 JVM classpath
+	// 会让 FMLLoader 看到 Minecraft/NeoForge 类而误判为 DEV，继而要求
+	// 不适用于这些产物的 Minecraft-Dists 清单属性。因此这里保持原版
+	// 客户端 + 普通库的 classpath，不补充任何加载器私有制品。
+	if strings.TrimSpace(merged.MainClass) == "net.neoforged.fml.startup.Client" {
 		return runtime
 	}
 	seen := make(map[string]struct{}, len(merged.Libraries))
@@ -72,7 +83,7 @@ func resolveLoaderRuntimeClasspath(root string, merged *mergedVersion) loaderRun
 		runtime.PatchedClient = patched
 		runtime.PatchedAfterVanilla = true
 	} else {
-		// 部分 NeoForge 版本（例如 21.9.x beta）的安装器直接产出
+		// 使用 BootstrapLauncher 的 NeoForge 版本（21.1–21.8）直接产出
 		// `neoforge-<version>-client.jar` 作为打过补丁的客户端，而不是
 		// NeoForm 重新命名的 minecraft-client-patched jar。两者语义相同，
 		// 都必须排在原版客户端之后交给 FML。
@@ -84,20 +95,6 @@ func resolveLoaderRuntimeClasspath(root string, merged *mergedVersion) loaderRun
 				isRegularNonEmptyFile(legacyPatched) {
 				runtime.PatchedClient = legacyPatched
 				runtime.PatchedAfterVanilla = true
-				// NeoForge 21.9.x 的旧安装管线把可执行 Minecraft 类与资源
-				// 分开产出：neoforge-<ver>-client.jar 只有类，资源与
-				// assets/.mcassetsroot、data/.mcassetsroot 在并排的
-				// client-<neoform>-extra.jar。FML 10 的 RequiredSystemFiles
-				// 会在 classpath 上查找这两个标记，缺了就会报
-				// "The patched Minecraft jar is missing"。
-				// 21.10 起 patched jar 已合并资源，不会进入这里。
-				if loaderVersionAtLeast(loaderVersion, "21.9") {
-					if resourceJar := findNeoForgeClientResourceJar(root, merged); resourceJar != "" {
-						if _, exists := seen[resourceJar]; !exists {
-							runtime.ExtraLibraries = append(runtime.ExtraLibraries, resourceJar)
-						}
-					}
-				}
 			}
 		}
 	}
@@ -107,84 +104,6 @@ func resolveLoaderRuntimeClasspath(root string, merged *mergedVersion) loaderRun
 		}
 	}
 	return runtime
-}
-
-// loaderVersionAtLeast 比较以点分隔的加载器版本号开头数字段（忽略 -beta 等后缀）。
-func loaderVersionAtLeast(value, minimum string) bool {
-	parse := func(text string) []int {
-		fields := strings.Split(strings.TrimSpace(text), ".")
-		result := make([]int, 0, len(fields))
-		for _, field := range fields {
-			number := 0
-			for _, r := range field {
-				if r < '0' || r > '9' {
-					break
-				}
-				number = number*10 + int(r-'0')
-			}
-			result = append(result, number)
-		}
-		return result
-	}
-	actual := parse(value)
-	required := parse(minimum)
-	for index := 0; index < len(actual) || index < len(required); index++ {
-		a, b := 0, 0
-		if index < len(actual) {
-			a = actual[index]
-		}
-		if index < len(required) {
-			b = required[index]
-		}
-		if a != b {
-			return a > b
-		}
-	}
-	return true
-}
-
-// findNeoForgeClientResourceJar 在实例核心中定位当前 Minecraft 版本对应的
-// client-<neoform>-extra.jar（NeoForge 21.9 旧安装管线的资源 jar）。
-//
-// 目录名由 NeoForm 版本构成，如 1.21.9-20250930.151910；用继承链末尾的
-// 原版版本号做前缀匹配，避免混入同一实例核心中其它版本的残留产物。
-func findNeoForgeClientResourceJar(root string, merged *mergedVersion) string {
-	if merged == nil || len(merged.InheritChain) == 0 {
-		return ""
-	}
-	baseVersion := strings.TrimSpace(merged.InheritChain[len(merged.InheritChain)-1])
-	if baseVersion == "" {
-		return ""
-	}
-	clientDirectory, err := resolveInside(root, filepath.Join("libraries", "net", "minecraft", "client"))
-	if err != nil {
-		return ""
-	}
-	entries, readErr := os.ReadDir(clientDirectory)
-	if readErr != nil {
-		return ""
-	}
-	directories := make([]string, 0, 2)
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		if name == baseVersion || strings.HasPrefix(name, baseVersion+"-") {
-			directories = append(directories, name)
-		}
-	}
-	sort.Strings(directories)
-	for index := len(directories) - 1; index >= 0; index-- {
-		matches, _ := filepath.Glob(filepath.Join(clientDirectory, directories[index], "client-*-extra.jar"))
-		sort.Strings(matches)
-		for candidate := len(matches) - 1; candidate >= 0; candidate-- {
-			if isRegularNonEmptyFile(matches[candidate]) {
-				return matches[candidate]
-			}
-		}
-	}
-	return ""
 }
 
 // isForgePatchedClientLibrary 判断一条库坐标是否为 Forge 的补丁客户端。

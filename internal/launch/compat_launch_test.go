@@ -1,7 +1,6 @@
 package launch
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -102,54 +101,6 @@ func TestAppendNeoForgeIgnorePrefix(t *testing.T) {
 	kept := appendNeoForgeIgnorePrefix(already, classPath)
 	if kept[0].Value != "-DignoreList=client-extra,neoforge-" {
 		t.Fatalf("已包含 neoforge- 前缀时不应改动，实际 %q", kept[0].Value)
-	}
-}
-
-func TestFindNeoForgeClientResourceJar(t *testing.T) {
-	root := t.TempDir()
-	const resourceRelative = "libraries/net/minecraft/client/1.21.9-20250930.151910/client-1.21.9-20250930.151910-extra.jar"
-	absolute := filepath.Join(root, filepath.FromSlash(resourceRelative))
-	if err := os.MkdirAll(filepath.Dir(absolute), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(absolute, []byte("resource-jar"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	merged := &mergedVersion{InheritChain: []string{"neoforge-21.9.16-beta", "1.21.9"}}
-	got := findNeoForgeClientResourceJar(root, merged)
-	if got == "" || filepath.Base(got) != "client-1.21.9-20250930.151910-extra.jar" {
-		t.Fatalf("应找到 1.21.9 的 client-extra jar，实际 %q", got)
-	}
-	// 其它 Minecraft 版本的资源 jar 不能被选中。
-	other := filepath.Join(root, "libraries", "net", "minecraft", "client", "1.21.8-20250717.133445", "client-1.21.8-20250717.133445-extra.jar")
-	if err := os.MkdirAll(filepath.Dir(other), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(other, []byte("other"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got = findNeoForgeClientResourceJar(root, merged)
-	if got == "" || !strings.Contains(got, "1.21.9-20250930.151910") {
-		t.Fatalf("应只匹配继承链中的 1.21.9，实际 %q", got)
-	}
-}
-
-func TestLoaderVersionAtLeast(t *testing.T) {
-	cases := []struct {
-		value string
-		want  bool
-	}{
-		{"21.8.57", false},
-		{"21.9", true},
-		{"21.9.16-beta", true},
-		{"21.10.64", true},
-		{"26.4.1.7-beta", true},
-		{"20.6.144", false},
-	}
-	for _, testCase := range cases {
-		if got := loaderVersionAtLeast(testCase.value, "21.9"); got != testCase.want {
-			t.Fatalf("loaderVersionAtLeast(%q, 21.9) = %v，期望 %v", testCase.value, got, testCase.want)
-		}
 	}
 }
 

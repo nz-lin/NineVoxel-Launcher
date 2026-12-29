@@ -163,6 +163,19 @@ func resolveLaunchConfig(instanceID string, mode launchConfigMode) (LaunchConfig
 			if changed {
 				reservation.service.invalidateLaunchVerification(id, reservation.generation)
 			}
+			// Forge 1.16.3–1.16.5 的旧 ModLauncher 在 Java 8u321+ 上会调用
+			// 已被 JDK 移除的构造器；启动前准备 ModLauncher 8.1.3，classpath
+			// 阶段再把旧的 8.x 替换掉。仅对声明了 Forge 的实例读取版本元数据。
+			if manifest.Loader == string(loader.KindForge) {
+				compatChanged, compatErr := reservation.service.ensureForgeModLauncherCompatibility(
+					reservation.ctx, id, launchVersionID)
+				if compatErr != nil {
+					return LaunchConfig{}, fmt.Errorf("补全 Forge ModLauncher 兼容文件失败：%w", compatErr)
+				}
+				if compatChanged {
+					reservation.service.invalidateLaunchVerification(id, reservation.generation)
+				}
+			}
 		}
 		// 默认只做存在性/大小检查并在失败时自动补全；上次异常退出过的实例
 		// 消费标记后升级为完整哈希校验。用户显式关闭启动前检查时跳过这一层。

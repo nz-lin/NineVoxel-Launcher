@@ -1200,6 +1200,13 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 			continue
 		}
 		relative := libraryRelativePath(library)
+		// Forge 1.16.3–1.16.5 的部分版本在 Java 8u321+ 上会调用已被移除的
+		// ManifestEntryVerifier 构造器。Forge 36.2.26+ 通过 ModLauncher 8.1.3
+		// 修复；旧实例在启动前已准备好兼容 jar 时，这里把 classpath 中的旧
+		// ModLauncher 8.x 替换为 8.1.3，不改动实例自带的版本元数据。
+		if compatRelative := modLauncherOverrideRelativePath(merged, library); compatRelative != "" {
+			relative = compatRelative
+		}
 		if relative == "" {
 			continue
 		}
