@@ -788,6 +788,7 @@ export default function App() {
 
           {currentTab === 'mods' && currentInstance && (
             <ModsHubView
+              key={currentInstance.id}
               currentInstance={currentInstance}
               initialKind={hubKind}
             />
