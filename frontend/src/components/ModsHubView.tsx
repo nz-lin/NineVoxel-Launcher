@@ -541,7 +541,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
                           className="px-1.5 py-0.5 rounded font-mono font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400"
                           title={hit.compatibilityNote}
                         >
-                          需先安装模组加载器
+                          不兼容当前实例
                         </span>
                       )}
                       {categoriesShown.map((tag) => (
