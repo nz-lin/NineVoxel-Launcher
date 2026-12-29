@@ -581,7 +581,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
         <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
           <div className="text-xs text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-            <span>所有由启动器下载的 JRE 均独立封包于本地，不污染操作系统环境变量</span>
+            <span>所有由启动器下载的 Java 运行时独立存放，不修改系统环境变量</span>
           </div>
 
           <button
@@ -690,7 +690,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
 
             <div className="space-y-3">
               <p className="text-[10px] text-slate-500 dark:text-neutral-500">
-                Java 由 Azul Zulu 提供；版本列表对齐 Minecraft 官方 Java 运行时（8、16、17、21、25）。
+                Java 由 Azul Zulu 提供；下拉列表为当前可下载的版本。
               </p>
 
               <div>

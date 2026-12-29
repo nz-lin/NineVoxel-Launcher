@@ -546,7 +546,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                 <div>
                   <div className="font-semibold text-slate-900 dark:text-neutral-200">内存与 Java 设置</div>
                   <div className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">
-                    全局默认最大内存与 Java 路径会真实保存并在启动时读取；实例可在详情页单独覆盖。
+                    全局默认内存与 Java 设置会保存并在启动时生效，实例可在详情页单独覆盖。
                   </div>
                 </div>
               </div>
@@ -558,7 +558,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                 <div>
                   <div className="font-semibold text-slate-900 dark:text-neutral-200">光影包兼容性</div>
                   <div className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">
-                    光影能否生效取决于游戏版本、加载器与显卡驱动；启动器不会伪造硬件检测结果，请安装后进入游戏验证。
+                    光影效果取决于游戏版本、加载器与显卡驱动，请安装后进入游戏验证。
                   </div>
                 </div>
               </div>
