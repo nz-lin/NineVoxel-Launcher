@@ -38,7 +38,7 @@ interface InstancesViewProps {
   onRetryInstall: (instance: Instance) => void;
   onCancelInstall: (instance: Instance) => void;
   /** 批量修改分组/收藏；返回 Promise 供界面等待并清空本次选择。 */
-  onBatchUpdate: (instanceIds: string[], patch: { partition?: string; isFavorite?: boolean }) => Promise<void>;
+  onBatchUpdate: (instanceIds: string[], patch: { partition?: string; isFavorite?: boolean }) => Promise<boolean>;
   /** 请求批量移入回收站；最终确认由上层模态框负责。 */
   onBatchDelete: (instanceIds: string[]) => void;
   onDuplicateInstance: (instance: Instance) => void;
@@ -315,8 +315,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             onClick={() => {
               const ids = Array.from(batchSelectedIds);
               if (ids.length === 0) return;
+              // 选择在删除真正生效（实例列表刷新剔除已删除项）后再消失；取消确认时保留原选择。
               onBatchDelete(ids);
-              setBatchSelectedIds(new Set());
             }}
             disabled={batchSelectedIds.size === 0 || batchBusy}
             className="px-2.5 py-1.5 rounded-lg border border-rose-400/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -582,14 +582,16 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     );
   }
 
-  /** 批量修改前固定本次 ID 快照；结束后清空选择，逐项结果由上层提示。 */
+  /** 批量修改前固定本次 ID 快照；仅在上层明确返回成功时清空选择，失败保留以便重试。 */
   async function runBatchUpdate(patch: { partition?: string; isFavorite?: boolean }) {
     const ids = Array.from(batchSelectedIds);
     if (ids.length === 0 || batchBusy) return;
     setBatchBusy(true);
     try {
-      await onBatchUpdate(ids, patch);
-      setBatchSelectedIds(new Set());
+      const succeeded = await onBatchUpdate(ids, patch);
+      if (succeeded) setBatchSelectedIds(new Set());
+    } catch {
+      // 错误提示由上层负责；这里保留选择，允许用户调整后重试。
     } finally {
       setBatchBusy(false);
     }

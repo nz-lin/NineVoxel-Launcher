@@ -484,13 +484,15 @@ export default function App() {
   const handleBatchUpdateInstances = async (
     instanceIds: string[],
     patch: { partition?: string; isFavorite?: boolean },
-  ) => {
+  ): Promise<boolean> => {
     try {
       const result = await instanceService.batchUpdate(instanceIds, patch);
       await instancesState.reload();
       showBatchResult('批量修改', result);
+      return true;
     } catch (cause) {
       reportError(cause);
+      return false;
     }
   };
 
