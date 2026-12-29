@@ -377,11 +377,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div role="radiogroup" aria-label="界面主题" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Dark Theme Card */}
-            <div
+            <button
+              type="button"
+              role="radio"
+              aria-checked={localSettings.theme === 'dark'}
+              aria-label="深色模式"
               onClick={() => handleSave({ ...localSettings, theme: 'dark' })}
-              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between ${
+              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                 localSettings.theme === 'dark'
                   ? 'bg-neutral-900 text-white border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md'
                   : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
@@ -404,12 +408,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <Check className="w-4 h-4" /> 选用
                 </span>
               )}
-            </div>
+            </button>
 
             {/* Light Theme Card */}
-            <div
+            <button
+              type="button"
+              role="radio"
+              aria-checked={localSettings.theme === 'light'}
+              aria-label="浅色模式"
               onClick={() => handleSave({ ...localSettings, theme: 'light' })}
-              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between ${
+              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                 localSettings.theme === 'light'
                   ? 'bg-white text-slate-900 border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md'
                   : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
@@ -432,7 +440,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <Check className="w-4 h-4" /> 选用
                 </span>
               )}
-            </div>
+            </button>
           </div>
         </div>
 
