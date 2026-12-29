@@ -30,7 +30,7 @@ import {
 import type { ContentKind } from './types/content';
 import type { AccountView } from './types/account';
 import { ACCOUNT_KIND_LABELS } from './types/account';
-import { CheckCircle2, Coffee } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Coffee } from 'lucide-react';
 import { useAppRuntime } from './hooks/useAppRuntime';
 import { useLauncherSettings } from './hooks/useLauncherSettings';
 import { useJavaRuntimes } from './hooks/useJavaRuntimes';
@@ -164,13 +164,20 @@ export default function App() {
   const [trashOpen, setTrashOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
 
-  // Toast notification
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // Toast notification：区分成功与错误语义，并清理上一次定时器，避免旧定时器提前清掉新提示。
+  const [toast, setToast] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
+  const showToast = (msg: string, tone: 'success' | 'error' = 'success') => {
+    setToast({ message: msg, tone });
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast((prev) => (prev?.message === msg ? null : prev));
     }, 2800);
   };
 
@@ -246,7 +253,7 @@ export default function App() {
   );
 
   const reportError = (cause: unknown) => {
-    showToast(errorMessage(cause));
+    showToast(errorMessage(cause), 'error');
   };
 
   /**
@@ -618,7 +625,7 @@ export default function App() {
           return;
         }
         const message = errorMessage(cause);
-        showToast(`下载失败：${message}`);
+        showToast(`下载失败：${message}`, 'error');
       }
     })();
   };
@@ -652,7 +659,7 @@ export default function App() {
         void javaRuntimesState.reload(false);
       } catch (cause) {
         const message = errorMessage(cause);
-        showToast(`删除失败：${message}`);
+        showToast(`删除失败：${message}`, 'error');
       }
     })();
   };
@@ -664,7 +671,7 @@ export default function App() {
         await javaRuntimesState.removeLocalRuntime(id);
         showToast('已移除本机 Java 绑定');
       } catch (cause) {
-        showToast(`移除失败：${errorMessage(cause)}`);
+        showToast(`移除失败：${errorMessage(cause)}`, 'error');
       }
     })();
   };
@@ -1024,10 +1031,20 @@ export default function App() {
       />
 
       {/* Floating Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 text-slate-800 dark:text-neutral-100 px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom-3 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400 shrink-0" />
-          <span className="font-medium">{toastMessage}</span>
+      {toast && (
+        <div
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          aria-live={toast.tone === 'error' ? 'assertive' : 'polite'}
+          className={`fixed bottom-6 right-6 z-50 bg-white dark:bg-neutral-900 border text-slate-800 dark:text-neutral-100 px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom-3 duration-200 ${
+            toast.tone === 'error'
+              ? 'border-rose-300 dark:border-rose-700'
+              : 'border-slate-200 dark:border-neutral-700/80'
+          }`}
+        >
+          {toast.tone === 'error'
+            ? <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
+            : <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400 shrink-0" />}
+          <span className="font-medium">{toast.message}</span>
         </div>
       )}
     </div>
