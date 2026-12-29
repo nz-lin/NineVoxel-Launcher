@@ -33,7 +33,7 @@ interface JavaRuntimeManagerModalProps {
   /** 重新探测已绑定与已安装的 Java；不传则「重新探测」按钮不可用。 */
   onReload?: () => Promise<void>;
   /** 让用户选择并追加一个本机 Java 可执行文件；返回是否成功与提示文案。 */
-  onChooseJavaPath?: () => Promise<{ ok: boolean; message: string }>;
+  onChooseJavaPath?: () => Promise<{ ok: boolean; canceled?: boolean; message: string }>;
   /** 移除一个手动绑定的本机 Java；只移除绑定，不删除本机文件。 */
   onRemoveLocalRuntime?: (runtimeId: string) => void;
   /** 正在进行的安装进度；null 或未提供表示当前没有安装任务。 */
@@ -271,6 +271,8 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
     setJavaPathMessage(null);
     try {
       const result = await onChooseJavaPath();
+      // 用户取消文件选择：不显示成功文案，也不弹错误。
+      if (result.canceled) return;
       setJavaPathMessage({ ok: result.ok, text: result.message });
     } catch (cause) {
       const message = errorMessage(cause);

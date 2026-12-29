@@ -29,7 +29,7 @@ export interface JavaRequiredDialogProps {
   /** 取消进行中的 Java 运行时下载；只传 taskId，阶段以后端事件为准。 */
   onCancelDownload?: (taskId: string) => void;
   /** 选择本机 Java 可执行文件；成功后由调用方重新尝试启动。 */
-  onChooseLocal: () => Promise<{ ok: boolean; message: string }>;
+  onChooseLocal: () => Promise<{ ok: boolean; canceled?: boolean; message: string }>;
   /** 打开 Java 运行时管理器（大版本未知时的兜底入口）。 */
   onOpenManager: () => void;
   /** 关闭对话框，本次启动不再重试。 */

@@ -180,7 +180,7 @@ export default function App() {
    *
    * 用户取消对话框属正常路径，静默保持原值，不弹错误。
    */
-  const handleChooseJavaPath = async (): Promise<{ ok: boolean; message: string }> => {
+  const handleChooseJavaPath = async (): Promise<{ ok: boolean; canceled?: boolean; message: string }> => {
     let picked;
     try {
       picked = await pickJavaExecutable();
@@ -192,7 +192,8 @@ export default function App() {
     }
 
     if (picked.canceled) {
-      return { ok: true, message: '已取消选择，保持原有设置。' };
+      // 取消属于正常路径：用 canceled 显式区分，调用方不能把它当成「已补齐 Java」触发重试。
+      return { ok: true, canceled: true, message: '已取消选择，保持原有设置。' };
     }
     if (picked.errorCode) {
       return { ok: false, message: picked.errorMessage || `文件选择器不可用（${picked.errorCode}）` };
@@ -320,9 +321,9 @@ export default function App() {
   };
 
   /** 对话框内「指定本机 Java」：成功即重试启动，失败把原因留在对话框里。 */
-  const handleChooseJavaForLaunch = async (): Promise<{ ok: boolean; message: string }> => {
+  const handleChooseJavaForLaunch = async (): Promise<{ ok: boolean; canceled?: boolean; message: string }> => {
     const result = await handleChooseJavaPath();
-    if (result.ok) {
+    if (result.ok && !result.canceled) {
       await retryPendingJavaLaunch();
     }
     return result;
