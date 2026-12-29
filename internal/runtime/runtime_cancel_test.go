@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,9 +19,6 @@ import (
 )
 
 // cancelBlockingBody 模拟一个已开始读取、但在取消/超时前不会结束的响应体。
-//
-// 它只在测试中使用：第一次 Read 关闭 started 通知测试「网络读取已开始」，
-// 然后吐出少量前缀字节并阻塞到请求 context 结束，以验证取消真的中断了读取。
 type cancelBlockingBody struct {
 	ctx     context.Context
 	started chan struct{}
@@ -46,27 +43,16 @@ func (b *cancelBlockingBody) Read(p []byte) (int, error) {
 }
 
 // Close 实现 io.Closer。
-func (b *cancelBlockingBody) Close() error {
-	return nil
-}
+func (b *cancelBlockingBody) Close() error { return nil }
 
-// cancelTestStagingWriter 是只存在于内存里的 StagingWriter，用于直接测试 fetchSourceArchiveInto。
+// cancelTestStagingWriter 是只存在于内存里的 StagingWriter。
 type cancelTestStagingWriter struct {
 	buf    bytes.Buffer
 	closed bool
 }
 
-// Write 实现 io.Writer。
-func (w *cancelTestStagingWriter) Write(p []byte) (int, error) {
-	return w.buf.Write(p)
-}
-
-// Flush 实现 download.StagingWriter。
-func (w *cancelTestStagingWriter) Flush() error {
-	return nil
-}
-
-// Close 实现 download.StagingWriter。
+func (w *cancelTestStagingWriter) Write(p []byte) (int, error) { return w.buf.Write(p) }
+func (w *cancelTestStagingWriter) Flush() error                { return nil }
 func (w *cancelTestStagingWriter) Close() error {
 	w.closed = true
 	return nil
@@ -76,24 +62,6 @@ func (w *cancelTestStagingWriter) Close() error {
 type runtimeCancelInstallResult struct {
 	accepted download.TaskAccepted
 	appErr   *AppError
-}
-
-// blockingArchiveHandler 返回一个安装处理器：API 正常，归档请求阻塞到 context 结束。
-func blockingArchiveHandler(metadata []byte, expectedSize int64, started chan struct{}) adoptiumRoundTripper {
-	return func(req *http.Request) (*http.Response, error) {
-		if req.URL.Hostname() == adoptiumAPIHost {
-			return adoptiumTestResponse(req, http.StatusOK, metadata), nil
-		}
-		body := &cancelBlockingBody{ctx: req.Context(), started: started, prefix: []byte("partial")}
-		return &http.Response{
-			StatusCode:    http.StatusOK,
-			Status:        "200 OK",
-			Body:          body,
-			ContentLength: expectedSize,
-			Header:        make(http.Header),
-			Request:       req,
-		}, nil
-	}
 }
 
 // drainRecordedRuntimeEvents 取出缓冲区里已到达的全部事件。
@@ -109,52 +77,41 @@ func drainRecordedRuntimeEvents(events <-chan recordedRuntimeEvent) []recordedRu
 	}
 }
 
-// TestCancelRuntimeInstallDuringDownload 验证下载中取消：返回 cancelled 错误、发送
-// cancelled 终态、清理 staging、注销登记、不落库、不影响已有 runtime，且可重装。
+// TestCancelRuntimeInstallDuringDownload 验证下载中取消：终态、清理、登记注销、不落库、
+// 不影响已有 runtime，且取消后可重新安装。
 func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
-	requireAdoptiumPlatform(t)
-
-	executableRel := "bin/java"
-	if runtime.GOOS == "windows" {
-		executableRel = "bin/java.exe"
-	}
-	archive := adoptiumTestZip(t, map[string]string{
-		"jdk-21.0.13+9/" + executableRel: "java",
-		"jdk-21.0.13+9/lib/modules":      "modules",
+	requireZuluTestPlatform(t)
+	executableRel := runtimeTestExecutableRel()
+	archive := runtimeTestZip(t, map[string]string{
+		"zulu-21/" + executableRel: "java",
+		"zulu-21/lib/modules":      "modules",
 	})
-	link := "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_9.zip"
-	metadata := adoptiumTestAssetsBody(t, link, adoptiumTestSHA256(archive), int64(len(archive)))
-
+	host := newZuluTestHost(t, archive)
 	var blockArchive atomic.Bool
 	blockArchive.Store(true)
 	bodyStarted := make(chan struct{})
-	fixture := newAdoptiumTestFixture(t, &adoptiumTestServer{
-		handler: func(req *http.Request) (*http.Response, error) {
-			if req.URL.Hostname() == adoptiumAPIHost {
-				return adoptiumTestResponse(req, http.StatusOK, metadata), nil
-			}
-			if blockArchive.Load() {
-				body := &cancelBlockingBody{ctx: req.Context(), started: bodyStarted, prefix: []byte("partial")}
-				return &http.Response{
-					StatusCode:    http.StatusOK,
-					Status:        "200 OK",
-					Body:          body,
-					ContentLength: int64(len(archive)),
-					Header:        make(http.Header),
-					Request:       req,
-				}, nil
-			}
-			return adoptiumTestResponse(req, http.StatusOK, archive), nil
-		},
-	})
+	host.archiveHook = func(req *http.Request) (*http.Response, error) {
+		if blockArchive.Load() {
+			body := &cancelBlockingBody{ctx: req.Context(), started: bodyStarted, prefix: []byte("partial")}
+			return &http.Response{
+				StatusCode: http.StatusOK, Status: "200 OK", Body: body,
+				ContentLength: int64(len(archive)), Header: make(http.Header), Request: req,
+			}, nil
+		}
+		return runtimeTestResponse(req, http.StatusOK, archive), nil
+	}
+	fixture := newRuntimeTestFixture(t, host.roundTrip)
 
 	events := make(chan recordedRuntimeEvent, 256)
 	runtimeProgressSink = func(taskID, state string, progress float64, errorCode string) {
 		events <- recordedRuntimeEvent{TaskID: taskID, State: state, Progress: progress, ErrorCode: errorCode}
 	}
 
-	// 预置一个已有的其它版本 runtime（目录 + 数据库行），取消后必须完好无损。
-	otherID := "adoptium-" + currentPlatformName() + "-" + currentArch() + "-17.0.9"
+	_, arch, ok := zuluPlatformInfo(goruntime.GOOS, goruntime.GOARCH, 21)
+	if !ok {
+		t.Fatal("当前平台应当支持 Zulu")
+	}
+	otherID := "zulu-" + currentPlatformName() + "-" + arch + "-17.0.9"
 	otherDir := filepath.Join(fixture.runtimeDir(), otherID)
 	if err := os.MkdirAll(otherDir, 0o755); err != nil {
 		t.Fatalf("创建已有 runtime 目录失败: %v", err)
@@ -165,8 +122,8 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 	}
 	if appErr := saveRuntime(context.Background(), runtimeRow{
 		ID: otherID, Kind: SourceDownloaded, MajorVersion: 17, FullVersion: "17.0.9",
-		Platform: currentPlatformName(), Arch: currentArch(), Bitness: bitnessValue(currentBitness()),
-		Vendor: VendorOpenJDK, SHA256: strings.Repeat("d", 64), SourceName: sourceNameAdoptium,
+		Platform: currentPlatformName(), Arch: arch, Bitness: bitnessValue(currentBitness()),
+		Vendor: VendorZulu, SHA256: strings.Repeat("d", 64), SourceName: sourceNameZulu,
 		LocalRelPath: "runtimes/" + otherID, VerifiedAtMs: 1, CreatedAtMs: 1,
 		LatestCheckedAtMs: 1, LatestFullVersion: "17.0.9",
 	}); appErr != nil {
@@ -199,7 +156,11 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("等待网络读取开始超时")
 	}
-	if taskID != runtimeEventTaskPrefix+"adoptium-"+currentPlatformName()+"-"+currentArch()+"-21.0.13" {
+	wantID, idErr := sourceRuntimeID(zuluComponentKey, &JavaRelease{Major: 21, FullVersion: "21.0.13.0.3", Arch: arch})
+	if idErr != nil {
+		t.Fatal(idErr)
+	}
+	if taskID != runtimeEventTaskPrefix+wantID {
 		t.Errorf("taskId = %q 不符合 runtimeId 约定", taskID)
 	}
 
@@ -207,22 +168,18 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 	if err := service.CancelRuntimeInstall(RuntimeInstallCancelRequest{TaskID: taskID}); err != nil {
 		t.Fatalf("取消请求本身不应报错: %v", err)
 	}
-
 	var result runtimeCancelInstallResult
 	select {
 	case result = <-resultCh:
 	case <-time.After(10 * time.Second):
-		t.Fatal("取消后安装未及时返回（网络读取可能未被中止）")
+		t.Fatal("取消后安装未及时返回")
 	}
 	if result.appErr == nil {
-		t.Fatal("取消后安装应返回 RUNTIME_INSTALL_CANCELLED_001，实际成功")
+		t.Fatal("取消后安装应返回取消错误")
 	}
 	requireCode(t, result.appErr, ErrorCodeRuntimeInstallCancelled)
-	if result.appErr.Message != messageRuntimeInstallCancelled {
-		t.Errorf("取消错误文案 = %q，期望 %q", result.appErr.Message, messageRuntimeInstallCancelled)
-	}
-	if result.appErr.Retryable {
-		t.Error("用户取消不应标记为可重试")
+	if result.appErr.Message != messageRuntimeInstallCancelled || result.appErr.Retryable {
+		t.Errorf("取消错误内容异常: %+v", result.appErr)
 	}
 	if result.appErr.Category != CategoryInput {
 		t.Errorf("取消错误类别 = %v，期望 CategoryInput", result.appErr.Category)
@@ -241,23 +198,13 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 		}
 	}
 	last := recorded[len(recorded)-1]
-	if last.State != runtimeEventStateCancelled {
-		t.Errorf("末次事件状态 = %q，期望 %q（全部事件 %+v）", last.State, runtimeEventStateCancelled, recorded)
+	if last.State != runtimeEventStateCancelled || last.Progress != 0 || last.ErrorCode != ErrorCodeRuntimeInstallCancelled {
+		t.Errorf("末次事件异常: %+v", last)
 	}
-	if last.Progress != 0 {
-		t.Errorf("cancelled 终态 progress = %v，期望 0", last.Progress)
+	if runtimeInstallCancels.contains(taskID) || runtimeInstallCancels.total() != 0 {
+		t.Errorf("取消后活动登记项应清空，total=%d", runtimeInstallCancels.total())
 	}
-	if last.ErrorCode != ErrorCodeRuntimeInstallCancelled {
-		t.Errorf("cancelled 终态 errorCode = %q，期望 %q", last.ErrorCode, ErrorCodeRuntimeInstallCancelled)
-	}
-
-	if runtimeInstallCancels.contains(taskID) {
-		t.Error("取消返回后活动安装登记项应已注销")
-	}
-	if runtimeInstallCancels.total() != 0 {
-		t.Errorf("取消返回后活动登记项总数 = %d，期望 0", runtimeInstallCancels.total())
-	}
-	if _, err := os.Stat(filepath.Join(fixture.runtimeDir(), "adoptium-"+currentPlatformName()+"-"+currentArch()+"-21.0.13")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(fixture.runtimeDir(), wantID)); !os.IsNotExist(err) {
 		t.Errorf("取消后不应留下最终 runtime 目录，Stat err = %v", err)
 	}
 	entries, readErr := os.ReadDir(fixture.runtimeDir())
@@ -269,19 +216,13 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 			t.Errorf("取消后 staging 未清理: %s", entry.Name())
 		}
 	}
-
 	rows, rowsErr := installedRuntimeRows(context.Background())
-	if rowsErr != nil {
-		t.Fatalf("读取已安装 Runtime 失败: %v", rowsErr)
-	}
-	if len(rows) != 1 || rows[0].ID != otherID {
-		t.Fatalf("取消后应只保留已有 runtime 行 %q，实际 %+v", otherID, rows)
+	if rowsErr != nil || len(rows) != 1 || rows[0].ID != otherID {
+		t.Fatalf("取消后应只保留已有 runtime 行，rows=%+v err=%v", rows, rowsErr)
 	}
 	if marker, err := os.ReadFile(markerPath); err != nil || string(marker) != "existing runtime" {
 		t.Errorf("已有 runtime 文件受影响: content=%q err=%v", string(marker), err)
 	}
-
-	// 重复取消、取消未知 taskId 都幂等返回 nil；空 taskId 是输入错误。
 	if err := service.CancelRuntimeInstall(RuntimeInstallCancelRequest{TaskID: taskID}); err != nil {
 		t.Errorf("重复取消应幂等返回 nil，实际 %v", err)
 	}
@@ -307,15 +248,12 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 	if accepted.State != runtimeEventStateCompleted || accepted.Duplicate {
 		t.Errorf("重新安装结果异常: %+v", accepted)
 	}
-	if _, err := os.Stat(filepath.Join(fixture.runtimeDir(), "adoptium-"+currentPlatformName()+"-"+currentArch()+"-21.0.13", filepath.FromSlash(executableRel))); err != nil {
+	if _, err := os.Stat(filepath.Join(fixture.runtimeDir(), wantID, filepath.FromSlash(executableRel))); err != nil {
 		t.Errorf("重新安装后找不到可执行文件: %v", err)
 	}
 	rows, rowsErr = installedRuntimeRows(context.Background())
-	if rowsErr != nil {
-		t.Fatalf("重新安装后读取 Runtime 失败: %v", rowsErr)
-	}
-	if len(rows) != 2 {
-		t.Errorf("重新安装后应有 2 行（已有 + 新装），实际 %d", len(rows))
+	if rowsErr != nil || len(rows) != 2 {
+		t.Errorf("重新安装后应有 2 行，实际 rows=%d err=%v", len(rows), rowsErr)
 	}
 	if marker, err := os.ReadFile(markerPath); err != nil || string(marker) != "existing runtime" {
 		t.Errorf("重新安装后已有 runtime 文件受影响: content=%q err=%v", string(marker), err)
@@ -371,7 +309,6 @@ func TestRuntimeInstallCancelRegistryDuplicateTaskID(t *testing.T) {
 	if canceledA.Load() != 1 || canceledB.Load() != 1 {
 		t.Fatalf("重复 taskID 取消应作用于全部登记项，a=%d b=%d", canceledA.Load(), canceledB.Load())
 	}
-	// 注销 A（重复注销 safe）后，B 仍可被取消；A 不再增加。
 	handleA.release()
 	handleA.release()
 	if !registry.contains("runtime-install-same") || registry.total() != 1 {
@@ -420,21 +357,16 @@ func TestRuntimeInstallCancelRegistryConcurrent(t *testing.T) {
 // 外层超时与 idle timer → 仍为可重试的来源超时错误。
 func TestFetchSourceArchiveIntoDistinguishesCancelFromTimeout(t *testing.T) {
 	const expectedSize int64 = 1 << 20
-	rawURL := "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21/a.zip"
+	rawURL := "https://cdn.azul.com/zulu/bin/a.zip"
 	blockingClient := func(started chan struct{}) *http.Client {
-		return probeTestClient(func(req *http.Request) (*http.Response, error) {
+		return runtimeTestClient(func(req *http.Request) (*http.Response, error) {
 			body := &cancelBlockingBody{ctx: req.Context(), started: started, prefix: []byte("partial")}
 			return &http.Response{
-				StatusCode:    http.StatusOK,
-				Status:        "200 OK",
-				Body:          body,
-				ContentLength: expectedSize,
-				Header:        make(http.Header),
-				Request:       req,
+				StatusCode: http.StatusOK, Status: "200 OK", Body: body,
+				ContentLength: expectedSize, Header: make(http.Header), Request: req,
 			}, nil
 		})
 	}
-
 	t.Run("用户取消", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -469,7 +401,6 @@ func TestFetchSourceArchiveIntoDistinguishesCancelFromTimeout(t *testing.T) {
 			t.Error("取消路径应关闭写入句柄")
 		}
 	})
-
 	t.Run("外层超时", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 		defer cancel()
@@ -483,7 +414,6 @@ func TestFetchSourceArchiveIntoDistinguishesCancelFromTimeout(t *testing.T) {
 			t.Error("超时路径应关闭写入句柄")
 		}
 	})
-
 	t.Run("idle timeout", func(t *testing.T) {
 		oldIdle := sourceArchiveIdleTimeout
 		sourceArchiveIdleTimeout = 50 * time.Millisecond
@@ -508,15 +438,18 @@ func TestFetchSourceArchiveIntoDistinguishesCancelFromTimeout(t *testing.T) {
 
 // TestInstallRuntimeFromSourceTimeoutEmitsFailedNotCancelled 验证安装级超时仍走 failed 终态。
 func TestInstallRuntimeFromSourceTimeoutEmitsFailedNotCancelled(t *testing.T) {
-	requireAdoptiumPlatform(t)
-
-	link := "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_9.zip"
-	metadata := adoptiumTestAssetsBody(t, link, strings.Repeat("a", 64), 4096)
+	requireZuluTestPlatform(t)
+	archive := runtimeTestZip(t, map[string]string{"zulu-21/" + runtimeTestExecutableRel(): "java"})
+	host := newZuluTestHost(t, archive)
 	started := make(chan struct{})
-	fixture := newAdoptiumTestFixture(t, &adoptiumTestServer{
-		handler: blockingArchiveHandler(metadata, 4096, started),
-	})
-
+	host.archiveHook = func(req *http.Request) (*http.Response, error) {
+		body := &cancelBlockingBody{ctx: req.Context(), started: started, prefix: []byte("partial")}
+		return &http.Response{
+			StatusCode: http.StatusOK, Status: "200 OK", Body: body,
+			ContentLength: int64(len(archive)), Header: make(http.Header), Request: req,
+		}, nil
+	}
+	fixture := newRuntimeTestFixture(t, host.roundTrip)
 	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
 	_, appErr := installRuntimeFromSource(ctx, InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
@@ -536,16 +469,15 @@ func TestInstallRuntimeFromSourceTimeoutEmitsFailedNotCancelled(t *testing.T) {
 	if last.State != runtimeEventStateFailed || last.ErrorCode != ErrorCodeRuntimeSource {
 		t.Errorf("末次事件 = %+v，期望 failed / %s", last, ErrorCodeRuntimeSource)
 	}
-	taskID := runtimeEventTaskPrefix + "adoptium-" + currentPlatformName() + "-" + currentArch() + "-21.0.13"
+	_, arch, _ := zuluPlatformInfo(goruntime.GOOS, goruntime.GOARCH, 21)
+	wantID, _ := sourceRuntimeID(zuluComponentKey, &JavaRelease{Major: 21, FullVersion: "21.0.13.0.3", Arch: arch})
+	taskID := runtimeEventTaskPrefix + wantID
 	if runtimeInstallCancels.contains(taskID) || runtimeInstallCancels.total() != 0 {
 		t.Errorf("超时返回后活动登记表应已清空，total=%d", runtimeInstallCancels.total())
 	}
 	rows, rowsErr := installedRuntimeRows(context.Background())
-	if rowsErr != nil {
-		t.Fatalf("读取已安装 Runtime 失败: %v", rowsErr)
-	}
-	if len(rows) != 0 {
-		t.Errorf("超时后不应写入数据库，实际 %d 行", len(rows))
+	if rowsErr != nil || len(rows) != 0 {
+		t.Fatalf("超时后不应写入数据库，rows=%d err=%v", len(rows), rowsErr)
 	}
 	if entries, err := os.ReadDir(fixture.runtimeDir()); err == nil {
 		for _, entry := range entries {
@@ -556,19 +488,13 @@ func TestInstallRuntimeFromSourceTimeoutEmitsFailedNotCancelled(t *testing.T) {
 	}
 }
 
-// TestRuntimeInstallCancelIsIgnoredDuringCommitting 验证进入校验/解压/提交阶段后
-// 取消句柄已注销，此时取消幂等返回 nil 且安装继续完成。
+// TestRuntimeInstallCancelIsIgnoredDuringCommitting 验证提交阶段取消句柄已注销，
+// 取消幂等返回 nil 且安装继续完成。
 func TestRuntimeInstallCancelIsIgnoredDuringCommitting(t *testing.T) {
-	requireAdoptiumPlatform(t)
-
-	archive := adoptiumTestZip(t, map[string]string{"jdk-21.0.13+9/bin/java.exe": "java"})
-	link := "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B9/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_9.zip"
-	metadata := adoptiumTestAssetsBody(t, link, adoptiumTestSHA256(archive), int64(len(archive)))
-	fixture := newAdoptiumTestFixture(t, &adoptiumTestServer{
-		apiBodies:   map[int][]byte{21: metadata},
-		archiveBody: archive,
-	})
-
+	requireZuluTestPlatform(t)
+	archive := runtimeTestZip(t, map[string]string{"zulu-21/" + runtimeTestExecutableRel(): "java"})
+	host := newZuluTestHost(t, archive)
+	fixture := newRuntimeTestFixture(t, host.roundTrip)
 	service := &RuntimeService{}
 	cancelResults := make(chan error, 1)
 	sawCommitting := false
@@ -585,7 +511,6 @@ func TestRuntimeInstallCancelIsIgnoredDuringCommitting(t *testing.T) {
 			TaskID: taskID, State: state, Progress: progress, ErrorCode: errorCode,
 		})
 	}
-
 	accepted, appErr := InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
 	if appErr != nil {
 		t.Fatalf("committing 阶段的取消不应中止安装，实际失败: %v", appErr)
@@ -608,10 +533,7 @@ func TestRuntimeInstallCancelIsIgnoredDuringCommitting(t *testing.T) {
 		t.Errorf("末次事件应为 completed，实际 %+v", fixture.events)
 	}
 	rows, rowsErr := installedRuntimeRows(context.Background())
-	if rowsErr != nil {
-		t.Fatalf("读取已安装 Runtime 失败: %v", rowsErr)
-	}
-	if len(rows) != 1 {
-		t.Errorf("安装应正常落库 1 行，实际 %d", len(rows))
+	if rowsErr != nil || len(rows) != 1 {
+		t.Errorf("安装应正常落库 1 行，实际 rows=%d err=%v", len(rows), rowsErr)
 	}
 }

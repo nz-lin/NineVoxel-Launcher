@@ -105,9 +105,6 @@ type SnapshotDTO struct {
 	// 该字段是下载源偏好的真实回显来源，缺失时前端按契约错误处理。
 	DownloadSourceMode string `json:"downloadSourceMode"`
 
-	// JavaMirrorEnabled 对应 `download.javaMirrorEnabled`，独立于 Minecraft 的镜像开关。
-	JavaMirrorEnabled bool `json:"javaMirrorEnabled"`
-
 	// LaunchJavaPath 对应 `launch.javaPath`：用户显式指定的 Java 可执行文件路径。
 	//
 	// 空串表示未指定，此时启动器只用自己下载安装的运行时，不探测本机 Java。
@@ -206,7 +203,6 @@ func toDTO(source SettingsSnapshot) SnapshotDTO {
 		WindowMaximized:        source.WindowMaximized,
 		UpdateChannel:          source.UpdateChannel,
 		DownloadSourceMode:     source.DownloadSourceMode,
-		JavaMirrorEnabled:      source.JavaMirrorEnabled,
 		LaunchJavaPath:         source.LaunchJavaPath,
 		LaunchMaxMemoryMb:      source.LaunchMaxMemoryMb,
 		LaunchMinMemoryMb:      source.LaunchMinMemoryMb,

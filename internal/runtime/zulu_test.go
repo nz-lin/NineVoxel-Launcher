@@ -12,14 +12,12 @@ import (
 	"testing"
 )
 
-const zuluTestUUID = "f2caf8b1-ed9c-4405-9145-06f58c4fc129"
-
 // TestFetchZuluReleaseSelectsPlainJdk 验证从多个 latest 变体中挑选普通 JDK。
 func TestFetchZuluReleaseSelectsPlainJdk(t *testing.T) {
 	checksum := strings.Repeat("a", 64)
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	client := runtimeTestClient(func(req *http.Request) (*http.Response, error) {
 		switch {
-		case strings.HasPrefix(req.URL.Path, "/metadata/v1/zulu/packages/") && req.URL.Path == "/metadata/v1/zulu/packages/":
+		case req.URL.Path == "/metadata/v1/zulu/packages/":
 			if got := req.URL.Query().Get("java_version"); got != "21" {
 				t.Fatalf("java_version = %q，期望 21", got)
 			}
@@ -37,9 +35,9 @@ func TestFetchZuluReleaseSelectsPlainJdk(t *testing.T) {
 					"java_version": []int{21, 0, 13, 0, 3},
 				},
 			})
-			return adoptiumTestResponse(req, http.StatusOK, body), nil
+			return runtimeTestResponse(req, http.StatusOK, body), nil
 		case req.Method == http.MethodHead:
-			response := adoptiumTestResponse(req, http.StatusOK, nil)
+			response := runtimeTestResponse(req, http.StatusOK, nil)
 			response.ContentLength = 205779381
 			return response, nil
 		case req.URL.Path == "/metadata/v1/zulu/packages/"+zuluTestUUID:
@@ -51,53 +49,45 @@ func TestFetchZuluReleaseSelectsPlainJdk(t *testing.T) {
 				"size":         205779000,
 				"java_version": []int{21, 0, 13, 0, 3},
 			})
-			return adoptiumTestResponse(req, http.StatusOK, body), nil
+			return runtimeTestResponse(req, http.StatusOK, body), nil
 		default:
-			return adoptiumTestResponse(req, http.StatusNotFound, nil), nil
+			return runtimeTestResponse(req, http.StatusNotFound, nil), nil
 		}
-	})}
+	})
 
 	release, appErr := fetchZuluRelease(context.Background(), client, 21, "darwin", "arm64")
 	if appErr != nil {
 		t.Fatalf("获取 Zulu 版本失败：%v", appErr)
 	}
-	if release.Major != 21 {
-		t.Errorf("主版本 = %d，期望 21", release.Major)
-	}
-	if release.SHA256 != checksum {
-		t.Errorf("SHA-256 = %q，期望 %q", release.SHA256, checksum)
-	}
-	if release.SizeBytes != 205779381 {
-		t.Errorf("大小 = %d，期望 205779381（HEAD 的真实 Content-Length）", release.SizeBytes)
+	if release.Major != 21 || release.SHA256 != checksum || release.SizeBytes != 205779381 {
+		t.Errorf("发布信息异常: %+v", release)
 	}
 	if !strings.Contains(release.FileName, "-ca-jdk") || strings.Contains(release.FileName, "-fx-") {
 		t.Errorf("文件名 = %q，期望普通 JDK 包", release.FileName)
 	}
-	if release.FullVersion != "21.0.13.0.3" {
-		t.Errorf("完整版本 = %q，期望 21.0.13.0.3", release.FullVersion)
-	}
-	if release.ExecutableRel != "bin/java" {
-		t.Errorf("可执行文件 = %q，期望 bin/java", release.ExecutableRel)
+	if release.FullVersion != "21.0.13.0.3" || release.ExecutableRel != "bin/java" {
+		t.Errorf("版本/可执行文件字段异常: %+v", release)
 	}
 }
 
 // TestFetchZuluReleaseRejectsBadChecksum 验证校验值非法时中止。
 func TestFetchZuluReleaseRejectsBadChecksum(t *testing.T) {
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+	client := runtimeTestClient(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path == "/metadata/v1/zulu/packages/" {
-			body, _ := json.Marshal([]map[string]any{
-				{"package_uuid": zuluTestUUID, "name": "zulu21.54.109-ca-jdk21.0.13.0.3-macosx_aarch64.tar.gz", "product": "zulu"},
-			})
-			return adoptiumTestResponse(req, http.StatusOK, body), nil
+			body, _ := json.Marshal([]map[string]any{{
+				"package_uuid": zuluTestUUID,
+				"name":         "zulu21.54.109-ca-jdk21.0.13.0.3-macosx_aarch64.tar.gz",
+				"product":      "zulu",
+			}})
+			return runtimeTestResponse(req, http.StatusOK, body), nil
 		}
 		body, _ := json.Marshal(map[string]any{
 			"download_url": "https://cdn.azul.com/zulu/bin/zulu21.54.109-ca-jdk21.0.13.0.3-macosx_aarch64.tar.gz",
 			"sha256_hash":  "not-a-checksum",
 			"size":         1,
 		})
-		return adoptiumTestResponse(req, http.StatusOK, body), nil
-	})}
-
+		return runtimeTestResponse(req, http.StatusOK, body), nil
+	})
 	_, appErr := fetchZuluRelease(context.Background(), client, 21, "darwin", "arm64")
 	requireCode(t, appErr, ErrorCodeRuntimeSource)
 }
@@ -108,20 +98,65 @@ func TestFetchZuluReleaseRejectsUnsupportedPlatform(t *testing.T) {
 	requireCode(t, appErr, ErrorCodeRuntimeRequirement)
 }
 
-// TestResolveRuntimeSource 验证来源注册表与未知发行版拒绝。
-func TestResolveRuntimeSource(t *testing.T) {
-	for _, vendor := range []string{"", "adoptium", "zulu"} {
-		spec, appErr := resolveRuntimeSource(vendor)
-		if appErr != nil {
-			t.Fatalf("来源 %q 解析失败：%v", vendor, appErr)
+// TestZuluPlatformInfoCoversRequiredVersions 验证六平台 x 五个 Mojang Java 版本的映射。
+func TestZuluPlatformInfoCoversRequiredVersions(t *testing.T) {
+	versions := []int{8, 16, 17, 21, 25}
+	for _, version := range versions {
+		for _, host := range []struct {
+			goos, goarch, wantArch string
+		}{
+			{"windows", "amd64", "x64"},
+			{"linux", "amd64", "x64"},
+			{"linux", "arm64", "aarch64"},
+			{"darwin", "amd64", "x64"},
+			{"darwin", "arm64", "aarch64"},
+		} {
+			_, arch, ok := zuluPlatformInfo(host.goos, host.goarch, version)
+			if !ok || arch != host.wantArch {
+				t.Fatalf("zuluPlatformInfo(%s,%s,%d) = %q/%v，期望 %q", host.goos, host.goarch, version, arch, ok, host.wantArch)
+			}
 		}
-		if spec.Name == "" {
-			t.Fatalf("来源 %q 的 Name 为空", vendor)
+		wantWindowsArm := "x64"
+		if version >= 17 {
+			wantWindowsArm = "aarch64"
+		}
+		_, arch, ok := zuluPlatformInfo("windows", "arm64", version)
+		if !ok || arch != wantWindowsArm {
+			t.Fatalf("Windows ARM64 Java %d 架构 = %q/%v，期望 %q", version, arch, ok, wantWindowsArm)
 		}
 	}
+	if _, _, ok := zuluPlatformInfo("plan9", "mips64", 21); ok {
+		t.Fatal("不支持的平台不应通过")
+	}
+}
 
-	_, appErr := resolveRuntimeSource("unknown-vendor")
-	requireCode(t, appErr, ErrorCodeRuntimeSource)
+// TestSupportedRuntimeVersionsMatchMojangRuntime 验证手动安装列表固定为 25/21/17/16/8。
+func TestSupportedRuntimeVersionsMatchMojangRuntime(t *testing.T) {
+	got := GetSupportedRuntimeVersions()
+	want := []int{25, 21, 17, 16, 8}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("Java 版本列表 = %v，期望 %v", got, want)
+	}
+	got[0] = 99
+	if GetSupportedRuntimeVersions()[0] != 25 {
+		t.Fatal("调用方修改返回值不应污染包级版本列表")
+	}
+}
+
+// TestWindowsARM64AcceptsX64Java 验证 Windows ARM64 的 x64 回退架构兼容性。
+func TestWindowsARM64AcceptsX64Java(t *testing.T) {
+	if !isJavaArchCompatible("windows", "arm64", ArchX64) {
+		t.Fatal("Windows ARM64 应允许 x64 Java 仿真")
+	}
+	if !isJavaArchCompatible("windows", "arm64", ArchAarch64) {
+		t.Fatal("Windows ARM64 应允许原生 ARM64 Java")
+	}
+	if isJavaArchCompatible("linux", "arm64", ArchX64) {
+		t.Fatal("Linux ARM64 不应允许 x64 Java")
+	}
+	if isJavaArchCompatible("windows", "arm64", ArchX86) {
+		t.Fatal("Windows ARM64 的 32 位 x86 不应被当作可用 64 位 Java")
+	}
 }
 
 // TestValidateZuluDownloadURL 验证归档地址 host 白名单。
@@ -156,36 +191,6 @@ func TestZuluVersionString(t *testing.T) {
 	}
 	if got := zuluVersionString(nil); got != "" {
 		t.Fatalf("空数组应返回空串，实际 %q", got)
-	}
-}
-
-// TestFetchZuluLtsVersions 验证 Zulu 的 LTS 列表来自 support_term=lts 查询。
-func TestFetchZuluLtsVersions(t *testing.T) {
-	client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if got := req.URL.Query().Get("support_term"); got != "lts" {
-			t.Fatalf("support_term = %q，期望 lts", got)
-		}
-		body, _ := json.Marshal([]map[string]any{
-			{"name": "zulu25.0.1-ca-jdk25.0.1-macosx_aarch64.tar.gz", "product": "zulu", "java_version": []int{25, 0, 1}},
-			{"name": "zulu21.54.109-ca-jdk21.0.13.0.3-macosx_aarch64.tar.gz", "product": "zulu", "java_version": []int{21, 0, 13, 0, 3}},
-			{"name": "zulu21.52.203-ca-fx-jdk21.0.12.1-macosx_aarch64.tar.gz", "product": "zulu", "java_version": []int{21, 0, 12, 1}},
-			{"name": "zulu17.60.19-ca-jdk17.0.17-macosx_aarch64.tar.gz", "product": "zulu", "java_version": []int{17, 0, 17}},
-			{"name": "zulu11.86.19-ca-jdk11.0.29-macosx_aarch64.tar.gz", "product": "zulu", "java_version": []int{11, 0, 29}},
-			{"name": "zulu8.92.0.21-ca-jdk8.0.482-macosx_aarch64.tar.gz", "product": "zulu", "java_version": []int{8, 0, 482}},
-		})
-		return adoptiumTestResponse(req, http.StatusOK, body), nil
-	})}
-
-	versions, appErr := fetchZuluLtsVersions(context.Background(), client, "darwin", "arm64")
-	if appErr != nil {
-		t.Fatalf("获取 Zulu LTS 失败：%v", appErr)
-	}
-	want := []int{25, 21, 17, 11, 8}
-	if fmt.Sprint(versions.Versions) != fmt.Sprint(want) {
-		t.Fatalf("LTS 列表 = %v，期望 %v", versions.Versions, want)
-	}
-	if versions.MostRecentLts != 25 {
-		t.Fatalf("最新 LTS = %d，期望 25", versions.MostRecentLts)
 	}
 }
 

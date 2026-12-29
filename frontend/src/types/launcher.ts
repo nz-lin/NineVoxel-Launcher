@@ -270,8 +270,6 @@ export interface CrashDiagnosis {
 
 export interface LauncherSettings {
   downloadSource: 'auto' | 'official' | 'bmclapi';
-  /** Adoptium 归档的独立下载偏好；其他 Java 发行版仍用其官方来源。 */
-  javaDownloadSource: 'official' | 'tuna';
   javaPath: string;
   maxMemoryMb: number;
   minMemoryMb: number;

@@ -23,7 +23,7 @@ interface JavaRuntimeManagerModalProps {
   isOpen: boolean;
   onClose: () => void;
   runtimes: JavaRuntime[];
-  onDownloadRuntime: (majorVersion: number, vendor: string) => void;
+  onDownloadRuntime: (majorVersion: number) => void;
   onDeleteRuntime: (id: string) => void;
   onOpenFolder: (path: string) => void;
   /** 当前选中的运行时标识（来自后端 java_runtimes.selected）。 */
@@ -43,7 +43,7 @@ interface JavaRuntimeManagerModalProps {
   /**
    * 打开弹窗时要直接下载的 Java 大版本。
    *
-   * 正数时自动展开下载子面板并预选该版本（即使不在来源 LTS 列表里）；
+   * 正数时自动展开下载子面板并预选该版本（即使不在固定版本列表里）；
    * 空 / 0 / 负数保持普通主弹窗。主代理负责在关闭弹窗后清空该 prop。
    */
   initialDownloadMajor?: number | null;
@@ -140,15 +140,13 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [bindModalOpen, setBindModalOpen] = useState(false);
   const [selectedMajor, setSelectedMajor] = useState<number>(21);
-  const [selectedVendor, setSelectedVendor] = useState('adoptium');
   // 许可必须由用户显式勾选：后端在 acceptLicense 为 false 时直接拒绝安装。
   const [licenseAccepted, setLicenseAccepted] = useState(false);
-  // LTS 列表来自后端，不在前端写死；加载失败时保留错误并允许重试。
-  const [ltsVersions, setLtsVersions] = useState<number[]>([]);
-  const [mostRecentLts, setMostRecentLts] = useState(0);
-  const [ltsLoading, setLtsLoading] = useState(false);
-  const [ltsError, setLtsError] = useState<string | null>(null);
-  const [ltsReloadToken, setLtsReloadToken] = useState(0);
+  // Java 版本列表来自后端（固定为 25/21/17/16/8）；加载失败时保留错误并允许重试。
+  const [javaVersions, setJavaVersions] = useState<number[]>([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
+  const [versionsReloadToken, setVersionsReloadToken] = useState(0);
   // 手动指定 Java 的交互结果：成功与失败都回显，不做静默处理。
   const [javaPathMessage, setJavaPathMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [choosingPath, setChoosingPath] = useState(false);
@@ -156,7 +154,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
   const cancellingTaskIdRef = useRef<string | null>(null);
   const cancelResetTimerRef = useRef<number | null>(null);
   const [cancellingTaskId, setCancellingTaskId] = useState<string | null>(null);
-  // 由 initialDownloadMajor 指定的大版本：不因不在来源 LTS 列表而被覆盖成列表第一项。
+  // 由 initialDownloadMajor 指定的大版本：不因不在固定版本列表里而被覆盖成列表第一项。
   const pinnedMajorRef = useRef<number | null>(null);
 
   // 从不打开变为打开（或指定的大版本变化）时，决定是否自动展开下载子面板。
@@ -199,40 +197,39 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
     }
   }, []);
 
-  // 下载弹窗打开或切换发行版时，拉取该发行版的 LTS 列表；后端按来源缓存 1 小时。
+  // 下载弹窗打开时拉取固定 Java 版本列表。
   useEffect(() => {
     if (!downloadModalOpen) return;
     let cancelled = false;
-    setLtsLoading(true);
-    setLtsError(null);
+    setVersionsLoading(true);
+    setVersionsError(null);
     void runtimeService
-      .getLtsVersions(selectedVendor)
-      .then((result) => {
+      .listVersions()
+      .then((versions) => {
         if (cancelled) return;
-        setLtsVersions(result.versions);
-        setMostRecentLts(result.mostRecentLts || result.versions[0] || 0);
-        // 只有未显式指定大版本（普通打开）时才回退到来源的 LTS 默认项；
-        // 由 initialDownloadMajor 指定的大版本即使不在 LTS 列表里也要保留，
+        setJavaVersions(versions);
+        // 只有未显式指定大版本（普通打开）时才回退到列表第一项；
+        // 由 initialDownloadMajor 指定的大版本即使不在列表里也要保留，
         // 否则 Minecraft 1.17 需要的 Java 16 会被覆盖成列表第一项。
         if (
-          result.versions.length > 0
+          versions.length > 0
           && pinnedMajorRef.current === null
-          && !result.versions.includes(selectedMajor)
+          && !versions.includes(selectedMajor)
         ) {
-          setSelectedMajor(result.versions[0]);
+          setSelectedMajor(versions[0]);
         }
       })
       .catch((cause) => {
         if (cancelled) return;
-        setLtsError(errorMessage(cause));
+        setVersionsError(errorMessage(cause));
       })
       .finally(() => {
-        if (!cancelled) setLtsLoading(false);
+        if (!cancelled) setVersionsLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [downloadModalOpen, ltsReloadToken, selectedVendor]);
+  }, [downloadModalOpen, versionsReloadToken]);
 
   // 安装列表按实际存在的大版本分组，不再展示固定的 8/17/21/25 卡片。
   const installedByMajor = runtimes.reduce<Record<number, JavaRuntime[]>>((groups, runtime) => {
@@ -245,11 +242,6 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
     .map((value) => Number(value))
     .sort((left, right) => right - left);
 
-  const vendorOptions = [
-    { id: 'adoptium', label: 'Eclipse Temurin (Adoptium)', license: 'GPLv2 + Classpath Exception' },
-    { id: 'zulu', label: 'Azul Zulu', license: 'GPLv2 + Classpath Exception' },
-  ];
-  const activeVendor = vendorOptions.find((item) => item.id === selectedVendor) ?? vendorOptions[0];
   const installing = installProgress != null
     && (installProgress.phase === 'downloading' || installProgress.phase === 'committing');
 
@@ -291,7 +283,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
   const handleTriggerDownload = () => {
     // 未勾选许可时按钮本就禁用，这里再守一道，避免以任何方式绕过。
     if (!licenseAccepted) return;
-    onDownloadRuntime(selectedMajor, selectedVendor);
+    onDownloadRuntime(selectedMajor);
     // 不关闭弹窗：下载进度要在这个弹窗内展示，避免用户关掉后看不到结果。
   };
 
@@ -403,7 +395,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
               <Coffee className="w-8 h-8 text-slate-400 dark:text-neutral-500" />
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-slate-800 dark:text-neutral-200">还没有可用的 Java 运行时</div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400">下载一个 LTS 版本，或绑定本机已安装的 Java。</div>
+                <div className="text-[11px] text-slate-500 dark:text-neutral-400">下载一个 Java 版本（由 Azul Zulu 提供），或绑定本机已安装的 Java。</div>
               </div>
               <button
                 onClick={() => setDownloadModalOpen(true)}
@@ -627,46 +619,25 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
             ) : null}
 
             <div className="space-y-3">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block mb-1.5">
-                  发行版供应商 (Vendor)
-                </label>
-                <select
-                  value={selectedVendor}
-                  onChange={(e) => {
-                    setSelectedVendor(e.target.value);
-                    setLicenseAccepted(false);
-                  }}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
-                >
-                  {vendorOptions.map((vendor) => (
-                    <option key={vendor.id} value={vendor.id}>
-                      {vendor.label}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-500">
-                  {selectedVendor === 'zulu'
-                    ? 'LTS 列表与下载地址来自 Azul Metadata API。'
-                    : 'LTS 列表与下载地址来自 Adoptium API。'}
-                </p>
-              </div>
+              <p className="text-[10px] text-slate-500 dark:text-neutral-500">
+                Java 由 Azul Zulu 提供；版本列表对齐 Minecraft 官方 Java 运行时（8、16、17、21、25）。
+              </p>
 
               <div>
                 <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block mb-1.5">
-                  Java LTS 版本
+                  Java 版本
                 </label>
-                {ltsLoading ? (
+                {versionsLoading ? (
                   <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-500 dark:text-neutral-400">
                     <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-500 dark:text-emerald-400" />
-                    <span>正在从 {activeVendor.label} 获取 LTS 版本…</span>
+                    <span>正在获取 Java 版本列表…</span>
                   </div>
-                ) : ltsError ? (
+                ) : versionsError ? (
                   <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-[11px] text-red-600 dark:text-red-400 space-y-2">
-                    <div>获取 LTS 版本失败：{ltsError}</div>
+                    <div>获取 Java 版本失败：{versionsError}</div>
                     <button
                       type="button"
-                      onClick={() => setLtsReloadToken((value) => value + 1)}
+                      onClick={() => setVersionsReloadToken((value) => value + 1)}
                       className="px-2.5 py-1 rounded bg-red-500/15 hover:bg-red-500/25 font-semibold transition-colors cursor-pointer"
                     >
                       重试
@@ -680,28 +651,28 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
                         pinnedMajorRef.current = null;
                         setSelectedMajor(Number(e.target.value));
                       }}
-                      disabled={ltsVersions.length === 0}
+                      disabled={javaVersions.length === 0}
                       className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {selectedMajor > 0 && !ltsVersions.includes(selectedMajor) && (
+                      {selectedMajor > 0 && !javaVersions.includes(selectedMajor) && (
                         <option value={selectedMajor}>
-                          Java {selectedMajor}（指定版本，不在 LTS 列表）
+                          Java {selectedMajor}（指定版本，不在可选列表）
                         </option>
                       )}
-                      {ltsVersions.map((version) => (
+                      {javaVersions.map((version) => (
                         <option key={version} value={version}>
                           Java {version}
-                          {version === mostRecentLts ? '（最新 LTS）' : ''}
+                          {version === javaVersions[0] ? '（最新）' : ''}
                           {runtimes.some((runtime) => runtime.majorVersion === version) ? '（已安装）' : ''}
                         </option>
                       ))}
                     </select>
-                    {ltsVersions.length === 0 && (
+                    {javaVersions.length === 0 && (
                       <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-400">
-                        {activeVendor.label} 当前没有返回 LTS 版本。
+                        未获取到可用的 Java 版本。
                       </p>
                     )}
-                    {ltsVersions.length > 0 && (
+                    {javaVersions.length > 0 && (
                       <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-500">
                         {runtimes.some((runtime) => runtime.majorVersion === selectedMajor)
                           ? '该版本已安装，下载会按来源侧最新构建更新。'
@@ -720,17 +691,17 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
                   className="mt-0.5 w-3.5 h-3.5 accent-emerald-500 cursor-pointer"
                 />
                 <span>
-                  我已阅读并同意该发行版的许可条款（{activeVendor.label}，{activeVendor.license}）。
+                  我已阅读并同意该发行版的许可条款（Azul Zulu，GPLv2 + Classpath Exception）。
                   未勾选时后端会拒绝安装。
                 </span>
               </label>
 
               <button
                 onClick={handleTriggerDownload}
-                disabled={installing || !licenseAccepted || ltsLoading || Boolean(ltsError) || ltsVersions.length === 0}
+                disabled={installing || !licenseAccepted || versionsLoading || Boolean(versionsError) || javaVersions.length === 0}
                 className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-emerald-500"
               >
-                {installing ? '正在安装…' : `立即开始下载 ${activeVendor.label} Java ${selectedMajor}`}
+                {installing ? '正在安装…' : `立即开始下载 Azul Zulu Java ${selectedMajor}`}
               </button>
             </div>
           </div>

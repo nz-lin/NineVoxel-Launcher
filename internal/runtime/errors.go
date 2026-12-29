@@ -50,7 +50,7 @@ const (
 	// JSON 非法。复用而不是新增 `RUNTIME_METADATA_001`，避免同一现象出现两个码。
 	ErrorCodeVersionMetadata = "VERSION_METADATA_001"
 
-	// ErrorCodeRuntimeSource 表示第三方来源（Adoptium）请求失败或响应非法（P3-14）。
+	// ErrorCodeRuntimeSource 表示第三方来源（Azul Zulu）请求失败或响应非法（P3-14）。
 	//
 	// 与 `RUNTIME_INSTALL_001` 的分工：本码只描述「取不到可信的第三方元数据/归档」，
 	// 安装流程自身的问题（写盘失败、提交失败）仍用 `RUNTIME_INSTALL_001`。
@@ -292,7 +292,7 @@ func messageUnpackRatioExceeded(name string) string {
 	return fmt.Sprintf("归档条目 %s 的压缩比超出上限（疑似资源炸弹）。", name)
 }
 
-// P3-14 第三方来源（Adoptium）相关文案。
+// P3-14 第三方来源（Azul Zulu）相关文案。
 //
 // 这一组文案刻意把「元数据不可用」与「归档不可用」分开表述：前者用户重试或换网络
 // 即可，后者往往意味着源端文件与校验值不一致，重试不会变好。

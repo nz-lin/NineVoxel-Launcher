@@ -75,9 +75,6 @@ type SettingsSnapshot struct {
 	// DownloadSourceMode 对应 `download.sourceMode`：auto / official / bmclapi。
 	DownloadSourceMode string `json:"downloadSourceMode"`
 
-	// JavaMirrorEnabled 对应 `download.javaMirrorEnabled`，只影响 Adoptium 归档候选顺序。
-	JavaMirrorEnabled bool `json:"javaMirrorEnabled"`
-
 	// LaunchJavaPath 对应 `launch.javaPath`：用户显式指定的 Java 可执行文件路径。
 	//
 	// 空串表示「未指定」——此时启动器只使用自己下载安装的运行时，不探测本机
@@ -292,7 +289,6 @@ func (s *Service) buildSnapshotLocked() SettingsSnapshot {
 		WindowMaximized:        boolValue(s.snapshot, KeyWindowMaximized, false),
 		UpdateChannel:          stringValue(s.snapshot, KeyUpdateChannel, ChannelStable),
 		DownloadSourceMode:     stringValue(s.snapshot, KeyDownloadSourceMode, string(source.ModeAuto)),
-		JavaMirrorEnabled:      boolValue(s.snapshot, KeyJavaMirrorEnabled, false),
 		LaunchJavaPath:         stringValue(s.snapshot, KeyLaunchJavaPath, ""),
 		LaunchMaxMemoryMb:      intValue(s.snapshot, KeyLaunchMaxMemoryMb, 8192),
 		LaunchMinMemoryMb:      intValue(s.snapshot, KeyLaunchMinMemoryMb, 2048),

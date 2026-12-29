@@ -19,7 +19,6 @@ func TestSchemaHasWhitelistedKeys(t *testing.T) {
 		KeyWindowMaximized,
 		KeyUpdateChannel,
 		KeyDownloadSourceMode,
-		KeyJavaMirrorEnabled,
 		KeyLaunchJavaPath,
 		KeyLaunchMaxMemoryMb,
 		KeyLaunchMinMemoryMb,
@@ -59,7 +58,6 @@ func TestDefaultsMatchFrozenValues(t *testing.T) {
 		{KeyWindowMaximized, false},
 		{KeyUpdateChannel, ChannelStable},
 		{KeyDownloadSourceMode, "auto"},
-		{KeyJavaMirrorEnabled, false},
 		{KeyLaunchJavaPath, ""},
 		{KeyLaunchMaxMemoryMb, 8192},
 	}
@@ -326,7 +324,7 @@ func TestDownloadSourceModeSettingPersistsThroughSQLiteStore(t *testing.T) {
 	}
 }
 
-func TestJavaMirrorSettingPersistsIndependently(t *testing.T) {
+func TestRemovedJavaMirrorSettingIsIgnoredAndRejected(t *testing.T) {
 	ctx := context.Background()
 	store, err := OpenSQLiteStoreAt(ctx, filepath.Join(t.TempDir(), "db", "app.db"))
 	if err != nil {
@@ -334,8 +332,9 @@ func TestJavaMirrorSettingPersistsIndependently(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	// 旧数据库只存了 BMCLAPI 设置；此值不能迁移成 Java 镜像偏好。
-	if err := store.Save(ctx, map[string]any{KeyDownloadSourceMode: "bmclapi"}, 1); err != nil {
+	const legacyJavaMirrorKey = "download.javaMirrorEnabled"
+	// 旧数据库里可能残留 Java 镜像开关；现在它已不是白名单设置。
+	if err := store.Save(ctx, map[string]any{KeyDownloadSourceMode: "bmclapi", legacyJavaMirrorKey: true}, 1); err != nil {
 		t.Fatal(err)
 	}
 	values, err := store.Load(ctx)
@@ -344,23 +343,18 @@ func TestJavaMirrorSettingPersistsIndependently(t *testing.T) {
 	}
 	svc := &Service{store: store, snapshot: NormalizeSnapshot(values)}
 	initial, err := svc.Snapshot()
-	if err != nil || initial.DownloadSourceMode != "bmclapi" || initial.JavaMirrorEnabled {
-		t.Fatalf("应保留 BMCLAPI 下载源且默认 Java 官方源：%+v (%v)", initial, err)
+	if err != nil || initial.DownloadSourceMode != "bmclapi" {
+		t.Fatalf("应保留 BMCLAPI 下载源：%+v (%v)", initial, err)
 	}
-	if _, err := svc.Update(UpdateRequest{Changes: map[string]any{KeyJavaMirrorEnabled: "true"}}); err == nil {
-		t.Fatal("应拒绝非布尔的 Java 镜像设置")
+	if _, exists := NormalizeSnapshot(values)[legacyJavaMirrorKey]; exists {
+		t.Fatal("已移除的 Java 镜像开关不应出现在归一化快照中")
 	}
-	updated, err := svc.Update(UpdateRequest{Changes: map[string]any{KeyJavaMirrorEnabled: true}})
-	if err != nil || !toDTO(updated).JavaMirrorEnabled || updated.DownloadSourceMode != "bmclapi" {
-		t.Fatalf("应独立启用 Java 镜像并回显到 Wails 快照：%+v (%v)", updated, err)
+	if _, err := svc.Update(UpdateRequest{Changes: map[string]any{legacyJavaMirrorKey: true}}); err == nil {
+		t.Fatal("已移除的 Java 镜像开关不应再允许写入")
 	}
-	updated, err = svc.Update(UpdateRequest{Changes: map[string]any{KeyDownloadSourceMode: "official"}})
-	if err != nil || !updated.JavaMirrorEnabled || updated.DownloadSourceMode != "official" {
-		t.Fatalf("关闭游戏镜像不应改变 Java 偏好：%+v (%v)", updated, err)
-	}
-	stored, err := store.Load(ctx)
-	if err != nil || stored[KeyJavaMirrorEnabled] != true || stored[KeyDownloadSourceMode] != "official" {
-		t.Fatalf("两个来源设置应分别落盘：%v (%v)", stored, err)
+	updated, err := svc.Update(UpdateRequest{Changes: map[string]any{KeyDownloadSourceMode: "official"}})
+	if err != nil || updated.DownloadSourceMode != "official" {
+		t.Fatalf("下载源模式仍应可独立更新：%+v (%v)", updated, err)
 	}
 }
 

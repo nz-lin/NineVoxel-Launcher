@@ -24,8 +24,8 @@ import (
 // 设置项 key 常量：集中定义，禁止业务代码手写 key 字符串。
 //
 // 前六个 key 由接口冻结清单 §8.7 冻结；`download.sourceMode` 取代旧布尔
-// `download.mirrorEnabled`，统一控制文件与元数据来源；`download.javaMirrorEnabled` 独立，
-// 由决策记录 D-57 追加（P3-15）；后续
+// `download.mirrorEnabled`，统一控制文件与元数据来源；旧版 Java 镜像开关已移除，
+// Java 下载固定使用 Azul Zulu 官方来源；后续
 // `launch.javaPath` / `launch.maxMemoryMb` 由「只管理自己的运行时」与
 // 「内存上限按物理内存动态计算」两项需求追加。
 const (
@@ -56,10 +56,6 @@ const (
 	//
 	// 文件与元数据统一使用该模式；默认 auto（官方优先，慢/失败时切 BMCLAPI）。
 	KeyDownloadSourceMode = "download.sourceMode"
-
-	// KeyJavaMirrorEnabled 独立控制 Adoptium 归档是否启用动态镜像源（自动测速）。
-	// 缺省为 false（官方发布源），不继承 Minecraft 镜像开关。
-	KeyJavaMirrorEnabled = "download.javaMirrorEnabled"
 
 	// KeyLaunchJavaPath 为用户显式指定的 Java 可执行文件路径。
 	//
@@ -233,7 +229,7 @@ type Schema struct {
 	Description string `json:"description"`
 }
 
-// schemaDefinitions 是九个设置项的完整定义，顺序即展示顺序。
+// schemaDefinitions 是八个设置项的完整定义，顺序即展示顺序。
 //
 // 该列表是**唯一的真相来源**：白名单、默认值、取值校验全部从这里派生，
 // 不允许在其他文件里再写一遍同样的约束。
@@ -288,12 +284,6 @@ var schemaDefinitions = []Schema{
 		Default:        string(source.ModeAuto),
 		AllowedStrings: []string{string(source.ModeAuto), string(source.ModeOfficial), string(source.ModeBMCLAPI)},
 		Description:    "下载源模式：自动选择（官方优先、慢/失败切 BMCLAPI）/ 仅官方源 / BMCLAPI 优先；文件与元数据统一生效。",
-	},
-	{
-		Key:         KeyJavaMirrorEnabled,
-		Kind:        KindBool,
-		Default:     false,
-		Description: "Adoptium Java 归档默认走官方发布源；开启后自动测速国内可用镜像，优先尝试较快的有效镜像，失败自动回退其他镜像与官方源。",
 	},
 	{
 		Key:         KeyLaunchJavaPath,
@@ -558,7 +548,7 @@ func toInt(value any) (int, bool) {
 //
 // 规则：逐 key 取白名单定义，缺失或类型/取值不合法的项一律回退默认值。
 // 这样即使数据库里存在历史脏数据（旧版本写入、手工改动），
-// 前端拿到的快照也永远是九个合法值，不需要在界面里再写一套兜底。
+// 前端拿到的快照也永远是八个合法值，不需要在界面里再写一套兜底。
 //
 // 参数 stored 为从存储读取到的原始键值对。
 func NormalizeSnapshot(stored map[string]any) map[string]any {

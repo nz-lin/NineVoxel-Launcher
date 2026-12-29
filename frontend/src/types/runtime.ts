@@ -274,59 +274,6 @@ export interface RuntimeInstallProgress {
   errorCode: string
 }
 
-// ===== 本卡（P3-16）追加：更新可用性与第三方来源信息 =====
-
-/**
- * 已安装 Runtime 的更新可用性（P3-14 `RuntimeUpdateInfo` 的前端视图）。
- *
- * 只保留后端真实返回的字段：后端只对 `source=downloaded` 且来源为 adoptium
- * 的记录做检查，本机探测到的 Java 不会出现在这个列表里（那是本机自维护的安装）。
- */
-export interface RuntimeUpdateInfo {
-  /** 已安装 Runtime 的稳定标识。 */
-  runtimeId: string
-  /** 主版本号。 */
-  majorVersion: number
-  /** 本地已安装的完整版本串。 */
-  installedFullVersion: string
-  /** 远端最新完整版本串；检查失败时为空串。 */
-  latestFullVersion: string
-  /** 远端版本是否严格大于本地版本。 */
-  updateAvailable: boolean
-  /** 远端归档字节数；检查失败时为 0。 */
-  latestSizeBytes: number
-  /** 本次检查时间（毫秒时间戳）；0 表示未知。 */
-  checkedAtMs: number
-  /** 检查失败原因（后端中文文案）；空串表示检查成功。 */
-  checkError: string
-}
-
-/**
- * 第三方来源上某个大版本的最新构建（P3-14 `GetRuntimeSourceInfo`）。
- *
- * 安全约束：`downloadHosts` 只有 host，没有完整下载地址，前端不得自行拼接 URL。
- */
-export interface RuntimeSourceInfo {
-  /** 来源标识，后端当前固定为 `adoptium`。 */
-  source: string
-  /** 主版本号。 */
-  majorVersion: number
-  /** 语义化版本（展示用），例如 `21.0.13+9.0.LTS`。 */
-  semver: string
-  /** OpenJDK 版本串（落库与比较用）。 */
-  fullVersion: string
-  /** 镜像路径里的系统段。 */
-  os: string
-  /** 架构段。 */
-  arch: string
-  /** 归档字节数；0 表示后端未提供。 */
-  sizeBytes: number
-  /** 归档的 SHA-256（小写十六进制）；空串表示未提供。 */
-  sha256: string
-  /** 候选来源 host 列表（不含协议与路径）。 */
-  downloadHosts: string[]
-}
-
 /**
  * 「目标版本 Java 需求」与「已安装运行时」的绑定结论。
  *
@@ -358,20 +305,6 @@ export interface RuntimeBindingView {
 export interface RuntimeSourceInstallRequest {
   /** 要安装的 Java 主版本（必须 > 0；元数据未声明时不得猜，D-39）。 */
   majorVersion: number
-  /** 发行版来源标识：`adoptium`（Temurin）或 `zulu`（Azul Zulu）。 */
-  vendor: string
   /** 用户是否已勾选并接受许可提示。 */
   acceptLicense: boolean
-}
-
-/**
- * 第三方来源当前提供的 Java LTS 大版本列表（对应 `ListRuntimeLtsVersions`）。
- *
- * 列表由来源接口返回，不在前端写死，新增 LTS 时会自动出现。
- */
-export interface RuntimeLtsVersions {
-  /** LTS 大版本号，按从新到旧排序。 */
-  versions: number[]
-  /** 最新 LTS 大版本；0 表示来源未声明。 */
-  mostRecentLts: number
 }

@@ -15,10 +15,7 @@ function createBindings(overrides: Partial<RuntimeBindingsApi> = {}): RuntimeBin
     ResolveRuntimeRequirement: noop,
     InstallRuntime: noop,
     SelectRuntime: noop,
-    GetRuntimeSourceInfo: noop,
-    ListRuntimeUpdates: noop,
-    CheckRuntimeUpdates: noop,
-    ListRuntimeLtsVersions: noop,
+    ListRuntimeVersions: noop,
     InstallRuntimeSource: noop,
     UninstallRuntime: noop,
     RegisterLocalRuntime: noop,
@@ -127,5 +124,21 @@ describe('Runtime 安装进度归一化与取消', () => {
     await expect(service.unregisterLocal('local-17')).resolves.toEqual({ items: [], selectedRuntimeId: '' })
     expect(unregister).toHaveBeenCalledExactlyOnceWith({ runtimeId: 'local-17' })
     expect(uninstall).not.toHaveBeenCalled()
+  })
+
+  it('listVersions 归一化后端固定版本列表并去重', async () => {
+    const listVersions = vi.fn(async () => [25, 21, 17, 16, 8, 21, 0, -1, 'x'])
+    const service = createRuntimeService(createBindings({ ListRuntimeVersions: listVersions }))
+
+    await expect(service.listVersions()).resolves.toEqual([25, 21, 17, 16, 8])
+    expect(listVersions).toHaveBeenCalledTimes(1)
+  })
+
+  it('installSource 只提交大版本与许可，不再携带发行版字段', async () => {
+    const install = vi.fn(async () => undefined)
+    const service = createRuntimeService(createBindings({ InstallRuntimeSource: install }))
+
+    await service.installSource({ majorVersion: 21, acceptLicense: true })
+    expect(install).toHaveBeenCalledExactlyOnceWith({ majorVersion: 21, acceptLicense: true })
   })
 })

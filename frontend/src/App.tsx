@@ -158,7 +158,7 @@ export default function App() {
   /** 用户补齐 Java 后要自动重试的那次启动；为空表示没有待重试项。 */
   const pendingJavaLaunchRef = useRef<Instance | null>(null);
   /** 自动下载 Java 的实际执行函数（定义在下方，用 ref 避免闭包引用顺序问题）。 */
-  const downloadRuntimeRef = useRef<(major: number, vendor: string) => void>(() => {})
+  const downloadRuntimeRef = useRef<(major: number) => void>(() => {})
   const [trashOpen, setTrashOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
 
@@ -278,7 +278,7 @@ export default function App() {
           });
           if (launcherSettings.settings.autoDownloadJava && readiness.requiredJavaMajor > 0) {
             showToast(`未找到 Java ${readiness.requiredJavaMajor}，已按设置自动开始下载`)
-            downloadRuntimeRef.current(readiness.requiredJavaMajor, 'adoptium')
+            downloadRuntimeRef.current(readiness.requiredJavaMajor)
           }
           launchAttemptRef.current = false;
           setLocallyPreparingInstanceId('');
@@ -585,15 +585,14 @@ export default function App() {
     setCurrentTab('mods');
   };
 
-  // Manage Java Runtimes：安装走真实下载（Adoptium 元数据 + SHA-256 校验），
+  // Manage Java Runtimes：安装走真实下载（Azul Zulu 元数据 + SHA-256 校验），
   // 这里只负责发起与提示，进度由后端 download.task.changed.v1 事件驱动。
-  const handleDownloadRuntime = (majorVersion: number, vendor: string) => {
+  const handleDownloadRuntime = (majorVersion: number) => {
     void (async () => {
       try {
         showToast(`正在准备安装 Java ${majorVersion}…`);
         await runtimeService.installSource({
           majorVersion,
-          vendor,
           acceptLicense: true,
         });
         showToast(`Java ${majorVersion} 已就绪`);
@@ -923,7 +922,7 @@ export default function App() {
           requiredMajor={javaRequired.requiredMajor}
           reason={javaRequired.reason}
           installProgress={javaRuntimesState.installProgress}
-          onDownload={(major) => handleDownloadRuntime(major, 'adoptium')}
+          onDownload={handleDownloadRuntime}
           onChooseLocal={handleChooseJavaForLaunch}
           onOpenManager={() => {
             // 大版本未知时无法预选下载项，只能把用户带到管理器里自己判断。

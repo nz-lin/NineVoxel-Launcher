@@ -238,17 +238,12 @@ type UnregisterLocalRuntimeRequest struct {
 	RuntimeID string `json:"runtimeId"`
 }
 
-// InstallRuntimeSourceRequest 是从第三方来源安装 Runtime 的请求（P3-14）。
+// InstallRuntimeSourceRequest 是从 Azul Zulu 安装 Runtime 的请求。
 type InstallRuntimeSourceRequest struct {
 	// MajorVersion 为要安装的 Java 大版本（必须 > 0）。
 	//
 	// 通常来自版本元数据的 `javaVersion.majorVersion`；元数据未声明时不得猜（D-39）。
 	MajorVersion int `json:"majorVersion"`
-
-	// Vendor 为发行版来源标识（`adoptium` / `zulu`）。
-	//
-	// 空串按 `adoptium` 处理，兼容旧调用方。
-	Vendor string `json:"vendor"`
 
 	// AcceptLicense 表示用户已阅读并接受许可提示。
 	//
@@ -258,80 +253,9 @@ type InstallRuntimeSourceRequest struct {
 
 // RuntimeInstallCancelRequest 是取消一次正在下载的 Runtime 安装的请求。
 type RuntimeInstallCancelRequest struct {
-	// TaskID 为安装进度事件里的 taskId（例如 `runtime-install-adoptium-...`）。
+	// TaskID 为安装进度事件里的 taskId（例如 `runtime-install-zulu-...`）。
 	//
 	// 为空返回输入错误；未知、已完成或已进入校验/解压/提交阶段的 taskId
 	// 幂等返回成功。
 	TaskID string `json:"taskId"`
-}
-
-// RuntimeLtsVersions 描述第三方来源当前提供的 Java LTS 大版本列表。
-//
-// 列表完全来自来源接口，不在代码里写死，新增 LTS 时无需发版。
-type RuntimeLtsVersions struct {
-	// Versions 为 LTS 大版本号，按从新到旧排序。
-	Versions []int `json:"versions"`
-
-	// MostRecentLts 为最新的 LTS 大版本；0 表示来源未声明。
-	MostRecentLts int `json:"mostRecentLts"`
-}
-
-// RuntimeSourceInfo 描述某个 Java 大版本可从第三方源获取的最新构建（P3-14）。
-//
-// 安全约束：DownloadHosts 只放 host，不放完整下载地址——前端展示「来源」用得着
-// host 就足够了，完整地址一旦下发就可能被用于绕过后端校验。
-type RuntimeSourceInfo struct {
-	// Source 为来源标识，固定为 `adoptium`。
-	Source string `json:"source"`
-
-	// MajorVersion 为主版本号。
-	MajorVersion int `json:"majorVersion"`
-
-	// Semver 为语义化版本，例如 `21.0.13+9.0.LTS`（展示用）。
-	Semver string `json:"semver"`
-
-	// FullVersion 为 OpenJDK 版本串，例如 `21.0.13+9-LTS`（落库与比较用）。
-	FullVersion string `json:"fullVersion"`
-
-	// OS 为镜像路径里的 os 段（windows / mac / linux）。
-	OS string `json:"os"`
-
-	// Arch 为架构段（x64 / aarch64）。
-	Arch string `json:"arch"`
-
-	// SizeBytes 为归档字节数。
-	SizeBytes int64 `json:"sizeBytes"`
-
-	// SHA256 为归档的 SHA-256（小写十六进制）。
-	SHA256 string `json:"sha256"`
-
-	// DownloadHosts 为候选来源的 host 列表（不含协议与路径）。
-	DownloadHosts []string `json:"downloadHosts"`
-}
-
-// RuntimeUpdateInfo 描述一个已安装 Runtime 的更新可用性（P3-14）。
-type RuntimeUpdateInfo struct {
-	// RuntimeID 为已安装 Runtime 的标识。
-	RuntimeID string `json:"runtimeId"`
-
-	// MajorVersion 为主版本号。
-	MajorVersion int `json:"majorVersion"`
-
-	// InstalledFullVersion 为本地已安装的完整版本串。
-	InstalledFullVersion string `json:"installedFullVersion"`
-
-	// LatestFullVersion 为远端最新完整版本串；检查失败时为空。
-	LatestFullVersion string `json:"latestFullVersion"`
-
-	// UpdateAvailable 表示远端版本严格大于本地版本。
-	UpdateAvailable bool `json:"updateAvailable"`
-
-	// LatestSizeBytes 为远端归档字节数；检查失败时为 0。
-	LatestSizeBytes int64 `json:"latestSizeBytes"`
-
-	// CheckedAtMs 为本次检查的时间（毫秒）。
-	CheckedAtMs int64 `json:"checkedAtMs"`
-
-	// CheckError 为空表示检查成功；非空为中文失败原因。
-	CheckError string `json:"checkError"`
 }

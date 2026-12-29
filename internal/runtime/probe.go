@@ -631,15 +631,27 @@ func evaluateCompatibility(info JavaVersionInfo) (bool, string) {
 		return false, "32 位 Java 无法在 64 位游戏要求下使用。"
 	}
 	current := currentArch()
-	if info.Arch != current {
+	if !isJavaArchCompatible(goruntime.GOOS, goruntime.GOARCH, info.Arch) {
 		return false, fmt.Sprintf("该 Java 为 %s 架构，与当前进程的 %s 不一致。", info.Arch, current)
 	}
 	return true, ""
 }
 
-// currentArch 返回当前进程的架构标识。
-func currentArch() string {
-	switch goruntime.GOARCH {
+// isJavaArchCompatible 判断某个 Java 架构能否在当前宿主上运行。
+//
+// Windows ARM64 允许使用 x64 Java：Windows 11 的 x64 仿真可运行它，且 Azul
+// 没有为 Windows ARM64 提供 Java 8/16 的原生构建。其余平台/架构仍要求完全匹配。
+func isJavaArchCompatible(hostOS, hostArch, javaArch string) bool {
+	hostJavaArch := archFromGoArch(hostArch)
+	if javaArch == hostJavaArch {
+		return true
+	}
+	return strings.EqualFold(hostOS, "windows") && strings.EqualFold(hostArch, "arm64") && javaArch == ArchX64
+}
+
+// archFromGoArch 把 GOARCH 转成运行时 DTO 使用的架构标识。
+func archFromGoArch(goarch string) string {
+	switch strings.ToLower(strings.TrimSpace(goarch)) {
 	case "amd64":
 		return ArchX64
 	case "386":
@@ -649,6 +661,11 @@ func currentArch() string {
 	default:
 		return ArchUnknown
 	}
+}
+
+// currentArch 返回当前进程的架构标识。
+func currentArch() string {
+	return archFromGoArch(goruntime.GOARCH)
 }
 
 // currentPlatformName 返回当前平台标识（windows/darwin/linux）。

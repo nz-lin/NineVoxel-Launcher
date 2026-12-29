@@ -15,6 +15,11 @@ import (
 )
 
 const (
+	// sourceNameZulu 是 `java_runtimes.source_name` 里记录的来源标识。
+	sourceNameZulu = "zulu"
+	// zuluComponentKey 是 runtimeId 里代替官方组件名的段。
+	zuluComponentKey = "zulu"
+
 	// zuluAPIBaseURL 是 Azul Metadata API 的根地址。
 	zuluAPIBaseURL = "https://api.azul.com"
 	// zuluAPIHost 是元数据请求唯一允许的 host。
@@ -25,6 +30,12 @@ const (
 	zuluAPIMaxBytes = 4 << 20
 	// zuluPageSize 是包列表查询的单页数量。
 	zuluPageSize = 20
+
+	// zuluWindowsARM64MinNativeJava 是 Azul 为 Windows ARM64 提供原生构建的最低
+	// 大版本。Java 8/16 没有可用的原生 JDK，安装器改用 x64 JDK，让其在
+	// Windows 的 x64 仿真下运行；Java 17 虽只有 JDK 没有 JRE，本启动器本来
+	// 就只下载 JDK。
+	zuluWindowsARM64MinNativeJava = 17
 )
 
 // zuluPlatform 描述目标平台到 Azul 查询参数的映射。
@@ -62,11 +73,11 @@ func newZuluHTTPClient() *http.Client {
 	transport := httpclient.UseHTTP11(&http.Transport{
 		Proxy: platform.ProxyFunc(),
 		DialContext: (&net.Dialer{
-			Timeout:   adoptiumDialTimeout,
+			Timeout:   runtimeSourceDialTimeout,
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
-		TLSHandshakeTimeout:   adoptiumDialTimeout,
-		ResponseHeaderTimeout: adoptiumOverallTimeout,
+		TLSHandshakeTimeout:   runtimeSourceDialTimeout,
+		ResponseHeaderTimeout: runtimeSourceOverallTimeout,
 		MaxIdleConnsPerHost:   2,
 	})
 	return &http.Client{
@@ -80,7 +91,7 @@ func checkZuluRedirect(request *http.Request, via []*http.Request) error {
 	if request == nil {
 		return &sourceRedirectError{message: "重定向请求为空"}
 	}
-	if len(via) >= adoptiumMaxRedirects {
+	if len(via) >= runtimeSourceMaxRedirects {
 		return &sourceRedirectError{message: "重定向次数超过上限"}
 	}
 	if !strings.EqualFold(request.URL.Scheme, "https") {
@@ -111,8 +122,11 @@ type zuluPackageDetail struct {
 	JavaVersion []int  `json:"java_version"`
 }
 
-// zuluPlatformInfo 返回目标平台的 Azul 映射。
-func zuluPlatformInfo(goos, goarch string) (zuluPlatform, string, bool) {
+// zuluPlatformInfo 返回目标平台与架构的 Azul 映射。
+//
+// Windows ARM64 上的 Java 8/16 没有原生构建，改走 x64 JDK；Java 17 起使用
+// 原生 ARM64 构建。其余受支持的平台组合按请求的架构原样映射。
+func zuluPlatformInfo(goos, goarch string, major int) (zuluPlatform, string, bool) {
 	platform, ok := zuluPlatforms[strings.ToLower(strings.TrimSpace(goos))]
 	if !ok {
 		return zuluPlatform{}, "", false
@@ -121,15 +135,18 @@ func zuluPlatformInfo(goos, goarch string) (zuluPlatform, string, bool) {
 	if !ok {
 		return zuluPlatform{}, "", false
 	}
+	if platform.APIOS == "windows" && arch == "aarch64" && major < zuluWindowsARM64MinNativeJava {
+		arch = "x64"
+	}
 	return platform, arch, true
 }
 
 // fetchZuluRelease 查询某个 Java 大版本在 Azul Zulu 上的最新构建。
-func fetchZuluRelease(ctx context.Context, client *http.Client, major int, goos, goarch string) (*AdoptiumRelease, *AppError) {
+func fetchZuluRelease(ctx context.Context, client *http.Client, major int, goos, goarch string) (*JavaRelease, *AppError) {
 	if major <= 0 {
 		return nil, newInputError(ErrorCodeRuntimeRequirement, messageRuntimeMajorRequired)
 	}
-	platform, arch, supported := zuluPlatformInfo(goos, goarch)
+	platform, arch, supported := zuluPlatformInfo(goos, goarch, major)
 	if !supported {
 		return nil, newInputError(ErrorCodeRuntimeRequirement, messageRuntimeSourcePlatformUnsupported)
 	}
@@ -175,7 +192,7 @@ func fetchZuluRelease(ctx context.Context, client *http.Client, major int, goos,
 	if officialURL == "" {
 		return nil, newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourcePackageMissing, false)
 	}
-	fileName, nameErr := adoptiumArchiveFileName(officialURL)
+	fileName, nameErr := sourceArchiveFileName(officialURL)
 	if nameErr != nil {
 		return nil, nameErr
 	}
@@ -199,7 +216,7 @@ func fetchZuluRelease(ctx context.Context, client *http.Client, major int, goos,
 		return nil, newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceVersionMissing, false)
 	}
 
-	return &AdoptiumRelease{
+	return &JavaRelease{
 		Major:         major,
 		Semver:        fullVersion,
 		FullVersion:   fullVersion,
@@ -222,18 +239,6 @@ func buildZuluPackagesURL(major int, platform zuluPlatform, arch string) string 
 	return zuluAPIBaseURL + "/metadata/v1/zulu/packages/?" + query.Encode()
 }
 
-// buildZuluLtsPackagesURL 拼接 LTS 大版本查询地址。
-//
-// 用 `support_term=lts` 过滤，而不是在前端或代码里维护 LTS 常量；
-// 接口返回的 java_version 去重后就是当前可用的 LTS 列表。
-func buildZuluLtsPackagesURL(platform zuluPlatform, arch string) string {
-	query := baseZuluQuery(platform, arch)
-	query.Set("support_term", "lts")
-	query.Set("latest", "true")
-	query.Set("page_size", "1000")
-	return zuluAPIBaseURL + "/metadata/v1/zulu/packages/?" + query.Encode()
-}
-
 // baseZuluQuery 构造平台与包类型相关的公共查询参数。
 func baseZuluQuery(platform zuluPlatform, arch string) url.Values {
 	query := url.Values{}
@@ -245,38 +250,6 @@ func baseZuluQuery(platform zuluPlatform, arch string) url.Values {
 	query.Set("availability_types", "CA")
 	query.Set("page", "1")
 	return query
-}
-
-// fetchZuluLtsVersions 从 Azul Metadata API 读取 LTS 大版本列表。
-func fetchZuluLtsVersions(ctx context.Context, client *http.Client, goos, goarch string) (RuntimeLtsVersions, *AppError) {
-	platform, arch, supported := zuluPlatformInfo(goos, goarch)
-	if !supported {
-		return RuntimeLtsVersions{}, newInputError(ErrorCodeRuntimeRequirement, messageRuntimeSourcePlatformUnsupported)
-	}
-	if client == nil {
-		client = zuluHTTPClientFactory()
-	}
-	body, fetchErr := fetchZuluDocument(ctx, client, buildZuluLtsPackagesURL(platform, arch))
-	if fetchErr != nil {
-		return RuntimeLtsVersions{}, fetchErr
-	}
-	var packages []zuluPackageSummary
-	if unmarshalErr := json.Unmarshal(body, &packages); unmarshalErr != nil {
-		return RuntimeLtsVersions{}, newExternalError(ErrorCodeRuntimeSource, messageRuntimeSourceMalformed, false)
-	}
-	majors := make([]int, 0, len(packages))
-	for index := range packages {
-		pkg := &packages[index]
-		if !isPlainZuluJDK(pkg) || len(pkg.JavaVersion) == 0 {
-			continue
-		}
-		majors = append(majors, pkg.JavaVersion[0])
-	}
-	versions, normalizeErr := normalizeLtsVersions(majors)
-	if normalizeErr != nil {
-		return RuntimeLtsVersions{}, normalizeErr
-	}
-	return RuntimeLtsVersions{Versions: versions, MostRecentLts: versions[0]}, nil
 }
 
 // fetchZuluDocument 发起一次受限的 GET 请求并返回响应体。
@@ -405,8 +378,8 @@ func fetchZuluArchiveSize(ctx context.Context, client *http.Client, rawURL strin
 	return size, nil
 }
 
-// zuluDownloadCandidates 返回归档的候选下载地址；Zulu 暂无镜像，只走官方。
-func zuluDownloadCandidates(release *AdoptiumRelease, _ bool) []string {
+// zuluDownloadCandidates 返回归档的候选下载地址；Zulu 只走官方 CDN。
+func zuluDownloadCandidates(release *JavaRelease) []string {
 	if release == nil {
 		return nil
 	}

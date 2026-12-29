@@ -31,7 +31,7 @@ internal/instance     原版实例持久化、选择、配置、文件归档与�
 internal/launch       游戏目录检查、版本解析、启动计划、进程监督、游戏日志
 internal/logging      结构化日志、脱敏、文件轮转与查询
 internal/platform     用户目录、WebView2 目录、主题与窗口的平台差异
-internal/runtime      Java 运行时探测、Adoptium/官方来源安装与选择
+internal/runtime      Java 运行时探测、Azul Zulu/官方来源安装与选择
 internal/settings     设置 schema、SQLite 持久化与变更事件
 internal/version      版本清单、版本详情、安装计划与兼容报告
 frontend/             React 前端（bindings/ 与 dist/ 为生成目录，不入库）

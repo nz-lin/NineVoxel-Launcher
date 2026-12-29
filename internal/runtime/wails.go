@@ -138,56 +138,14 @@ func (s *RuntimeService) SelectRuntime(req SelectRuntimeRequest) (RuntimeList, e
 	return list, nil
 }
 
-// GetRuntimeSourceInfo 返回某个 Java 大版本在第三方来源上的最新构建（P3-14）。
+// ListRuntimeVersions 返回 Java 管理器可手动安装的大版本列表。
 //
-// 只查询 Adoptium 的元数据，不下载归档、不安装。用于「Java 运行时」页展示
-// 「可下载版本」与校验值；major 非法或当前平台不受支持时返回
-// `RUNTIME_REQUIREMENT_001`，来源请求失败返回 `RUNTIME_SOURCE_001`。
-func (s *RuntimeService) GetRuntimeSourceInfo(major int) (RuntimeSourceInfo, error) {
-	info, appErr := GetRuntimeSourceInfo(major)
-	if appErr != nil {
-		return RuntimeSourceInfo{}, appErr
-	}
-	return info, nil
+// 列表固定对齐 Mojang java-runtime 的 8/16/17/21/25，不联网、不缓存。
+func (s *RuntimeService) ListRuntimeVersions() []int {
+	return GetSupportedRuntimeVersions()
 }
 
-// ListRuntimeLtsVersions 返回指定发行版当前提供的 Java LTS 大版本列表。
-//
-// LTS 列表由 vendor 对应的来源接口提供，不在代码里写死；成功结果按来源
-// 缓存 1 小时。请求失败返回 `RUNTIME_SOURCE_001`。
-func (s *RuntimeService) ListRuntimeLtsVersions(vendor string) (RuntimeLtsVersions, error) {
-	versions, appErr := GetAvailableLtsVersions(vendor)
-	if appErr != nil {
-		return RuntimeLtsVersions{}, appErr
-	}
-	return versions, nil
-}
-
-// ListRuntimeUpdates 返回上次更新检查的缓存结果（P3-14）。
-//
-// 只读数据库，**不触发任何网络请求**：页面打开时先渲染上次结论，
-// 由用户显式点击「检查更新」再走 CheckRuntimeUpdates。
-func (s *RuntimeService) ListRuntimeUpdates() ([]RuntimeUpdateInfo, error) {
-	updates, appErr := ListRuntimeUpdates()
-	if appErr != nil {
-		return nil, appErr
-	}
-	return updates, nil
-}
-
-// CheckRuntimeUpdates 检查已安装第三方 Runtime 的小版本更新（P3-14）。
-//
-// 只处理 `kind='downloaded'` 且 `source_name='adoptium'` 的记录；
-// 同一大版本只请求一次第三方 API，任一失败不影响其它项（失败项 CheckError 非空）。
-func (s *RuntimeService) CheckRuntimeUpdates() ([]RuntimeUpdateInfo, error) {
-	updates, appErr := CheckRuntimeUpdates()
-	if appErr != nil {
-		return nil, appErr
-	}
-	return updates, nil
-}
-
-// InstallRuntimeSource 从第三方来源（Adoptium/Temurin 或 Azul Zulu）安装指定大版本的 Java。
+// InstallRuntimeSource 从 Azul Zulu 安装指定大版本的 Java。
 //
 // 这是「更新到 21.0.13」与「按缺失的大版本安装」两条界面路径的落点，
 // 与 InstallRuntime（官方 Mojang 组件）是两套来源，互不替代。

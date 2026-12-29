@@ -932,14 +932,22 @@ func manifestPlatformToken() (string, bool) {
 // 形式 `<component>-<platform>-<arch>-<version>`；字符集只允许 `[a-z0-9._-]`，
 // 版本名里的 `+`（例如 `21.0.5+11`）统一换成 `-`，其余非法字符直接拒绝。
 func buildRuntimeID(component, platformToken, versionName string) (string, *AppError) {
+	return buildRuntimeIDWithArch(component, currentPlatformName(), currentArch(), versionName)
+}
+
+// buildRuntimeIDWithArch 生成指定平台与架构的 Runtime 标识。
+//
+// 第三方下载允许实际产物架构与当前进程架构不同（例如 Windows ARM64 上
+// 的 x64 Java 回退），因此标识必须显式接收平台与架构，不能读取当前进程。
+func buildRuntimeIDWithArch(component, platformToken, archToken, versionName string) (string, *AppError) {
 	cleanComponent := sanitizeIDPart(component)
+	cleanPlatform := sanitizeIDPart(platformToken)
+	cleanArch := sanitizeIDPart(archToken)
 	cleanVersion := sanitizeIDPart(strings.ToLower(versionName))
-	if cleanComponent == "" || cleanVersion == "" {
+	if cleanComponent == "" || cleanPlatform == "" || cleanArch == "" || cleanVersion == "" {
 		return "", newInputError(ErrorCodeRuntimeInstall, messageRuntimeIDInvalid)
 	}
-	platform := currentPlatformName()
-	arch := currentArch()
-	identifier := cleanComponent + "-" + platform + "-" + arch + "-" + cleanVersion
+	identifier := cleanComponent + "-" + cleanPlatform + "-" + cleanArch + "-" + cleanVersion
 	if _, idErr := artifact.ValidateRelativePath(identifier); idErr != nil {
 		return "", newInputError(ErrorCodeRuntimeInstall, messageRuntimeIDInvalid)
 	}

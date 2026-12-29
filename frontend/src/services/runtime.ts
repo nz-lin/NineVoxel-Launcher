@@ -17,15 +17,12 @@ import type {
   RuntimeInstallProgress,
   RuntimeInstallRequest,
   RuntimeList,
-  RuntimeLtsVersions,
   RuntimeProbeResult,
   RuntimeProbeWarning,
   RuntimeRequirement,
   RuntimeSelectRequest,
-  RuntimeSourceInfo,
   RuntimeSourceInstallRequest,
   RuntimeSummary,
-  RuntimeUpdateInfo,
 } from '../types/runtime'
 import {
   RUNTIME_ERROR_CODE,
@@ -50,17 +47,8 @@ export interface RuntimeBindingsApi {
   /** 对应 RuntimeService.SelectRuntime（P3-09）。 */
   SelectRuntime: (request: RuntimeSelectRequest) => Promise<unknown>
 
-  /** 对应 RuntimeService.GetRuntimeSourceInfo（P3-14，只查元数据不下载）。 */
-  GetRuntimeSourceInfo: (majorVersion: number) => Promise<unknown>
-
-  /** 对应 RuntimeService.ListRuntimeUpdates（P3-14，只读缓存不联网）。 */
-  ListRuntimeUpdates: () => Promise<unknown>
-
-  /** 对应 RuntimeService.CheckRuntimeUpdates（P3-14，会联网）。 */
-  CheckRuntimeUpdates: () => Promise<unknown>
-
-  /** 对应 RuntimeService.ListRuntimeLtsVersions（动态 LTS 列表）。 */
-  ListRuntimeLtsVersions: (vendor: string) => Promise<unknown>
+  /** 对应 RuntimeService.ListRuntimeVersions（固定 Java 版本列表）。 */
+  ListRuntimeVersions: () => Promise<unknown>
 
   /** 对应 RuntimeService.InstallRuntimeSource（P3-16，会联网下载）。 */
   InstallRuntimeSource: (request: RuntimeSourceInstallRequest) => Promise<unknown>
@@ -98,17 +86,8 @@ export interface RuntimeService {
   /** 选择要使用的运行时。 */
   select: (request: RuntimeSelectRequest) => Promise<RuntimeList>
 
-  /** 查询某个大版本在第三方来源上的最新构建（只查元数据，不下载）。 */
-  getSourceInfo: (majorVersion: number) => Promise<RuntimeSourceInfo>
-
-  /** 读取上次更新检查的缓存结果（不联网）。 */
-  listUpdates: () => Promise<RuntimeUpdateInfo[]>
-
-  /** 获取第三方来源当前提供的 LTS 大版本列表（会联网，成功结果由后端缓存）。 */
-  getLtsVersions: (vendor: string) => Promise<RuntimeLtsVersions>
-
-  /** 检查已安装运行时的小版本更新（会联网，由用户显式触发）。 */
-  checkUpdates: () => Promise<RuntimeUpdateInfo[]>
+  /** 获取 Java 管理器可手动安装的大版本列表（固定为 25/21/17/16/8）。 */
+  listVersions: () => Promise<number[]>
 
   /** 从第三方来源安装某个大版本的最新构建（真实联网，必须由用户勾选许可后调用）。 */
   installSource: (request: RuntimeSourceInstallRequest) => Promise<RuntimeInstallAccepted>
@@ -283,89 +262,24 @@ export function normalizeRuntimeInstallAccepted(raw: unknown): RuntimeInstallAcc
 }
 
 /**
- * 归一化单条更新可用性。
+ * 归一化 Java 大版本列表。
  *
- * 后端字段缺失时给安全默认值：版本串空、`updateAvailable=false`、
- * `sizeBytes=0`——界面据此显示「未提供」，绝不把未知当成「有更新」。
+ * 只保留正整数并去重；排序以后端为准，前端不重新排序。
  *
- * @param raw 后端返回的更新条目
+ * @param raw 后端返回的大版本列表
  * @returns 前端视图
  */
-export function normalizeRuntimeUpdateInfo(raw: unknown): RuntimeUpdateInfo {
-  const record = isRecord(raw) ? raw : {}
-  return {
-    runtimeId: toText(record.runtimeId),
-    majorVersion: toNumber(record.majorVersion),
-    installedFullVersion: toText(record.installedFullVersion),
-    latestFullVersion: toText(record.latestFullVersion),
-    updateAvailable: toBoolean(record.updateAvailable),
-    latestSizeBytes: toNumber(record.latestSizeBytes),
-    checkedAtMs: toNumber(record.checkedAtMs),
-    checkError: toText(record.checkError),
-  }
-}
-
-/**
- * 归一化更新列表。
- *
- * @param raw 后端返回的更新列表
- * @returns 只保留带 runtimeId 的条目，避免出现无法对应的空行
- */
-export function normalizeRuntimeUpdateInfoList(raw: unknown): RuntimeUpdateInfo[] {
+export function normalizeRuntimeVersions(raw: unknown): number[] {
   if (!Array.isArray(raw)) {
     return []
   }
-  return raw
-    .filter(isRecord)
-    .map(normalizeRuntimeUpdateInfo)
-    .filter((info) => info.runtimeId !== '')
-}
-
-/**
- * 归一化第三方来源信息。
- *
- * `sizeBytes` 保留后端原值：0 表示后端未提供（界面显示「未提供」而不是 `0 B`）。
- *
- * @param raw 后端返回的来源信息
- * @returns 前端视图
- */
-export function normalizeRuntimeSourceInfo(raw: unknown): RuntimeSourceInfo {
-  const record = isRecord(raw) ? raw : {}
-  const hosts = Array.isArray(record.downloadHosts)
-    ? record.downloadHosts.filter((host): host is string => typeof host === 'string')
-    : []
-  return {
-    source: toText(record.source),
-    majorVersion: toNumber(record.majorVersion),
-    semver: toText(record.semver),
-    fullVersion: toText(record.fullVersion),
-    os: toText(record.os),
-    arch: toText(record.arch),
-    sizeBytes: toNumber(record.sizeBytes),
-    sha256: toText(record.sha256),
-    downloadHosts: hosts,
-  }
-}
-
-/**
- * 归一化动态 LTS 列表。
- *
- * 只保留正整数并去重；排序以后端为准，前端不重新排序，避免两侧结论不一致。
- *
- * @param raw 后端返回的 LTS 列表
- * @returns 前端视图
- */
-export function normalizeRuntimeLtsVersions(raw: unknown): RuntimeLtsVersions {
-  const record = isRecord(raw) ? raw : {}
-  const versions = Array.isArray(record.versions)
-    ? record.versions
+  return Array.from(
+    new Set(
+      raw
         .map((version) => toNumber(version))
-        .filter((version) => Number.isFinite(version) && version > 0)
-    : []
-  return {
-    versions: Array.from(new Set(versions)),
-    mostRecentLts: toNumber(record.mostRecentLts),
-  }
+        .filter((version) => Number.isInteger(version) && version > 0),
+    ),
+  )
 }
 
 /**
@@ -509,39 +423,9 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       await call(() => api.CancelRuntimeInstall({ taskId }), () => undefined)
     },
 
-    /** 查询第三方来源上的最新构建（只查元数据，不下载、不安装）。 */
-    async getSourceInfo(majorVersion: number): Promise<RuntimeSourceInfo> {
-      if (!Number.isFinite(majorVersion) || majorVersion <= 0) {
-        throw toAppError({
-          code: RUNTIME_ERROR_CODE.requirementUnmet,
-          message: '要查询的 Java 大版本无效。',
-          retryable: false,
-        })
-      }
-      return call(() => api.GetRuntimeSourceInfo(majorVersion), normalizeRuntimeSourceInfo)
-    },
-
-    /** 读取上次更新检查的缓存结果（不联网）。 */
-    async listUpdates(): Promise<RuntimeUpdateInfo[]> {
-      return call(() => api.ListRuntimeUpdates(), normalizeRuntimeUpdateInfoList)
-    },
-
-    /** 获取第三方来源当前提供的 LTS 大版本列表。 */
-    async getLtsVersions(vendor: string): Promise<RuntimeLtsVersions> {
-      const normalized = vendor.trim()
-      if (normalized === '') {
-        throw toAppError({
-          code: RUNTIME_ERROR_CODE.requirementUnmet,
-          message: '请先选择 Java 发行版。',
-          retryable: false,
-        })
-      }
-      return call(() => api.ListRuntimeLtsVersions(normalized), normalizeRuntimeLtsVersions)
-    },
-
-    /** 检查小版本更新（会联网；由用户显式点击触发）。 */
-    async checkUpdates(): Promise<RuntimeUpdateInfo[]> {
-      return call(() => api.CheckRuntimeUpdates(), normalizeRuntimeUpdateInfoList)
+    /** 获取 Java 管理器可手动安装的大版本列表。 */
+    async listVersions(): Promise<number[]> {
+      return call(() => api.ListRuntimeVersions(), normalizeRuntimeVersions)
     },
 
     /**
@@ -569,7 +453,6 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
         () =>
           api.InstallRuntimeSource({
             majorVersion: request.majorVersion,
-            vendor: request.vendor.trim() || 'adoptium',
             acceptLicense: true,
           }),
         normalizeRuntimeInstallAccepted,
@@ -613,17 +496,8 @@ const runtimeBindingsApi: RuntimeBindingsApi = {
       force: request.force === true,
     }),
 
-  /** 对应 RuntimeService.GetRuntimeSourceInfo；只查元数据，不发起下载。 */
-  GetRuntimeSourceInfo: (majorVersion: number) => RuntimeService.GetRuntimeSourceInfo(majorVersion),
-
-  /** 对应 RuntimeService.ListRuntimeUpdates；只读缓存，不联网。 */
-  ListRuntimeUpdates: () => RuntimeService.ListRuntimeUpdates(),
-
-  /** 对应 RuntimeService.CheckRuntimeUpdates；会联网，由用户显式触发。 */
-  CheckRuntimeUpdates: () => RuntimeService.CheckRuntimeUpdates(),
-
-  /** 对应 RuntimeService.ListRuntimeLtsVersions；动态 LTS 列表。 */
-  ListRuntimeLtsVersions: (vendor: string) => RuntimeService.ListRuntimeLtsVersions(vendor),
+  /** 对应 RuntimeService.ListRuntimeVersions；固定 Java 版本列表。 */
+  ListRuntimeVersions: () => RuntimeService.ListRuntimeVersions(),
 
   /**
    * 对应 RuntimeService.InstallRuntimeSource（P3-16 新增的 wails 包装）。
@@ -635,7 +509,6 @@ const runtimeBindingsApi: RuntimeBindingsApi = {
   InstallRuntimeSource: (request: RuntimeSourceInstallRequest) =>
     RuntimeService.InstallRuntimeSource({
       majorVersion: request.majorVersion,
-      vendor: request.vendor,
       acceptLicense: request.acceptLicense === true,
     }),
 

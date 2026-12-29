@@ -2,13 +2,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { mockGetLtsVersions } = vi.hoisted(() => ({
-  mockGetLtsVersions: vi.fn(),
+const { mockListVersions } = vi.hoisted(() => ({
+  mockListVersions: vi.fn(),
 }))
 
 vi.mock('../services/runtime', () => ({
   runtimeService: {
-    getLtsVersions: mockGetLtsVersions,
+    listVersions: mockListVersions,
   },
 }))
 
@@ -30,8 +30,8 @@ function baseProps(overrides: Partial<ComponentProps<typeof JavaRuntimeManagerMo
 
 describe('JavaRuntimeManagerModal 动态下载与取消', () => {
   beforeEach(() => {
-    mockGetLtsVersions.mockReset()
-    mockGetLtsVersions.mockResolvedValue({ versions: [21, 17], mostRecentLts: 21 })
+    mockListVersions.mockReset()
+    mockListVersions.mockResolvedValue([25, 21, 17, 16, 8])
   })
 
   it('下载阶段点击取消下载会用进度 taskId 调用 onCancelInstall，重复点击只提交一次', () => {
@@ -105,8 +105,8 @@ describe('JavaRuntimeManagerModal 动态下载与取消', () => {
     )
 
     expect(await screen.findByText('一键下载本地 Java 运行时')).toBeTruthy()
-    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2))
-    const [, majorSelect] = screen.getAllByRole('combobox') as HTMLSelectElement[]
+    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(1))
+    const [majorSelect] = screen.getAllByRole('combobox') as HTMLSelectElement[]
     expect(majorSelect.value).toBe('17')
 
     const license = screen.getByRole('checkbox') as HTMLInputElement
@@ -114,15 +114,16 @@ describe('JavaRuntimeManagerModal 动态下载与取消', () => {
     const start = screen.getByRole('button', { name: /立即开始下载/ }) as HTMLButtonElement
     expect(start.disabled).toBe(true)
     expect(start.textContent).toContain('Java 17')
+    expect(screen.getByText(/Java 由 Azul Zulu 提供/)).toBeTruthy()
 
     fireEvent.click(license)
     expect(start.disabled).toBe(false)
     fireEvent.click(start)
-    expect(onDownloadRuntime).toHaveBeenCalledExactlyOnceWith(17, 'adoptium')
+    expect(onDownloadRuntime).toHaveBeenCalledExactlyOnceWith(17)
   })
 
-  it('initialDownloadMajor=16 不在 LTS 列表时仍作为可选项保留并可触发下载', async () => {
-    mockGetLtsVersions.mockResolvedValue({ versions: [8, 11, 17, 21, 25], mostRecentLts: 25 })
+  it('initialDownloadMajor=16 在固定版本列表中可触发下载', async () => {
+    mockListVersions.mockResolvedValue([25, 21, 17, 16, 8])
     const onDownloadRuntime = vi.fn()
     render(
       <JavaRuntimeManagerModal
@@ -131,34 +132,33 @@ describe('JavaRuntimeManagerModal 动态下载与取消', () => {
     )
 
     expect(await screen.findByText('一键下载本地 Java 运行时')).toBeTruthy()
-    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2))
-    const [, majorSelect] = screen.getAllByRole('combobox') as HTMLSelectElement[]
+    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(1))
+    const [majorSelect] = screen.getAllByRole('combobox') as HTMLSelectElement[]
     expect(majorSelect.value).toBe('16')
     expect(Array.from(majorSelect.options).map((option) => Number(option.value))).toContain(16)
     expect(majorSelect.selectedOptions[0]?.textContent).toContain('Java 16')
 
     fireEvent.click(screen.getByRole('checkbox'))
     const start = screen.getByRole('button', {
-      name: /立即开始下载 Eclipse Temurin \(Adoptium\) Java 16/,
+      name: /立即开始下载 Azul Zulu Java 16/,
     }) as HTMLButtonElement
     expect(start.disabled).toBe(false)
     fireEvent.click(start)
-    expect(onDownloadRuntime).toHaveBeenCalledExactlyOnceWith(16, 'adoptium')
+    expect(onDownloadRuntime).toHaveBeenCalledExactlyOnceWith(16)
   })
 
-  it('指定大版本在切换发行版后仍不被 LTS 列表覆盖', async () => {
-    mockGetLtsVersions.mockImplementation(async () => ({ versions: [21], mostRecentLts: 21 }))
+  it('不再提供发行版供应商选择，版本列表固定来自后端', async () => {
     render(<JavaRuntimeManagerModal {...baseProps({ initialDownloadMajor: 16 })} />)
 
     expect(await screen.findByText('一键下载本地 Java 运行时')).toBeTruthy()
-    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2))
-    const [vendorSelect] = screen.getAllByRole('combobox') as HTMLSelectElement[]
-    fireEvent.change(vendorSelect, { target: { value: 'zulu' } })
-    await waitFor(() => expect(mockGetLtsVersions).toHaveBeenCalledWith('zulu'))
-    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2))
-    const [, majorSelect] = screen.getAllByRole('combobox') as HTMLSelectElement[]
+    await waitFor(() => expect(mockListVersions).toHaveBeenCalledTimes(1))
+    expect(mockListVersions).toHaveBeenCalledWith()
+    expect(screen.queryByText(/发行版供应商/)).toBeNull()
+    expect(screen.getAllByRole('combobox')).toHaveLength(1)
+    const [majorSelect] = screen.getAllByRole('combobox') as HTMLSelectElement[]
     expect(majorSelect.value).toBe('16')
-    expect(Array.from(majorSelect.options).map((option) => Number(option.value))).toContain(16)
+    expect(Array.from(majorSelect.options).map((option) => Number(option.value))).toEqual([25, 21, 17, 16, 8])
+    expect(screen.queryByText(/Temurin|Adoptium/)).toBeNull()
   })
 
   it('关闭后以同一 initialDownloadMajor 再次打开会重新展开并重置许可勾选', async () => {
@@ -170,7 +170,7 @@ describe('JavaRuntimeManagerModal 动态下载与取消', () => {
 
     rerender(<JavaRuntimeManagerModal {...props} isOpen />)
     expect(await screen.findByText('一键下载本地 Java 运行时')).toBeTruthy()
-    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByRole('combobox')).toHaveLength(1))
     const license = screen.getByRole('checkbox') as HTMLInputElement
     fireEvent.click(license)
     expect(license.checked).toBe(true)

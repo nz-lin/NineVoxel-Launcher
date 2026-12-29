@@ -52,7 +52,7 @@ type runtimeRow struct {
 	SHA1 string
 	// SHA256 为归档校验值（第三方来源声明值，P3-14）；官方来源为空。
 	SHA256 string
-	// SourceName 为来源标识（`adoptium`）；官方清单与本机探测为空。
+	// SourceName 为来源标识（新安装均为 `zulu`；历史的 `adoptium` 记录仍会保留）；官方清单与本机探测为空。
 	SourceName string
 	// LocalRelPath 为相对数据根的安装目录（`runtimes/<runtimeId>`）。
 	LocalRelPath string

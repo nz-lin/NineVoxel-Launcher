@@ -11,7 +11,6 @@ function fullSnapshot(overrides: Record<string, unknown> = {}) {
     windowMaximized: false,
     updateChannel: 'stable',
     downloadSourceMode: 'auto',
-    javaMirrorEnabled: false,
     launchJavaPath: '',
     launchMaxMemoryMb: 8192,
     launchMinMemoryMb: 2048,
@@ -31,12 +30,10 @@ function fullSnapshot(overrides: Record<string, unknown> = {}) {
 }
 
 describe('normalizeSnapshot 启动设置字段', () => {
-  it('解析三态下载源，并独立解析 Java 镜像字段', () => {
+  it('解析三态下载源，并忽略已移除的 Java 镜像字段', () => {
     const snapshot = normalizeSnapshot(fullSnapshot({ downloadSourceMode: 'bmclapi', javaMirrorEnabled: true }) as never)
     expect(snapshot.downloadSourceMode).toBe('bmclapi')
-    expect(snapshot.javaMirrorEnabled).toBe(true)
-    const legacy = normalizeSnapshot(fullSnapshot({ downloadSourceMode: 'bmclapi', javaMirrorEnabled: undefined }) as never)
-    expect(legacy.javaMirrorEnabled).toBe(false)
+    expect('javaMirrorEnabled' in snapshot).toBe(false)
   })
   it('下载源字段缺失或非法时按契约错误处理，不伪装默认值', () => {
     expect(() => normalizeSnapshot(fullSnapshot({ downloadSourceMode: undefined }) as never)).toThrow()

@@ -164,7 +164,7 @@ func UnpackZip(zipPath, destDir string, options UnpackOptions) (UnpackReport, *A
 
 // UnpackArchive 解压 Runtime 来源支持的归档格式。
 //
-// Windows 通常提供 ZIP，macOS / Linux 的 Adoptium 发行版通常提供 tar.gz。
+// Windows 通常提供 ZIP，macOS / Linux 的 Zulu 发行版通常提供 tar.gz。
 // 两种格式共用同一套路径、符号链接和资源限制检查。
 func UnpackArchive(archivePath, destDir string, options UnpackOptions) (UnpackReport, *AppError) {
 	lower := strings.ToLower(strings.TrimSpace(archivePath))

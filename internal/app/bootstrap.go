@@ -153,11 +153,6 @@ func RegisterRuntimeService(in Bootstrap) Bootstrap {
 			return nil
 		},
 	)
-	// Adoptium 归档使用独立的设置；不改变 Minecraft 的 BMCLAPI 开关。
-	runtime.SetJavaMirrorEnabledProvider(func() bool {
-		return settings.BoolSetting(settings.KeyJavaMirrorEnabled, false)
-	})
-
 	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService、
 	// VersionService、DownloadService 的注册顺序保持不变
 	// （Wails 按注册顺序调用 ServiceStartup）。

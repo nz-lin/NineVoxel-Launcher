@@ -31,8 +31,6 @@ export const SETTINGS_KEY = {
   updateChannel: 'update.channel',
   /** 单一下载源模式：auto / official / bmclapi，文件与元数据统一生效。 */
   downloadSourceMode: 'download.sourceMode',
-  /** Adoptium/Temurin 归档启用动态镜像源（自动测速）；失败时自动回退其他镜像与官方发布源。 */
-  javaMirrorEnabled: 'download.javaMirrorEnabled',
   /**
    * 用户显式指定的 Java 可执行文件路径。
    *
@@ -104,8 +102,6 @@ export interface SettingsSnapshot {
    * 该值只能来自后端快照的真实回显，缺失或非法时按契约错误处理。
    */
   downloadSourceMode: DownloadSourceMode
-  /** Adoptium/Temurin 归档是否启用动态镜像源（自动测速，失败自动回退）。 */
-  javaMirrorEnabled: boolean
   /**
    * 用户显式指定的 Java 可执行文件路径（`launch.javaPath`）。
    *
@@ -216,8 +212,6 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
     windowMaximized: typeof raw.windowMaximized === 'boolean' ? raw.windowMaximized : false,
     updateChannel: isUpdateChannelValue(raw.updateChannel) ? raw.updateChannel : 'stable',
     downloadSourceMode: sourceMode,
-    // 旧快照没有独立字段时默认官方；不能从 BMCLAPI 的开关推导。
-    javaMirrorEnabled: rawRecord['javaMirrorEnabled'] === true,
     // 路径型字段缺失时回退空串：空串本身就是「未指定」的合法语义，
     // 与 downloadSourceMode 不同，这里不需要把缺字段当成契约破坏。
     launchJavaPath:

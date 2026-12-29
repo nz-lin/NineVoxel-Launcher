@@ -61,8 +61,6 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     // 实际呈现的主题，避免界面显示与实际观感不一致。
     theme: resolveTheme(snapshot.theme),
     downloadSource: snapshot.downloadSourceMode,
-    // 内部沿用既有字面量 'tuna' 以保持旧设置兼容；界面名称为「动态镜像源（自动测速）」。
-    javaDownloadSource: snapshot.javaMirrorEnabled ? 'tuna' : 'official',
     // 后端存的是绝对路径；空串表示「未指定」，此时启动器只用自己安装的运行时。
     javaPath: snapshot.launchJavaPath,
     // 兜底：快照字段在「旧后端二进制 + 新前端」或 HMR 混合状态下可能缺失，
@@ -129,7 +127,6 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
   const persistedRef = useRef<{
     theme: string;
     sourceMode: string;
-    javaMirror: boolean;
     javaPath: string;
     maxMemoryMb: number;
     minMemoryMb: number;
@@ -157,7 +154,6 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         persistedRef.current = {
           theme: snapshot.theme,
           sourceMode: snapshot.downloadSourceMode,
-          javaMirror: snapshot.javaMirrorEnabled,
           javaPath: snapshot.launchJavaPath,
           maxMemoryMb: snapshot.launchMaxMemoryMb,
           minMemoryMb: snapshot.launchMinMemoryMb,
@@ -206,13 +202,6 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     if (previous === null || previous.sourceMode !== wantsSource) {
       tasks.push(async () => {
         await updateSingleSetting(SETTINGS_KEY.downloadSourceMode, wantsSource);
-      });
-    }
-
-    const wantsJavaMirror = next.javaDownloadSource === 'tuna';
-    if (previous === null || previous.javaMirror !== wantsJavaMirror) {
-      tasks.push(async () => {
-        await updateSingleSetting(SETTINGS_KEY.javaMirrorEnabled, wantsJavaMirror);
       });
     }
 
@@ -286,7 +275,6 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         persistedRef.current = {
           theme: next.theme,
           sourceMode: wantsSource,
-          javaMirror: wantsJavaMirror,
           javaPath: next.javaPath,
           maxMemoryMb: next.maxMemoryMb,
           minMemoryMb: next.minMemoryMb,

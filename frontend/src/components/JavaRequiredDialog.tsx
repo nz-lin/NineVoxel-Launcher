@@ -224,7 +224,7 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-slate-700 dark:text-neutral-300">
-                  下载 Eclipse Temurin Java {requiredMajor}
+                  下载 Azul Zulu Java {requiredMajor}
                 </span>
                 <Download className="w-4 h-4 text-slate-400" />
               </div>
@@ -236,7 +236,7 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
                   disabled={downloading}
                   className="mt-0.5 accent-emerald-500"
                 />
-                <span>我已阅读并接受 Eclipse Temurin（Adoptium）的许可条款；下载源为官方发布渠道。</span>
+                <span>我已阅读并接受 Azul Zulu 的许可条款；下载源为 Azul 官方发布渠道。</span>
               </label>
               <button
                 type="button"
