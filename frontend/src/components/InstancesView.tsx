@@ -81,7 +81,6 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPartition, setSelectedPartition] = useState<string>('all');
-  const [selectedLoader, setSelectedLoader] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'grouped' | 'grid' | 'table'>('grouped');
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   /** 表格中独立于“当前实例”的批量勾选集合。 */
@@ -103,7 +102,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   // 多选只对当前可见筛选有效；筛选或视图切换时清空，避免误操作看不到的实例。
   useEffect(() => {
     setBatchSelectedIds((previous) => (previous.size === 0 ? previous : new Set()));
-  }, [searchQuery, selectedPartition, selectedLoader, viewMode]);
+  }, [searchQuery, selectedPartition, viewMode]);
 
   // 实例被删除、移入回收站或刷新后，把已不存在的 ID 从选择中剔除。
   useEffect(() => {
@@ -123,15 +122,21 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     : [];
   const searchCandidates = exactNameMatches.length === 1 ? exactNameMatches : instances;
   const filteredInstances = searchCandidates.filter((inst) => {
+    const q = normalizedQuery;
     const matchesSearch =
-      inst.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      inst.mcVersion.includes(searchQuery) ||
-      inst.loader.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (inst.partition && inst.partition.toLowerCase().includes(searchQuery.toLowerCase()));
+      inst.name.toLowerCase().includes(q) ||
+      inst.mcVersion.toLowerCase().includes(q) ||
+      inst.loader.toLowerCase().includes(q) ||
+      (inst.partition?.toLowerCase().includes(q) ?? false);
     const matchesPartition = selectedPartition === 'all' || (inst.partition || defaultGroup) === selectedPartition;
-    const matchesLoader = selectedLoader === 'all' || inst.loader === selectedLoader;
-    return matchesSearch && matchesPartition && matchesLoader;
+    return matchesSearch && matchesPartition;
   });
+  /** 是否存在生效中的搜索或分组筛选，用于区分「没有实例」与「筛选无匹配」。 */
+  const hasActiveFilters = normalizedQuery !== '' || selectedPartition !== 'all';
+  const clearFilters = () => {
+    setSearchQuery('');
+    setSelectedPartition('all');
+  };
   const isInstanceBusy = (inst: Instance) =>
     inst.id === activeLaunchInstanceId || inst.id === launchingInstanceId;
   /** 全选只涵盖当前筛选结果中允许批量处理的实例。 */
@@ -328,6 +333,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
       {/* INSTANCES RENDERING: GROUPED OR GRID */}
       {viewMode === 'grouped' ? (
+        filteredInstances.length === 0 ? null : (
         <div className="space-y-8">
           {(selectedPartition === 'all' ? groupNames : [selectedPartition]).map((partitionName) => {
             const partitionInstances = filteredInstances.filter(i => (i.partition || defaultGroup) === partitionName);
@@ -343,9 +349,6 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                       ({partitionInstances.length} 个独立版本)
                     </span>
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-neutral-500 font-mono">
-                    实例分组：{partitionName}
-                  </span>
                 </div>
 
                 {partitionInstances.length === 0 ? (
@@ -361,6 +364,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             );
           })}
         </div>
+        )
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filteredInstances.map((inst) => renderInstanceCard(inst))}
@@ -370,10 +374,30 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       {filteredInstances.length === 0 && (
         <div className="text-center py-16 space-y-3 bg-white dark:bg-neutral-900/30 rounded-2xl border border-slate-200 dark:border-neutral-800/60 shadow-xs">
           <HardDrive className="w-8 h-8 text-slate-400 dark:text-neutral-600 mx-auto" />
-          <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">此分组暂无匹配实例</h3>
-          <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
-            点击右上角创建原版实例，游戏资源会下载到独立目录。
-          </p>
+          {instances.length === 0 ? (
+            <>
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">还没有实例</h3>
+              <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
+                点击右上角创建实例，游戏资源会下载到独立目录。
+              </p>
+            </>
+          ) : (
+            <>
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">当前筛选条件下没有匹配实例</h3>
+              <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
+                已存在 {instances.length} 个实例，可以调整搜索词或分组筛选，也可以直接清除全部筛选。
+              </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
+                >
+                  清除筛选
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
 
