@@ -329,13 +329,37 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
     onCancelInstall(taskId);
   };
 
+  // 顶层弹窗支持 Esc 关闭；打开子面板时先让子面板自身处理，不直接关闭整个管理器。
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (bindModalOpen) {
+        setBindModalOpen(false);
+        return;
+      }
+      if (downloadModalOpen) {
+        setDownloadModalOpen(false);
+        return;
+      }
+      onClose();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, bindModalOpen, downloadModalOpen, onClose]);
+
   // 提前返回必须放在所有 hooks 之后：否则弹窗开合会改变 hook 调用数量，
   // React 会抛出「Rendered more hooks than during the previous render」。
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-3xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Java 管理"
+        className="w-full max-w-3xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+      >
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">

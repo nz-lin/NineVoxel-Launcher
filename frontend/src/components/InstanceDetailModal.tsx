@@ -153,6 +153,18 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  // 详情弹窗支持 Esc 关闭；保存过程中忽略，避免中断提交。
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, saving]);
+
   // Instance State
   const [currentLoader, setCurrentLoader] = useState<LoaderType>(instance.loader);
   const [loaderVersion, setLoaderVersion] = useState(instance.loaderVersion);
@@ -663,7 +675,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-4xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden">
+      <div className="w-full max-w-4xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden" role="dialog" aria-modal="true" aria-label={`实例详情：${instance.name}`}>
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/70">
           <div className="flex items-center gap-3">
