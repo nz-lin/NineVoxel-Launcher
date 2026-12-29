@@ -875,6 +875,7 @@ export default function App() {
               onOpenFolder={handleOpenFolder}
               totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
               selectedInstanceId={currentInstanceId}
+              selectedInstanceName={currentInstance?.name}
             />
           )}
         </main>

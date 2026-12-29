@@ -95,6 +95,8 @@ interface SettingsViewProps {
   totalMemoryMb?: number;
   /** 当前选中实例：用于重建前显示该实例核心的磁盘空间预估。 */
   selectedInstanceId?: string;
+  /** 当前选中实例名称；用于重建确认框明确指向哪个实例。 */
+  selectedInstanceName?: string;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -108,7 +110,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenJavaManager,
   onOpenFolder,
   totalMemoryMb,
-  selectedInstanceId
+  selectedInstanceId,
+  selectedInstanceName
 }) => {
   const [localSettings, setLocalSettings] = useState<LauncherSettings>(settings);
   /** 最大堆内存输入草稿；只有确认有效后才写入设置。 */
@@ -128,6 +131,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [savedBadge, setSavedBadge] = useState(false);
   /** 核心重建的确认框、进行状态与结果提示。 */
   const [confirmRebuildOpen, setConfirmRebuildOpen] = useState(false);
+  /** 正在读取重建所需磁盘空间预估；期间禁用按钮并显示进度文案。 */
+  const [previewingRebuild, setPreviewingRebuild] = useState(false);
   const [rebuildBusy, setRebuildBusy] = useState(false);
   const [rebuildMessage, setRebuildMessage] = useState<string | null>(null);
   /**
@@ -265,14 +270,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   /** 打开确认框：重建会整体替换核心目录，必须先让用户知道代价。 */
   const handleRebuildCore = async () => {
-    if (rebuildBusy) return;
+    if (rebuildBusy || previewingRebuild) return;
     setRebuildSpace(null);
-    if (selectedInstanceId) {
-      try {
-        setRebuildSpace(await instanceService.previewCoreSpace(selectedInstanceId));
-      } catch {
-        setRebuildSpace(null);
+    setPreviewingRebuild(true);
+    try {
+      if (selectedInstanceId) {
+        try {
+          setRebuildSpace(await instanceService.previewCoreSpace(selectedInstanceId));
+        } catch {
+          setRebuildSpace(null);
+        }
       }
+    } finally {
+      setPreviewingRebuild(false);
     }
     setConfirmRebuildOpen(true);
   };
@@ -548,10 +558,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <button
                     onClick={() => { void handleRebuildCore() }}
-              disabled={rebuildBusy}
+              disabled={rebuildBusy || previewingRebuild}
               className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer"
             >
-              {rebuildBusy ? '重建中…' : '重建核心'}
+              {rebuildBusy ? '重建中…' : previewingRebuild ? '检查空间中…' : '重建核心'}
             </button>
           </div>
 
@@ -893,7 +903,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {confirmRebuildOpen && (
         <ConfirmDialog
           title="重建游戏核心"
-          message={`将按当前选中实例的安装清单重建该实例自己的 core 目录，其他实例与共享下载缓存不受影响。过程中请勿退出启动器；该实例有游戏运行时会被拒绝。${
+          message={`将按${selectedInstanceName ? `实例「${selectedInstanceName}」` : '当前选中实例'}的安装清单重建该实例自己的游戏核心，其他实例与共享下载缓存不受影响。过程中请勿退出启动器；该实例正在运行时会拒绝重建。${
             rebuildSpace
               ? rebuildSpace.unknown
                 ? ' 无法读取当前磁盘可用空间，将在开始重建前再次检查。'
