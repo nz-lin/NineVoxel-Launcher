@@ -81,8 +81,8 @@ export interface DownloadTasksState {
   loading: boolean;
   /** 错误文案；为空表示无错误。 */
   error: string | null;
-  /** 重新拉取列表。 */
-  reload: () => Promise<void>;
+  /** 重新拉取列表；silent 为 true 时用于后台轮询，不切换 loading。 */
+  reload: (silent?: boolean) => Promise<void>;
   /** 暂停任务。 */
   pause: (taskId: string) => Promise<void>;
   /** 恢复任务。 */
@@ -105,19 +105,19 @@ export function useDownloadTasks(): DownloadTasksState {
   const cancelledRef = useRef(false);
 
   /** 拉取完整列表。 */
-  const reload = useCallback(async () => {
-    setLoading(true);
+  const reload = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const list = await downloadService.list({ limit: 100, parentsOnly: true });
       if (cancelledRef.current) return;
-      // 后端按创建时间升序返回时，界面要最新在前。
+      // 后端已按进行中优先、其余最新在前排序；界面直接保持该顺序。
       setTasks(list.tasks.map(toDesignTask));
     } catch (cause) {
       if (cancelledRef.current) return;
       setError(errorMessage(cause));
     } finally {
-      if (!cancelledRef.current) setLoading(false);
+      if (!cancelledRef.current && !silent) setLoading(false);
     }
   }, []);
 
@@ -188,6 +188,18 @@ export function useDownloadTasks(): DownloadTasksState {
       unsubscribe();
     };
   }, [reload, refreshOne]);
+
+  // 事件通道可能丢事件：只要还有未结束的任务，就定时静默拉取完整快照兜底。
+  const hasActiveTasks = tasks.some(
+    (task) => task.rawState !== 'completed' && task.rawState !== 'failed' && task.rawState !== 'cancelled',
+  );
+  useEffect(() => {
+    if (!hasActiveTasks) return undefined;
+    const timer = window.setInterval(() => {
+      void reload(true);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveTasks, reload]);
 
   return {
     tasks,
