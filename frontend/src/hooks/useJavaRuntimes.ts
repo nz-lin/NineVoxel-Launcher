@@ -3,7 +3,7 @@
  *
  * 把后端 `RuntimeService` 的真实探测结果接到设计稿的界面上：
  * - `list()` 只读缓存、不联网（命中 5 分钟探测缓存时不重新探测）；
- * - `detect(true)` 会重新探测设置中指定的 Java 路径。
+ * - `detect(true)` 会重新探测已绑定与已安装的 Java。
  *
  * 后端 DTO 有意不下发绝对路径与安装体积，因此这两个字段在映射后为空，
  * 界面必须显示「—」而不是编造内容。
@@ -79,6 +79,10 @@ export interface JavaRuntimesState {
   reload: (refresh?: boolean) => Promise<void>;
   /** 选择要使用的运行时。 */
   selectRuntime: (runtimeId: string) => Promise<void>;
+  /** 追加一个本机 Java 绑定；不会替换其他已绑定版本。 */
+  addLocalRuntime: (javaPath: string) => Promise<void>;
+  /** 移除一个本机 Java 绑定；不删除磁盘文件。 */
+  removeLocalRuntime: (runtimeId: string) => Promise<void>;
   /** 正在进行的安装进度；null 表示当前没有安装任务。 */
   installProgress: RuntimeInstallProgress | null;
   /**
@@ -191,6 +195,46 @@ export function useJavaRuntimes(): JavaRuntimesState {
   }, []);
 
   /**
+   * 追加本机 Java 绑定并同步最新列表。
+   *
+   * @param javaPath 用户选中的 java 可执行文件路径
+   */
+  const addLocalRuntime = useCallback(async (javaPath: string) => {
+    setError(null);
+    try {
+      const list = await runtimeService.registerLocal(javaPath);
+      if (cancelledRef.current) return;
+      setRuntimes(list.items.map(toDesignRuntime));
+      setSelectedRuntimeId(list.selectedRuntimeId);
+    } catch (cause) {
+      if (cancelledRef.current) return;
+      const message = errorMessage(cause);
+      setError(message);
+      throw cause;
+    }
+  }, []);
+
+  /**
+   * 移除本机 Java 绑定并同步最新列表。
+   *
+   * @param runtimeId 要移除绑定的运行时标识
+   */
+  const removeLocalRuntime = useCallback(async (runtimeId: string) => {
+    setError(null);
+    try {
+      const list = await runtimeService.unregisterLocal(runtimeId);
+      if (cancelledRef.current) return;
+      setRuntimes(list.items.map(toDesignRuntime));
+      setSelectedRuntimeId(list.selectedRuntimeId);
+    } catch (cause) {
+      if (cancelledRef.current) return;
+      const message = errorMessage(cause);
+      setError(message);
+      throw cause;
+    }
+  }, []);
+
+  /**
    * 取消进行中的 Java 安装。
    *
    * 不修改 `installProgress`：取消是否成功以后端事件为准。错误原样抛出，
@@ -260,6 +304,8 @@ export function useJavaRuntimes(): JavaRuntimesState {
     warnings,
     reload,
     selectRuntime,
+    addLocalRuntime,
+    removeLocalRuntime,
     installProgress,
     cancelInstall,
     clearEndedInstallRecord,

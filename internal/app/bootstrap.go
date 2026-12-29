@@ -133,6 +133,21 @@ func RegisterRuntimeService(in Bootstrap) Bootstrap {
 	runtime.SetPreferredJavaPathProvider(func() string {
 		return settings.StringSetting(settings.KeyLaunchJavaPath, "")
 	})
+	// 已绑定的本机 Java 可以有多个；探测只读取这些明确绑定过的路径，
+	// 仍不读取 JAVA_HOME 或扫描 PATH。迁移由 RuntimeService.ServiceStartup 完成。
+	runtime.SetLocalJavaPathProvider(runtime.RegisteredLocalJavaPaths)
+	runtime.SetLegacyJavaPathMigration(
+		func() string { return settings.StringSetting(settings.KeyLaunchJavaPath, "") },
+		func() error {
+			if svc := settings.Svc(); svc != nil {
+				_, err := svc.Update(settings.UpdateRequest{Changes: map[string]any{
+					settings.KeyLaunchJavaPath: "",
+				}})
+				return err
+			}
+			return nil
+		},
+	)
 	// Adoptium 归档使用独立的设置；不改变 Minecraft 的 BMCLAPI 开关。
 	runtime.SetJavaMirrorEnabledProvider(func() bool {
 		return settings.BoolSetting(settings.KeyJavaMirrorEnabled, false)

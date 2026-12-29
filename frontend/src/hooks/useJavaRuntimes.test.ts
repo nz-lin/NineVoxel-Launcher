@@ -2,10 +2,20 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeInstallProgress } from '../types/runtime'
 
-const { mockDetect, mockList, mockSelect, mockCancelInstall, mockSubscribe } = vi.hoisted(() => ({
+const {
+  mockDetect,
+  mockList,
+  mockSelect,
+  mockRegisterLocal,
+  mockUnregisterLocal,
+  mockCancelInstall,
+  mockSubscribe,
+} = vi.hoisted(() => ({
   mockDetect: vi.fn(),
   mockList: vi.fn(),
   mockSelect: vi.fn(),
+  mockRegisterLocal: vi.fn(),
+  mockUnregisterLocal: vi.fn(),
   mockCancelInstall: vi.fn(),
   mockSubscribe: vi.fn(),
 }))
@@ -15,6 +25,8 @@ vi.mock('../services/runtime', () => ({
     detect: mockDetect,
     list: mockList,
     select: mockSelect,
+    registerLocal: mockRegisterLocal,
+    unregisterLocal: mockUnregisterLocal,
     cancelInstall: mockCancelInstall,
   },
   subscribeRuntimeInstallProgress: mockSubscribe,
@@ -32,6 +44,8 @@ describe('useJavaRuntimes 取消安装与 cancelled 进度', () => {
     mockDetect.mockResolvedValue({ probedAtMs: 100, warnings: [] })
     mockList.mockResolvedValue({ items: [], selectedRuntimeId: '' })
     mockSelect.mockResolvedValue({ items: [], selectedRuntimeId: '' })
+    mockRegisterLocal.mockResolvedValue({ items: [], selectedRuntimeId: '' })
+    mockUnregisterLocal.mockResolvedValue({ items: [], selectedRuntimeId: '' })
     mockCancelInstall.mockResolvedValue(undefined)
     mockSubscribe.mockImplementation((handler: (progress: RuntimeInstallProgress) => void) => {
       progressHandler = handler
@@ -146,5 +160,54 @@ describe('useJavaRuntimes 取消安装与 cancelled 进度', () => {
       act(() => result.current.clearEndedInstallRecord())
       expect(result.current.installProgress?.phase).toBe(phase)
     }
+  })
+
+  it('追加和移除本机 Java 后直接采用后端列表，不覆盖其他版本', async () => {
+    mockList.mockResolvedValue({
+      items: [{
+        runtimeId: 'local-17', displayName: 'Adoptium 17 (x64)', kind: 'local', vendor: 'adoptium',
+        majorVersion: 17, fullVersion: '17.0.9', arch: 'x64', bitness: '64', source: 'local',
+        compatible: true, selected: false,
+      }],
+      selectedRuntimeId: '',
+    })
+    mockRegisterLocal.mockResolvedValue({
+      items: [
+        {
+          runtimeId: 'local-17', displayName: 'Adoptium 17 (x64)', kind: 'local', vendor: 'adoptium',
+          majorVersion: 17, fullVersion: '17.0.9', arch: 'x64', bitness: '64', source: 'local',
+          compatible: true, selected: false,
+        },
+        {
+          runtimeId: 'local-21', displayName: 'Adoptium 21 (x64)', kind: 'local', vendor: 'adoptium',
+          majorVersion: 21, fullVersion: '21.0.5', arch: 'x64', bitness: '64', source: 'local',
+          compatible: true, selected: false,
+        },
+      ],
+      selectedRuntimeId: '',
+    })
+    mockUnregisterLocal.mockResolvedValue({
+      items: [{
+        runtimeId: 'local-21', displayName: 'Adoptium 21 (x64)', kind: 'local', vendor: 'adoptium',
+        majorVersion: 21, fullVersion: '21.0.5', arch: 'x64', bitness: '64', source: 'local',
+        compatible: true, selected: false,
+      }],
+      selectedRuntimeId: '',
+    })
+
+    const { result } = renderHook(() => useJavaRuntimes())
+    await waitFor(() => expect(result.current.runtimes).toHaveLength(1))
+
+    await act(async () => {
+      await result.current.addLocalRuntime('C:/Java/21/bin/java.exe')
+    })
+    expect(mockRegisterLocal).toHaveBeenCalledExactlyOnceWith('C:/Java/21/bin/java.exe')
+    expect(result.current.runtimes.map((runtime) => runtime.id)).toEqual(['local-17', 'local-21'])
+
+    await act(async () => {
+      await result.current.removeLocalRuntime('local-17')
+    })
+    expect(mockUnregisterLocal).toHaveBeenCalledExactlyOnceWith('local-17')
+    expect(result.current.runtimes.map((runtime) => runtime.id)).toEqual(['local-21'])
   })
 })

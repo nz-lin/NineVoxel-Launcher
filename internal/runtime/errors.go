@@ -204,6 +204,10 @@ const (
 	messageRuntimeUninstallIDRequired = "请先选择要卸载的 Java 运行时。"
 	// messageRuntimeUninstallLocalRejected 用于尝试删除本机探测到的 Java。
 	messageRuntimeUninstallLocalRejected = "只能删除由启动器安装的运行时；本机 Java 请手动处理。"
+	// messageRuntimeLocalPathRequired 用于绑定本机 Java 时未提供路径。
+	messageRuntimeLocalPathRequired = "请选择要绑定的本机 Java 可执行文件。"
+	// messageRuntimeLocalRemoveRejected 用于尝试通过本机解绑接口移除启动器安装的运行时。
+	messageRuntimeLocalRemoveRejected = "只能移除手动绑定的本机 Java；启动器安装的运行时请使用卸载。"
 	// messageRuntimeUninstallFailed 用于删除安装目录失败。
 	messageRuntimeUninstallFailed = "删除运行时目录失败，可能仍被其他进程占用。"
 	// messageRuntimeIncompatible 用于选择与当前系统不兼容的 Runtime。

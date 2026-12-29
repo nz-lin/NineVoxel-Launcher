@@ -123,6 +123,16 @@ func saveRuntime(ctx context.Context, row runtimeRow) *AppError {
 	if dbErr != nil {
 		return dbErr
 	}
+	return saveRuntimeWith(ctx, db, row)
+}
+
+// runtimeExecutor 是 *sql.DB 与 *sql.Tx 共有的写入能力。
+type runtimeExecutor interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
+// saveRuntimeWith 在指定连接或事务内写入 Runtime 记录。
+func saveRuntimeWith(ctx context.Context, execer runtimeExecutor, row runtimeRow) *AppError {
 	const statement = `INSERT INTO java_runtimes (
 	id, kind, component, major_version, full_version, platform, arch, bitness,
 	vendor, source_uri, sha1, sha256, source_name, local_rel_path, verified_at_ms, selected, created_at_ms,
@@ -147,7 +157,7 @@ ON CONFLICT(id) DO UPDATE SET
 	if row.Selected {
 		selected = 1
 	}
-	if _, execErr := db.ExecContext(
+	if _, execErr := execer.ExecContext(
 		ctx,
 		statement,
 		row.ID,
@@ -314,27 +324,31 @@ func findRuntimeRow(ctx context.Context, runtimeID string) (*runtimeRow, *AppErr
 // 「选中之后如何定位 java 可执行文件」属于启动流程的绑定问题，不在此处解决。
 // 探测失败或没有匹配项时返回 (nil, nil)，由调用方给出 NOT_FOUND。
 func adoptProbedRuntime(runtimeID string) (*runtimeRow, *AppError) {
-	probed, probeErr := runtimeLocalProbeList()
-	if probeErr != nil {
-		return nil, nil
-	}
-	for index := range probed.Items {
-		item := probed.Items[index]
-		if item.RuntimeID != runtimeID {
+	for _, candidate := range enumerateJavaCandidates() {
+		info, probeErr := probeJavaForLocalBinding(candidate.path)
+		if probeErr != nil {
 			continue
 		}
+		summary := runtimeSummaryFromProbe(candidate.path, info, nowFunc().UnixMilli())
+		if summary.RuntimeID != runtimeID {
+			continue
+		}
+		nowMs := nowFunc().UnixMilli()
 		row := runtimeRow{
-			ID:           item.RuntimeID,
+			ID:           summary.RuntimeID,
 			Kind:         SourceLocal,
-			MajorVersion: item.MajorVersion,
-			FullVersion:  item.FullVersion,
+			MajorVersion: info.MajorVersion,
+			FullVersion:  info.FullVersion,
 			Platform:     currentPlatformName(),
-			Arch:         item.Arch,
-			Bitness:      bitnessValue(item.Bitness),
-			Vendor:       item.Vendor,
-			CreatedAtMs:  runtimeSelectionNowMs(),
+			Arch:         info.Arch,
+			Bitness:      bitnessValue(info.Bitness),
+			Vendor:       info.Vendor,
+			CreatedAtMs:  nowMs,
 		}
 		if saveErr := saveRuntime(context.Background(), row); saveErr != nil {
+			return nil, saveErr
+		}
+		if saveErr := saveLocalJavaPathBinding(row.ID, candidate.path, nowMs); saveErr != nil {
 			return nil, saveErr
 		}
 		return &row, nil

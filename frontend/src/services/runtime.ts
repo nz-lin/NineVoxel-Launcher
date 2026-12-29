@@ -68,6 +68,12 @@ export interface RuntimeBindingsApi {
   /** 对应 RuntimeService.UninstallRuntime。 */
   UninstallRuntime: (request: { runtimeId: string }) => Promise<unknown>
 
+  /** 对应 RuntimeService.RegisterLocalRuntime（追加一个本机 Java 绑定）。 */
+  RegisterLocalRuntime: (request: { javaPath: string }) => Promise<unknown>
+
+  /** 对应 RuntimeService.UnregisterLocalRuntime（只移除绑定，不删本机文件）。 */
+  UnregisterLocalRuntime: (request: { runtimeId: string }) => Promise<unknown>
+
   /** 对应 RuntimeService.OpenRuntimeFolder。 */
   OpenRuntimeFolder: () => Promise<unknown>
 
@@ -109,6 +115,12 @@ export interface RuntimeService {
 
   /** 卸载启动器自己安装的运行时；本机 Java 会被后端拒绝。返回最新列表。 */
   uninstall: (runtimeId: string) => Promise<RuntimeList>
+
+  /** 追加一个本机 Java 绑定；不会清除其他已绑定版本。 */
+  registerLocal: (javaPath: string) => Promise<RuntimeList>
+
+  /** 移除一个本机 Java 绑定，不删除磁盘文件。 */
+  unregisterLocal: (runtimeId: string) => Promise<RuntimeList>
 
   /** 打开数据根下的 runtimes 目录。 */
   openRuntimeFolder: () => Promise<void>
@@ -456,6 +468,30 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       return call(() => api.UninstallRuntime({ runtimeId }), normalizeRuntimeList)
     },
 
+    /** 追加一个本机 Java 绑定。 */
+    async registerLocal(javaPath: string): Promise<RuntimeList> {
+      if (javaPath.trim() === '') {
+        throw toAppError({
+          code: RUNTIME_ERROR_CODE.requirementUnmet,
+          message: '请选择要添加的本机 Java 可执行文件。',
+          retryable: false,
+        })
+      }
+      return call(() => api.RegisterLocalRuntime({ javaPath }), normalizeRuntimeList)
+    },
+
+    /** 移除一个本机 Java 绑定。 */
+    async unregisterLocal(runtimeId: string): Promise<RuntimeList> {
+      if (runtimeId.trim() === '') {
+        throw toAppError({
+          code: RUNTIME_ERROR_CODE.requirementUnmet,
+          message: '请先选择要移除的本机 Java。',
+          retryable: false,
+        })
+      }
+      return call(() => api.UnregisterLocalRuntime({ runtimeId }), normalizeRuntimeList)
+    },
+
     /** 打开数据根下的 runtimes 目录。 */
     async openRuntimeFolder(): Promise<void> {
       await call(() => api.OpenRuntimeFolder(), () => undefined)
@@ -606,6 +642,14 @@ const runtimeBindingsApi: RuntimeBindingsApi = {
   /** 对应 RuntimeService.UninstallRuntime；只搬运 runtimeId，不额外拼参数。 */
   UninstallRuntime: (request: { runtimeId: string }) =>
     RuntimeService.UninstallRuntime({ runtimeId: request.runtimeId }),
+
+  /** 对应 RuntimeService.RegisterLocalRuntime。 */
+  RegisterLocalRuntime: (request: { javaPath: string }) =>
+    RuntimeService.RegisterLocalRuntime({ javaPath: request.javaPath }),
+
+  /** 对应 RuntimeService.UnregisterLocalRuntime。 */
+  UnregisterLocalRuntime: (request: { runtimeId: string }) =>
+    RuntimeService.UnregisterLocalRuntime({ runtimeId: request.runtimeId }),
 
   /** 对应 RuntimeService.OpenRuntimeFolder。 */
   OpenRuntimeFolder: () => RuntimeService.OpenRuntimeFolder(),

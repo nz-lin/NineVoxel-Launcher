@@ -44,17 +44,19 @@ func ResolveRuntimeExecutable(runtimeID string) (string, error) {
 		}
 	}
 
-	// Local runtimes do not store an absolute path in SQLite. Resolve them from
-	// the explicitly configured Java candidate while keeping the path internal.
-	for _, candidate := range enumerateJavaCandidates() {
-		info, probeErr := probeJavaExecutable(candidate.path)
-		if probeErr != nil {
-			continue
+	if row != nil && row.Kind == SourceLocal {
+		// 手动绑定的本机 Java：路径保存在后端私有映射中，可直接按 runtimeId 解析。
+		path, ok, pathErr := localJavaPath(id)
+		if pathErr != nil {
+			return "", errors.New("无法读取本机 Java 绑定")
 		}
-		summary := runtimeSummaryFromProbe(candidate.path, info, nowFunc().UnixMilli())
-		if summary.RuntimeID == id {
-			return candidate.path, nil
+		if !ok {
+			return "", errors.New("找不到该 Java 运行时，请重新绑定")
 		}
+		if !isRegularExecutable(path) {
+			return "", errors.New("本机 Java 文件已缺失，请重新绑定")
+		}
+		return path, nil
 	}
 	return "", errors.New("找不到该 Java 运行时，请重新选择")
 }

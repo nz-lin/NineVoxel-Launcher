@@ -223,6 +223,21 @@ type UninstallRuntimeRequest struct {
 	RuntimeID string `json:"runtimeId"`
 }
 
+// RegisterLocalRuntimeRequest 是手动绑定本机 Java 的请求。
+//
+// JavaPath 只在本次调用中从文件选择流程传入，后端校验后仅保存到后端私有映射，
+// 不会出现在运行时列表、事件或日志中。
+type RegisterLocalRuntimeRequest struct {
+	// JavaPath 为用户选中的 java 可执行文件绝对路径。
+	JavaPath string `json:"javaPath"`
+}
+
+// UnregisterLocalRuntimeRequest 是移除手动绑定本机 Java 的请求。
+type UnregisterLocalRuntimeRequest struct {
+	// RuntimeID 为要移除绑定的本机 Runtime 标识。
+	RuntimeID string `json:"runtimeId"`
+}
+
 // InstallRuntimeSourceRequest 是从第三方来源安装 Runtime 的请求（P3-14）。
 type InstallRuntimeSourceRequest struct {
 	// MajorVersion 为要安装的 Java 大版本（必须 > 0）。

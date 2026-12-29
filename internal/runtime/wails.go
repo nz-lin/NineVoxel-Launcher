@@ -12,6 +12,8 @@
 package runtime
 
 import (
+	"context"
+
 	"example.com/ninevoxel/launcher/internal/download"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -28,6 +30,14 @@ type RuntimeService struct{}
 // 服务无状态：探测结果保存在包级缓存里（5 分钟），由前端按需查询。
 func NewWailsService() application.Service {
 	return application.NewService(&RuntimeService{})
+}
+
+// ServiceStartup 在窗口可见前迁移旧的单一 Java 路径设置。
+//
+// 迁移失败不阻止启动：旧设置仍可由启动链路读取，下一次启动会再次尝试。
+func (s *RuntimeService) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
+	migrateLegacyLocalRuntime()
+	return nil
 }
 
 // DetectRuntimes 探测本机 Java 并返回脱敏摘要列表。
@@ -65,6 +75,24 @@ func (s *RuntimeService) ListRuntimes() (RuntimeList, error) {
 // 启动器不会去删用户环境里的东西。
 func (s *RuntimeService) UninstallRuntime(req UninstallRuntimeRequest) (RuntimeList, error) {
 	list, appErr := UninstallRuntime(req)
+	if appErr != nil {
+		return RuntimeList{}, appErr
+	}
+	return list, nil
+}
+
+// RegisterLocalRuntime 绑定一个本机 Java，可重复添加不同版本。
+func (s *RuntimeService) RegisterLocalRuntime(req RegisterLocalRuntimeRequest) (RuntimeList, error) {
+	list, appErr := RegisterLocalRuntime(req)
+	if appErr != nil {
+		return RuntimeList{}, appErr
+	}
+	return list, nil
+}
+
+// UnregisterLocalRuntime 移除一个手动绑定的本机 Java，不删除磁盘文件。
+func (s *RuntimeService) UnregisterLocalRuntime(req UnregisterLocalRuntimeRequest) (RuntimeList, error) {
+	list, appErr := UnregisterLocalRuntime(req)
 	if appErr != nil {
 		return RuntimeList{}, appErr
 	}

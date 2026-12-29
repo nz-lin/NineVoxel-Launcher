@@ -43,7 +43,6 @@ import { launchInstanceFromMenu } from './services/instanceLaunch';
 import { useAccounts } from './hooks/useAccounts';
 import { runtimeService } from './services/runtime';
 import { pickJavaExecutable, validateJavaPath } from './services/launch';
-import { SETTINGS_KEY, updateSingleSetting } from './services/settings';
 import { minimizeLauncherWindowIfRequested } from './services/window';
 
 /** 未登录时的展示占位：只用于顶栏/侧栏文案，不参与任何启动逻辑。 */
@@ -177,7 +176,7 @@ export default function App() {
    * 让用户手动指定外部 Java 可执行文件。
    *
    * 外部 Java 不会被自动发现（不读 JAVA_HOME、不扫 PATH、不遍历安装根），
-   * 这是唯一入口：选择 → 后端三层校验 → 写入设置 → 重新探测。
+   * 这是唯一入口：选择 → 后端三层校验 → 追加为独立运行时。
    *
    * 用户取消对话框属正常路径，静默保持原值，不弹错误。
    */
@@ -212,26 +211,18 @@ export default function App() {
     }
 
     try {
-      await updateSingleSetting(SETTINGS_KEY.launchJavaPath, picked.javaPath);
+      await javaRuntimesState.addLocalRuntime(picked.javaPath);
     } catch (cause) {
       return {
         ok: false,
-        message: `写入设置失败：${errorMessage(cause)}`,
+        message: `添加本机 Java 失败：${errorMessage(cause)}`,
       };
     }
-
-    await javaRuntimesState.reload(true);
     const label =
       validation.majorVersion > 0
         ? `Java ${validation.majorVersion}`
         : validation.javaDisplay || picked.javaDisplay;
-    return { ok: true, message: `已指定 ${label}：${picked.javaDisplay || picked.javaPath}` };
-  };
-
-  /** 清除手动指定的 Java 路径，回到「只用启动器安装的运行时」。 */
-  const handleClearJavaPath = async (): Promise<void> => {
-    await updateSingleSetting(SETTINGS_KEY.launchJavaPath, '');
-    await javaRuntimesState.reload(true);
+    return { ok: true, message: `已添加 ${label}：${picked.javaDisplay || '本机 Java'}。可继续选择其他版本共存。` };
   };
 
   const handleToggleTheme = () => {
@@ -654,6 +645,18 @@ export default function App() {
     })();
   };
 
+  // 移除手动绑定的本机 Java：只删绑定记录，不触碰用户磁盘上的 Java。
+  const handleRemoveLocalRuntime = (id: string) => {
+    void (async () => {
+      try {
+        await javaRuntimesState.removeLocalRuntime(id);
+        showToast('已移除本机 Java 绑定');
+      } catch (cause) {
+        showToast(`移除失败：${errorMessage(cause)}`);
+      }
+    })();
+  };
+
   // 任务中心：清理范围是下载、实例安装和 Java 运行时三类已结束记录。
   // 只收起历史显示，不卸载实例、不删除已下载文件，也不影响进行中的任务。
   const handleClearEndedTasks = () => {
@@ -906,9 +909,8 @@ export default function App() {
         selectedRuntimeId={javaRuntimesState.selectedRuntimeId}
         onSelectRuntime={javaRuntimesState.selectRuntime}
         onReload={() => javaRuntimesState.reload(true)}
-        javaPath={settings.javaPath}
         onChooseJavaPath={handleChooseJavaPath}
-        onClearJavaPath={handleClearJavaPath}
+        onRemoveLocalRuntime={handleRemoveLocalRuntime}
         installProgress={javaRuntimesState.installProgress}
         onCancelInstall={handleCancelRuntimeInstall}
         initialDownloadMajor={javaManagerDownloadMajor}

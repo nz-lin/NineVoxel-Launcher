@@ -21,6 +21,8 @@ function createBindings(overrides: Partial<RuntimeBindingsApi> = {}): RuntimeBin
     ListRuntimeLtsVersions: noop,
     InstallRuntimeSource: noop,
     UninstallRuntime: noop,
+    RegisterLocalRuntime: noop,
+    UnregisterLocalRuntime: noop,
     OpenRuntimeFolder: noop,
     CancelRuntimeInstall: noop,
     ...overrides,
@@ -98,5 +100,32 @@ describe('Runtime 安装进度归一化与取消', () => {
       message: '取消下载失败，请稍后重试。',
       retryable: true,
     })
+  })
+
+  it('registerLocal 追加本机 Java 并归一化返回列表', async () => {
+    const register = vi.fn(async () => ({
+      items: [{ runtimeId: 'local-17', majorVersion: 17, source: 'local', selected: false }],
+      selectedRuntimeId: '',
+    }))
+    const service = createRuntimeService(createBindings({ RegisterLocalRuntime: register }))
+
+    const list = await service.registerLocal('C:\\Java\\17\\bin\\java.exe')
+
+    expect(register).toHaveBeenCalledExactlyOnceWith({ javaPath: 'C:\\Java\\17\\bin\\java.exe' })
+    expect(list.items).toHaveLength(1)
+    expect(list.items[0].runtimeId).toBe('local-17')
+  })
+
+  it('unregisterLocal 只传 runtimeId，不调用卸载磁盘运行时的接口', async () => {
+    const unregister = vi.fn(async () => ({ items: [], selectedRuntimeId: '' }))
+    const uninstall = vi.fn(async () => undefined)
+    const service = createRuntimeService(createBindings({
+      UnregisterLocalRuntime: unregister,
+      UninstallRuntime: uninstall,
+    }))
+
+    await expect(service.unregisterLocal('local-17')).resolves.toEqual({ items: [], selectedRuntimeId: '' })
+    expect(unregister).toHaveBeenCalledExactlyOnceWith({ runtimeId: 'local-17' })
+    expect(uninstall).not.toHaveBeenCalled()
   })
 })

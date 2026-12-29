@@ -30,14 +30,12 @@ interface JavaRuntimeManagerModalProps {
   selectedRuntimeId?: string;
   /** 选择某个运行时；不传则渲染为只读列表。 */
   onSelectRuntime?: (runtimeId: string) => void;
-  /** 重新探测设置中指定的 Java 路径；不传则「环境测试」按钮不可用。 */
+  /** 重新探测已绑定与已安装的 Java；不传则「重新探测」按钮不可用。 */
   onReload?: () => Promise<void>;
-  /** 当前已指定的外部 Java 路径；空串表示未指定（只用启动器安装的运行时）。 */
-  javaPath?: string;
-  /** 让用户选择并校验一个 Java 可执行文件；返回是否成功与提示文案。 */
+  /** 让用户选择并追加一个本机 Java 可执行文件；返回是否成功与提示文案。 */
   onChooseJavaPath?: () => Promise<{ ok: boolean; message: string }>;
-  /** 清除已指定的路径，回到「只用启动器安装的运行时」。 */
-  onClearJavaPath?: () => Promise<void>;
+  /** 移除一个手动绑定的本机 Java；只移除绑定，不删除本机文件。 */
+  onRemoveLocalRuntime?: (runtimeId: string) => void;
   /** 正在进行的安装进度；null 或未提供表示当前没有安装任务。 */
   installProgress?: RuntimeInstallProgress | null;
   /** 取消进行中的 Java 安装；只传 taskId，阶段以后端事件为准。 */
@@ -131,9 +129,8 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
   selectedRuntimeId,
   onSelectRuntime,
   onReload,
-  javaPath,
   onChooseJavaPath,
-  onClearJavaPath,
+  onRemoveLocalRuntime,
   installProgress,
   onCancelInstall,
   initialDownloadMajor
@@ -288,18 +285,6 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
       setJavaPathMessage({ ok: false, text: `选择 Java 失败：${message}` });
     } finally {
       setChoosingPath(false);
-    }
-  };
-
-  const handleClearJavaPath = async () => {
-    if (!onClearJavaPath) return;
-    setJavaPathMessage(null);
-    try {
-      await onClearJavaPath();
-      setJavaPathMessage({ ok: true, text: '已清除指定路径，只使用启动器安装的运行时。' });
-    } catch (cause) {
-      const message = errorMessage(cause);
-      setJavaPathMessage({ ok: false, text: `清除失败：${message}` });
     }
   };
 
@@ -490,7 +475,7 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
                           onClick={() => void handleTestJava(r)}
                           disabled={testingId === r.id || !onReload}
                           className="px-2.5 py-1 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                          title="重新探测设置中指定的 Java 路径（后端不提供执行 java -version 的接口）"
+                          title="重新探测已绑定与已安装的 Java"
                         >
                           {testingId === r.id ? (
                             <RefreshCw className="w-3 h-3 animate-spin text-emerald-500 dark:text-emerald-400" />
@@ -509,11 +494,23 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
                           <FolderOpen className="w-3.5 h-3.5" />
                         </button>
 
-                        {runtimes.length > 1 && (
+                        {((r.isDownloadedByLauncher && runtimes.length > 1)
+                          || (!r.isDownloadedByLauncher && onRemoveLocalRuntime)) && (
                           <button
-                            onClick={() => onDeleteRuntime(r.id)}
+                            onClick={() => {
+                              if (r.isDownloadedByLauncher) {
+                                onDeleteRuntime(r.id);
+                              } else {
+                                onRemoveLocalRuntime?.(r.id);
+                              }
+                            }}
                             className="p-1.5 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-red-500/15 dark:hover:bg-red-500/20 text-slate-400 dark:text-neutral-500 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
-                            title="从本地 javaruntime 移除"
+                            title={r.isDownloadedByLauncher
+                              ? '卸载启动器安装的 Java'
+                              : '移除绑定（不删除本机文件）'}
+                            aria-label={r.isDownloadedByLauncher
+                              ? `卸载 ${r.vendor} Java ${r.majorVersion}`
+                              : `移除本机 Java ${r.majorVersion} 绑定`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -564,17 +561,12 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
             </div>
 
             <p className="text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">
-              外部 Java 不会被自动发现（不读 JAVA_HOME、不扫 PATH）；选择后会校验可执行性并写入设置，只记录位置、不复制文件。
+              外部 Java 不会被自动发现（不读 JAVA_HOME、不扫 PATH）。每次选择都会新增一条独立绑定，不会替换之前添加的版本；只记录位置、不复制文件。
             </p>
 
-            <div>
-              <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block mb-1.5">
-                当前指定路径
-              </label>
-              <code className="block w-full truncate font-mono text-[11px] px-2 py-1.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-neutral-300">
-                {javaPath && javaPath.length > 0 ? javaPath : '未指定（只用启动器安装的运行时）'}
-              </code>
-            </div>
+            <p className="text-[11px] text-slate-600 dark:text-neutral-400">
+              当前已手动绑定 {runtimes.filter((runtime) => !runtime.isDownloadedByLauncher).length} 个本机 Java；可继续添加其他版本。
+            </p>
 
             {javaPathMessage ? (
               <div
@@ -589,16 +581,6 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
             ) : null}
 
             <div className="flex items-center justify-end gap-2 pt-1">
-              {javaPath && javaPath.length > 0 ? (
-                <button
-                  onClick={() => void handleClearJavaPath()}
-                  disabled={!onClearJavaPath}
-                  className="px-3 py-1.5 rounded-lg text-slate-600 dark:text-neutral-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  title="清除指定路径，回到只使用启动器安装的运行时"
-                >
-                  清除
-                </button>
-              ) : null}
               <button
                 onClick={() => void handleChooseJavaPath()}
                 disabled={choosingPath || !onChooseJavaPath}

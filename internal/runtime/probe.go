@@ -54,8 +54,8 @@ const (
 
 	// probeMaxCandidates 是单次探测的候选上限。
 	//
-	// 候选来源现在只剩「用户显式指定的路径」，正常情况下恒为 0 或 1；
-	// 上限保留为防御性约束，避免将来新增来源时失控地启动多个子进程。
+	// 候选来源只有「用户手动绑定的路径」与待迁移的旧单路径设置；
+	// 上限用于防御异常数据导致一次启动过多探针子进程。
 	probeMaxCandidates = 32
 
 	// javaExecutableNameWindows 是 Windows 下 Java 可执行文件名。
@@ -331,7 +331,7 @@ func SetPreferredJavaPathProvider(provider func() string) {
 // nowFunc 返回当前时间；测试可替换。
 var nowFunc = time.Now
 
-// enumerateJavaCandidates 返回候选 Java 路径：只有「用户显式指定的路径」一个来源。
+// enumerateJavaCandidates 返回候选 Java 路径：只使用用户明确绑定的路径。
 //
 // 本启动器只管理自己下载安装的运行时。外部 JDK 不自动发现：
 //   - 不读 `JAVA_HOME`；
@@ -347,8 +347,8 @@ var nowFunc = time.Now
 //
 // 不修改任何环境变量；本函数只读取显式配置，连环境变量都不读。
 func enumerateJavaCandidates() []javaCandidate {
-	candidates := make([]javaCandidate, 0, 1)
-	seen := make(map[string]bool, 1)
+	candidates := make([]javaCandidate, 0, 4)
+	seen := make(map[string]bool, 4)
 
 	add := func(path, origin string) {
 		if path == "" || len(candidates) >= probeMaxCandidates {
@@ -368,6 +368,11 @@ func enumerateJavaCandidates() []javaCandidate {
 		candidates = append(candidates, javaCandidate{path: clean, origin: origin})
 	}
 
+	if localJavaPathProvider != nil {
+		for _, path := range localJavaPathProvider() {
+			add(path, "bound")
+		}
+	}
 	if preferredJavaPathProvider != nil {
 		add(preferredJavaPathProvider(), "preferred")
 	}
@@ -414,6 +419,12 @@ func probeJavaExecutable(path string) (JavaVersionInfo, *AppError) {
 	}
 	return parsed, nil
 }
+
+// probeJavaForLocalBinding 是绑定本机 Java 时可替换的探测入口。
+//
+// 生产路径与 probeJavaExecutable 完全一致；测试可替换它，避免在单元测试里
+// 启动真实 Java 子进程。
+var probeJavaForLocalBinding = probeJavaExecutable
 
 // checkExecutableForm 检查文件在当前平台上是否可能作为程序执行。
 //
@@ -668,6 +679,15 @@ var probeCache struct {
 	valid    bool
 }
 
+// invalidateRuntimeProbeCache 清除探测缓存。
+//
+// 绑定、解绑与选择变化后，下一次列表必须重新读取真实路径，不能复用旧结果。
+func invalidateRuntimeProbeCache() {
+	probeCache.mu.Lock()
+	probeCache.valid = false
+	probeCache.mu.Unlock()
+}
+
 // DetectRuntimes 探测本机 Java，命中未过期缓存时直接返回缓存副本。
 //
 // 探测串行执行：每个候选最多 5 秒，候选上限 32 个；失败候选以告警返回，
@@ -730,7 +750,7 @@ func runProbeSession(now time.Time) RuntimeProbeResult {
 	if len(candidates) == 0 {
 		warnings = append(warnings, RuntimeProbeWarning{
 			Code:    ErrorCodeRuntimeNotFound,
-			Message: "启动器尚未安装任何运行时，也没有在设置中指定 Java 路径。请先下载运行时，或在设置里显式指定外部 Java。",
+			Message: "启动器尚未安装任何运行时，也没有手动绑定本机 Java。请先下载运行时，或添加本机 Java。",
 		})
 	}
 

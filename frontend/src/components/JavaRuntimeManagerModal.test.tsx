@@ -13,6 +13,7 @@ vi.mock('../services/runtime', () => ({
 }))
 
 import { JavaRuntimeManagerModal } from './JavaRuntimeManagerModal'
+import type { JavaRuntime } from '../types/launcher'
 import type { RuntimeInstallProgress } from '../types/runtime'
 
 function baseProps(overrides: Partial<ComponentProps<typeof JavaRuntimeManagerModal>> = {}) {
@@ -197,5 +198,34 @@ describe('JavaRuntimeManagerModal 动态下载与取消', () => {
     rerender(<JavaRuntimeManagerModal {...props} initialDownloadMajor={-3} />)
     expect(screen.getByText('Java 管理')).toBeTruthy()
     expect(screen.queryByText('一键下载本地 Java 运行时')).toBeNull()
+  })
+
+  it('多个本机 Java 并列展示，移除只调用本机解绑回调', () => {
+    const onRemoveLocalRuntime = vi.fn()
+    const onDeleteRuntime = vi.fn()
+    const locals: JavaRuntime[] = [17, 21].map((major) => ({
+      id: `local-${major}`,
+      majorVersion: major,
+      vendor: 'Adoptium',
+      versionString: `${major}.0.9`,
+      architecture: 'x64',
+      isDownloadedByLauncher: false,
+      status: 'ready',
+    }))
+    render(<JavaRuntimeManagerModal {...baseProps({
+      runtimes: locals,
+      onRemoveLocalRuntime,
+      onDeleteRuntime,
+    })} />)
+
+    expect(screen.getByText('Java 17 运行时')).toBeTruthy()
+    expect(screen.getByText('Java 21 运行时')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '移除本机 Java 17 绑定' }))
+    expect(onRemoveLocalRuntime).toHaveBeenCalledExactlyOnceWith('local-17')
+    expect(onDeleteRuntime).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '绑定本地 Java' }))
+    expect(screen.getByText(/每次选择都会新增一条独立绑定/)).toBeTruthy()
+    expect(screen.getByText('当前已手动绑定 2 个本机 Java；可继续添加其他版本。')).toBeTruthy()
   })
 })
