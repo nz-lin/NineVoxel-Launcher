@@ -396,15 +396,17 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     const otherInstanceActive = !!activeLaunchInstanceId && !activeLaunching;
     const busy = isInstanceBusy(inst);
     const state = inst.installationState;
-    const problemCount = Math.max(inst.verificationProblemCount ?? 0, 1);
+    /** 后端未返回异常数量时不编造数字，只在已知数量大于 0 时展示明细。 */
+    const rawProblemCount = inst.verificationProblemCount ?? 0;
+    const problemSuffix = rawProblemCount > 0 ? `（${rawProblemCount} 个文件异常${state === 'incomplete' ? '或缺失' : ''}）` : '';
     const statusText = state === 'installing'
       ? `正在安装 ${Math.round((inst.installationProgress ?? 0) * 100)}%`
       : state === 'failed'
         ? `安装失败：${inst.installationError || '未知原因，请重试'}`
         : state === 'damaged'
-          ? `核心文件损坏（${problemCount} 个文件异常），请校验修复或重新安装`
+          ? `核心文件损坏${problemSuffix}，请校验修复或重新安装`
           : state === 'incomplete'
-            ? `核心文件不完整（${problemCount} 个文件异常或缺失），请校验修复或重新安装`
+            ? `核心文件不完整${problemSuffix}，请校验修复或重新安装`
             : state === 'installed'
               ? (activeLaunching ? '游戏运行中' : '游戏资源已安装')
               : '尚未安装游戏资源';

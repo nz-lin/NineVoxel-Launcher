@@ -435,7 +435,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             {needsRepair && (
               <p role="alert" className="max-w-sm text-right text-[11px] text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
                 核心文件{installState === 'incomplete' ? '不完整' : '已损坏'}
-                （{Math.max(currentInstance.verificationProblemCount ?? 0, 1)} 个异常）。请到实例详情执行「校验并修复」，或重新安装。
+                {(currentInstance.verificationProblemCount ?? 0) > 0 ? `（${currentInstance.verificationProblemCount} 个异常）` : ''}。请到实例详情执行「校验并修复」，或重新安装。
               </p>
             )}
 

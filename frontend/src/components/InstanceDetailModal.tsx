@@ -884,7 +884,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
                 {(instance.verificationStatus === 'damaged' || instance.verificationStatus === 'incomplete') && !instance.verificationInProgress && (
                   <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300" role="alert">
-                    核心核验发现 {Math.max(instance.verificationProblemCount ?? 0, 1)} 个异常文件（{instance.verificationStatus === 'incomplete' ? '不完整' : '已损坏'}）。请执行「校验并修复」，无法恢复时重新安装。
+                    核心核验发现{(instance.verificationProblemCount ?? 0) > 0 ? ` ${instance.verificationProblemCount} 个异常文件` : '异常文件'}（{instance.verificationStatus === 'incomplete' ? '不完整' : '已损坏'}）。请执行「校验并修复」，无法恢复时重新安装。
                   </div>
                 )}
 
