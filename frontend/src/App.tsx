@@ -107,6 +107,8 @@ export default function App() {
   const javaRuntimes = javaRuntimesState.runtimes;
   // 真实游戏进程：状态快照是唯一真相源，事件只推动刷新。
   const launchProcess = useLaunchProcess();
+  /** 是否处于活动启动流程或游戏运行中；终态（exited/failed/cancelled）不算运行。 */
+  const launchActive = !!launchProcess.status && !['exited', 'failed', 'cancelled'].includes(launchProcess.status.state);
 
   // Synchronize documentElement class for Tailwind CSS v4 dark variant
   useEffect(() => {
@@ -716,6 +718,7 @@ export default function App() {
           currentAccount={currentAccount}
           onOpenAccountModal={() => setAccountModalOpen(true)}
           activeInstance={currentInstance}
+          consoleRunning={launchActive}
           instanceCount={instances.length}
           sourceMode={appRuntime.snapshot?.downloadSourceMode ?? null}
         />
@@ -761,11 +764,7 @@ export default function App() {
             <InstancesView
               instances={instances}
               currentInstanceId={currentInstanceId}
-              activeLaunchInstanceId={
-                launchProcess.status && !['exited', 'failed', 'cancelled'].includes(launchProcess.status.state)
-                  ? launchProcess.status.instanceId
-                  : ''
-              }
+              activeLaunchInstanceId={launchActive ? (launchProcess.status?.instanceId ?? '') : ''}
               globalMemoryMb={settings.maxMemoryMb}
               onSelectCurrent={handleSelectInstance}
               onLaunchInstance={(inst) => {

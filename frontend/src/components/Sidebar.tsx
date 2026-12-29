@@ -20,6 +20,8 @@ interface SidebarProps {
   currentAccount: Account;
   onOpenAccountModal: () => void;
   activeInstance?: Instance;
+  /** 是否有游戏进程处于活动启动流程或运行中（由启动状态派生，实例列表的 status 不携带运行态）。 */
+  consoleRunning?: boolean;
   instanceCount: number;
   /**
    * 下载源模式的真实状态：auto / official / bmclapi；null 表示尚未读取到
@@ -34,6 +36,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentAccount,
   onOpenAccountModal,
   activeInstance,
+  consoleRunning = false,
   instanceCount,
   sourceMode = null
 }) => {
@@ -72,7 +75,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {instanceCount}
                   </span>
                 )}
-                {item.id === 'console' && activeInstance?.status === 'running' && (
+                {item.id === 'console' && consoleRunning && (
                   <span className="ml-auto w-2 h-2 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-ping" />
                 )}
               </button>

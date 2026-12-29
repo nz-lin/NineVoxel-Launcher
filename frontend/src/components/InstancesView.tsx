@@ -133,7 +133,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     return matchesSearch && matchesPartition && matchesLoader;
   });
   const isInstanceBusy = (inst: Instance) =>
-    inst.status === 'running' || inst.id === activeLaunchInstanceId || inst.id === launchingInstanceId;
+    inst.id === activeLaunchInstanceId || inst.id === launchingInstanceId;
   /** 全选只涵盖当前筛选结果中允许批量处理的实例。 */
   const selectableInstances = filteredInstances.filter((inst) => !isInstanceBusy(inst));
   const allVisibleSelected = selectableInstances.length > 0
