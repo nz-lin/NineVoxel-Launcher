@@ -75,7 +75,7 @@ function buildMemoryTicks(maxMb: number): Array<{ mb: number; label: string }> {
 
 interface SettingsViewProps {
   settings: LauncherSettings;
-  onUpdateSettings: (newSettings: LauncherSettings) => void;
+  onUpdateSettings: (newSettings: LauncherSettings) => void | Promise<boolean>;
   /** 是否正在写入设置库。 */
   saving?: boolean;
   /** 写入失败的说明；为空表示没有错误。 */
@@ -194,8 +194,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [lastSavedAt]);
 
   const handleSave = (updated: LauncherSettings) => {
+    const previous = localSettings;
     setLocalSettings(updated);
-    onUpdateSettings(updated);
+    void Promise.resolve(onUpdateSettings(updated)).then((ok) => {
+      if (ok === false) {
+        // 持久化失败：恢复发起这次修改前的界面值，避免显示未保存的设置。
+        setLocalSettings((current) => (current === updated ? previous : current));
+      }
+    });
   };
 
   /** 校验并保存分辨率宽/高：空值、非整数或超出范围时恢复上次有效值并提示。 */

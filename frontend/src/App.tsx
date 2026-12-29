@@ -235,9 +235,14 @@ export default function App() {
     return { ok: true, message: `已添加 ${label}：${picked.javaDisplay || '本机 Java'}。可继续选择其他版本共存。` };
   };
 
-  const handleToggleTheme = () => {
+  const handleToggleTheme = async () => {
     const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
-    launcherSettings.updateSettings({ ...settings, theme: nextTheme });
+    const ok = await launcherSettings.updateSettings({ ...settings, theme: nextTheme });
+    if (!ok) {
+      const detail = launcherSettings.saveError || '主题写入失败';
+      showToast(`主题切换失败，已恢复原主题：${detail}`, 'error');
+      return;
+    }
     showToast(nextTheme === 'light' ? '已切换为明亮界面 (Light Theme)' : '已切换为暗黑界面 (Dark Theme)');
   };
 
