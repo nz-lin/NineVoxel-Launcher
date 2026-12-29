@@ -235,6 +235,10 @@ export default function App() {
   };
 
   const currentInstance = instances.find((i) => i.id === currentInstanceId) || instances[0];
+  /** 最近一次启动状态所属实例：控制台标题与日志必须对齐同一实例，不能跟着当前选中实例跑。 */
+  const launchInstance = launchProcess.status?.instanceId
+    ? instances.find((item) => item.id === launchProcess.status?.instanceId)
+    : undefined;
   // 真实账号 → 旧展示模型；没有账号时显示「未登录」占位（不参与启动逻辑）。
   const currentAccount = useMemo(
     () => toDisplayAccount(accountsState.currentAccount),
@@ -750,7 +754,11 @@ export default function App() {
               onForceStopGame={() => setPendingForceStop(true)}
               launchState={launchProcess.status?.state ?? ''}
               launchInstanceId={launchProcess.status?.instanceId ?? ''}
-              launchError={launchProcess.error}
+              launchError={
+                launchProcess.errorInstanceId && launchProcess.errorInstanceId !== currentInstance.id
+                  ? null
+                  : launchProcess.error
+              }
               onDismissLaunchError={launchProcess.dismissError}
               onRepairInstance={(inst) => setDetailInstance(inst)}
               onNavigateTab={(tab) => {
@@ -801,8 +809,9 @@ export default function App() {
 
           {currentTab === 'console' && currentInstance && (
             <ConsoleView
-              currentInstance={currentInstance}
+              currentInstance={launchInstance ?? currentInstance}
               launchId={launchProcess.status?.launchId ?? ''}
+              isRunning={launchActive}
             />
           )}
 

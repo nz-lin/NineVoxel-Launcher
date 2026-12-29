@@ -13,11 +13,14 @@ import { useGameLog } from '../hooks/useGameLog';
 interface ConsoleViewProps {
   currentInstance: Instance;
   launchId: string;
+  /** 游戏是否处于活动运行流程；仅有历史 launchId 不代表正在运行。 */
+  isRunning?: boolean;
 }
 
 export const ConsoleView: React.FC<ConsoleViewProps> = ({
   currentInstance,
-  launchId
+  launchId,
+  isRunning = false
 }) => {
   const [filterLevel, setFilterLevel] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -65,7 +68,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
           <div>
             <h1 className="text-sm font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-2">
               <span>游戏控制台与实时日志</span>
-              <span className={`w-2 h-2 rounded-full ${launchId ? 'bg-emerald-500 animate-pulse' : 'bg-neutral-500'}`}></span>
+              <span className={`w-2 h-2 rounded-full ${isRunning ? 'bg-emerald-500 animate-pulse' : 'bg-neutral-500'}`}></span>
             </h1>
             <p className="text-[11px] text-slate-500 dark:text-neutral-400">
               {currentInstance.name} · 游戏进程输出 · {logs.length} 条
