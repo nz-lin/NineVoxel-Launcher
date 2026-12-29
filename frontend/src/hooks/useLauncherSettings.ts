@@ -34,7 +34,7 @@ export interface LauncherSettingsState {
   /** 当前设置（已合并后端回显）。 */
   settings: LauncherSettings;
   /** 更新设置；会按需写入后端。 */
-  updateSettings: (next: LauncherSettings) => void;
+  updateSettings: (next: LauncherSettings) => Promise<boolean>;
   /** 是否正在写入后端。 */
   saving: boolean;
   /** 写入失败的说明；成功或尚未保存时为 null。 */
@@ -140,6 +140,11 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
   } | null>(null);
   // 串行化写入：设置项连续变化时按顺序落盘，避免后发先至覆盖。
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
+  /** 当前已呈现给界面的设置快照，用于写入失败时回滚到上一次状态。 */
+  const settingsRef = useRef(settings);
+  useEffect(() => {
+    settingsRef.current = settings;
+  }, [settings]);
 
   useEffect(() => {
     let cancelled = false;
@@ -185,7 +190,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
    *
    * @param next 新设置
    */
-  const persistChanges = useCallback((next: LauncherSettings) => {
+  const persistChanges = useCallback(async (next: LauncherSettings): Promise<boolean> => {
     const previous = persistedRef.current;
     const tasks: Array<() => Promise<void>> = [];
 
@@ -262,41 +267,40 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     }
 
     if (tasks.length === 0) {
-      return;
+      return true;
     }
 
     setSaving(true);
     setSaveError(null);
-    writeChainRef.current = writeChainRef.current
-      .then(async () => {
-        for (const task of tasks) {
-          await task();
-        }
-        persistedRef.current = {
-          theme: next.theme,
-          sourceMode: wantsSource,
-          javaPath: next.javaPath,
-          maxMemoryMb: next.maxMemoryMb,
-          minMemoryMb: next.minMemoryMb,
-          autoDownloadJava: next.autoDownloadJava,
-          jvmPreset: next.jvmPreset,
-          fullscreen: next.fullscreen,
-          resolutionWidth: next.resolutionWidth,
-          resolutionHeight: next.resolutionHeight,
-          closeOnLaunch: next.closeOnLaunch,
-          skipFileCheck: next.skipFileCheck,
-        };
-        // 写入确实成功才打时间戳；界面据此提示「已自动保存」，
-        // 失败时不会走到这里（异常被下面的 catch 接住）。
-        setLastSavedAt(Date.now());
-        onPersistedRef.current?.();
-      })
-      .catch((cause: unknown) => {
-        setSaveError(errorMessage(cause));
-      })
-      .finally(() => {
-        setSaving(false);
-      });
+    let succeeded = false;
+    await (writeChainRef.current = writeChainRef.current.then(async () => {
+      for (const task of tasks) {
+        await task();
+      }
+      persistedRef.current = {
+        theme: next.theme,
+        sourceMode: wantsSource,
+        javaPath: next.javaPath,
+        maxMemoryMb: next.maxMemoryMb,
+        minMemoryMb: next.minMemoryMb,
+        autoDownloadJava: next.autoDownloadJava,
+        jvmPreset: next.jvmPreset,
+        fullscreen: next.fullscreen,
+        resolutionWidth: next.resolutionWidth,
+        resolutionHeight: next.resolutionHeight,
+        closeOnLaunch: next.closeOnLaunch,
+        skipFileCheck: next.skipFileCheck,
+      };
+      // 写入确实成功才打时间戳；界面据此提示「已自动保存」，
+      // 失败时不会走到这里（异常被下面的 catch 接住）。
+      setLastSavedAt(Date.now());
+      onPersistedRef.current?.();
+      succeeded = true;
+    }).catch((cause: unknown) => {
+      setSaveError(errorMessage(cause));
+    }));
+    setSaving(false);
+    return succeeded;
   }, []);
 
   /**
@@ -308,9 +312,17 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
    * @param next 新设置
    */
   const updateSettings = useCallback(
-    (next: LauncherSettings) => {
+    async (next: LauncherSettings): Promise<boolean> => {
+      const previous = settingsRef.current;
+      settingsRef.current = next;
       setSettings(next);
-      persistChanges(next);
+      const ok = await persistChanges(next);
+      if (!ok) {
+        // 持久化失败时恢复上一次界面状态，避免界面显示未真正保存的值。
+        settingsRef.current = previous;
+        setSettings(previous);
+      }
+      return ok;
     },
     [persistChanges],
   );

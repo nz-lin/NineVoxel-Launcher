@@ -75,7 +75,7 @@ function buildMemoryTicks(maxMb: number): Array<{ mb: number; label: string }> {
 
 interface SettingsViewProps {
   settings: LauncherSettings;
-  onUpdateSettings: (newSettings: LauncherSettings) => void;
+  onUpdateSettings: (newSettings: LauncherSettings) => void | Promise<boolean>;
   /** 是否正在写入设置库。 */
   saving?: boolean;
   /** 写入失败的说明；为空表示没有错误。 */
@@ -95,6 +95,8 @@ interface SettingsViewProps {
   totalMemoryMb?: number;
   /** 当前选中实例：用于重建前显示该实例核心的磁盘空间预估。 */
   selectedInstanceId?: string;
+  /** 当前选中实例名称；用于重建确认框明确指向哪个实例。 */
+  selectedInstanceName?: string;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -108,7 +110,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenJavaManager,
   onOpenFolder,
   totalMemoryMb,
-  selectedInstanceId
+  selectedInstanceId,
+  selectedInstanceName
 }) => {
   const [localSettings, setLocalSettings] = useState<LauncherSettings>(settings);
   /** 最大堆内存输入草稿；只有确认有效后才写入设置。 */
@@ -119,9 +122,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [minMemoryDraft, setMinMemoryDraft] = useState(String(settings.minMemoryMb));
   const savedMinMemoryRef = useRef(settings.minMemoryMb);
   const [memoryError, setMemoryError] = useState('');
+  /** 分辨率输入草稿与校验提示：失焦前允许自由编辑，提交时范围或空值非法则恢复原值。 */
+  const [resolutionDraft, setResolutionDraft] = useState({
+    width: String(settings.resolutionWidth),
+    height: String(settings.resolutionHeight),
+  });
+  const [resolutionError, setResolutionError] = useState('');
   const [savedBadge, setSavedBadge] = useState(false);
   /** 核心重建的确认框、进行状态与结果提示。 */
   const [confirmRebuildOpen, setConfirmRebuildOpen] = useState(false);
+  /** 正在读取重建所需磁盘空间预估；期间禁用按钮并显示进度文案。 */
+  const [previewingRebuild, setPreviewingRebuild] = useState(false);
   const [rebuildBusy, setRebuildBusy] = useState(false);
   const [rebuildMessage, setRebuildMessage] = useState<string | null>(null);
   /**
@@ -164,6 +175,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     savedMaxMemoryRef.current = settings.maxMemoryMb;
     setMinMemoryDraft(String(settings.minMemoryMb));
     savedMinMemoryRef.current = settings.minMemoryMb;
+    setResolutionDraft({ width: String(settings.resolutionWidth), height: String(settings.resolutionHeight) });
+    setResolutionError('');
   }, [settings]);
 
   useEffect(() => {
@@ -186,8 +199,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [lastSavedAt]);
 
   const handleSave = (updated: LauncherSettings) => {
+    const previous = localSettings;
     setLocalSettings(updated);
-    onUpdateSettings(updated);
+    void Promise.resolve(onUpdateSettings(updated)).then((ok) => {
+      if (ok === false) {
+        // 持久化失败：恢复发起这次修改前的界面值，避免显示未保存的设置。
+        setLocalSettings((current) => (current === updated ? previous : current));
+      }
+    });
+  };
+
+  /** 校验并保存分辨率宽/高：空值、非整数或超出范围时恢复上次有效值并提示。 */
+  const saveResolution = (field: 'width' | 'height', raw: string) => {
+    const bounds = field === 'width' ? { min: 320, max: 7680, label: '宽度' } : { min: 240, max: 4320, label: '高度' };
+    const value = Number(raw);
+    if (raw.trim() === '' || !Number.isInteger(value) || value < bounds.min || value > bounds.max) {
+      setResolutionDraft((prev) => ({ ...prev, [field]: String(localSettings[field === 'width' ? 'resolutionWidth' : 'resolutionHeight']) }));
+      setResolutionError(`${bounds.label}必须是 ${bounds.min}–${bounds.max} 之间的整数，已恢复上次有效值。`);
+      return;
+    }
+    setResolutionError('');
+    setResolutionDraft((prev) => ({ ...prev, [field]: String(value) }));
+    const key = field === 'width' ? 'resolutionWidth' : 'resolutionHeight';
+    if (localSettings[key] === value) return;
+    handleSave(field === 'width' ? { ...localSettings, resolutionWidth: value } : { ...localSettings, resolutionHeight: value });
   };
 
   /** 校验并保存全局最大堆内存，避免空串或 NaN 进入设置库。 */
@@ -235,14 +270,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   /** 打开确认框：重建会整体替换核心目录，必须先让用户知道代价。 */
   const handleRebuildCore = async () => {
-    if (rebuildBusy) return;
+    if (rebuildBusy || previewingRebuild) return;
     setRebuildSpace(null);
-    if (selectedInstanceId) {
-      try {
-        setRebuildSpace(await instanceService.previewCoreSpace(selectedInstanceId));
-      } catch {
-        setRebuildSpace(null);
+    setPreviewingRebuild(true);
+    try {
+      if (selectedInstanceId) {
+        try {
+          setRebuildSpace(await instanceService.previewCoreSpace(selectedInstanceId));
+        } catch {
+          setRebuildSpace(null);
+        }
       }
+    } finally {
+      setPreviewingRebuild(false);
     }
     setConfirmRebuildOpen(true);
   };
@@ -337,11 +377,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div role="radiogroup" aria-label="界面主题" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Dark Theme Card */}
-            <div
+            <button
+              type="button"
+              role="radio"
+              aria-checked={localSettings.theme === 'dark'}
+              aria-label="深色模式"
               onClick={() => handleSave({ ...localSettings, theme: 'dark' })}
-              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between ${
+              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                 localSettings.theme === 'dark'
                   ? 'bg-neutral-900 text-white border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md'
                   : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
@@ -364,12 +408,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <Check className="w-4 h-4" /> 选用
                 </span>
               )}
-            </div>
+            </button>
 
             {/* Light Theme Card */}
-            <div
+            <button
+              type="button"
+              role="radio"
+              aria-checked={localSettings.theme === 'light'}
+              aria-label="浅色模式"
               onClick={() => handleSave({ ...localSettings, theme: 'light' })}
-              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between ${
+              className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                 localSettings.theme === 'light'
                   ? 'bg-white text-slate-900 border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md'
                   : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
@@ -392,7 +440,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <Check className="w-4 h-4" /> 选用
                 </span>
               )}
-            </div>
+            </button>
           </div>
         </div>
 
@@ -489,7 +537,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               </div>
             </div>
-
+            <button
+              onClick={() => onOpenFolder('Ninevoxel/data')}
+              className="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-400" />
+              <span>打开目录</span>
+            </button>
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
@@ -506,23 +560,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">重建游戏核心</h2>
                 <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  按已安装清单生成一份干净的核心并原子切换；未登记的残留文件不会进入新核心
+                  根据安装记录重新生成干净的游戏文件；未登记的多余文件不会保留
                 </p>
               </div>
             </div>
             <button
                     onClick={() => { void handleRebuildCore() }}
-              disabled={rebuildBusy}
+              disabled={rebuildBusy || previewingRebuild}
               className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer"
             >
-              {rebuildBusy ? '重建中…' : '重建核心'}
+              {rebuildBusy ? '重建中…' : previewingRebuild ? '检查空间中…' : '重建核心'}
             </button>
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
-            <p>重建前会逐文件校验；发现损坏会先尝试修复，无法修复时要求重新安装对应实例。</p>
-            <p>暂存核心与旧核心会短暂同时存在，请确保磁盘至少有一份核心大小的可用空间。</p>
-            <p>有游戏正在运行时无法重建；请先退出游戏。</p>
+            <p>重建前会检查游戏文件，发现损坏会先尝试修复；无法修复时需要重新安装。</p>
+            <p>重建期间新旧文件会短暂同时占用空间，请预留约一份游戏核心的磁盘空间。</p>
+            <p>游戏运行时无法重建，请先退出游戏。</p>
           </div>
 
           {rebuildBusy && (
@@ -558,7 +612,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">清理未使用核心</h2>
                 <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  删除没有任何实例引用的版本目录（versions / loaders）
+                  删除没有任何实例使用的游戏版本和加载器文件
                 </p>
               </div>
             </div>
@@ -575,8 +629,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
-            <p>只删除由启动器安装、且没有任何实例（含回收站）引用的版本；手动放入的版本目录永不自动删除。</p>
-            <p>正在运行或仍被引用的版本会被跳过；依赖库与资源不在本次回收范围内。</p>
+            <p>只删除由启动器安装、且没有任何实例（含回收站）使用的版本；手动放入的文件不会自动删除。</p>
+            <p>正在运行或仍被使用的版本会自动跳过；依赖库与资源不在清理范围内。</p>
           </div>
 
           {cleanupMessage && (
@@ -809,12 +863,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="text-slate-500 dark:text-neutral-400">宽</span>
                 <input
                   type="number"
+                  aria-label="游戏窗口宽度"
                   min={320}
                   max={7680}
-                  value={localSettings.resolutionWidth}
+                  step={1}
+                  value={resolutionDraft.width}
                   disabled={unsupported.has('resolutionWidth')}
-                  onChange={(e) => setLocalSettings({ ...localSettings, resolutionWidth: Number(e.target.value) })}
-                  onBlur={(e) => handleSave({ ...localSettings, resolutionWidth: Number(e.currentTarget.value) })}
+                  onChange={(e) => setResolutionDraft((prev) => ({ ...prev, width: e.target.value }))}
+                  onBlur={(e) => saveResolution('width', e.currentTarget.value)}
                   className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono disabled:opacity-50"
                 />
               </label>
@@ -822,15 +878,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span className="text-slate-500 dark:text-neutral-400">高</span>
                 <input
                   type="number"
+                  aria-label="游戏窗口高度"
                   min={240}
                   max={4320}
-                  value={localSettings.resolutionHeight}
+                  step={1}
+                  value={resolutionDraft.height}
                   disabled={unsupported.has('resolutionHeight')}
-                  onChange={(e) => setLocalSettings({ ...localSettings, resolutionHeight: Number(e.target.value) })}
-                  onBlur={(e) => handleSave({ ...localSettings, resolutionHeight: Number(e.currentTarget.value) })}
+                  onChange={(e) => setResolutionDraft((prev) => ({ ...prev, height: e.target.value }))}
+                  onBlur={(e) => saveResolution('height', e.currentTarget.value)}
                   className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono disabled:opacity-50"
                 />
               </label>
+              {resolutionError && (
+                <p role="alert" className="w-full text-[11px] text-rose-500">{resolutionError}</p>
+              )}
             </div>
 
             <label className="flex items-center gap-2.5 text-slate-700 dark:text-neutral-300 cursor-pointer">
@@ -850,11 +911,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       {confirmRebuildOpen && (
         <ConfirmDialog
           title="重建游戏核心"
-          message={`将按当前选中实例的安装清单重建该实例自己的 core 目录，其他实例与共享下载缓存不受影响。过程中请勿退出启动器；该实例有游戏运行时会被拒绝。${
+          message={`将按${selectedInstanceName ? `实例「${selectedInstanceName}」` : '当前选中实例'}的安装清单重建该实例自己的游戏核心，其他实例与共享下载缓存不受影响。过程中请勿退出启动器；该实例正在运行时会拒绝重建。${
             rebuildSpace
               ? rebuildSpace.unknown
                 ? ' 无法读取当前磁盘可用空间，将在开始重建前再次检查。'
-                : ` 预计需要 ${(rebuildSpace.needBytes / 1048576).toFixed(1)} MB，当前可用 ${(rebuildSpace.availableBytes / 1048576).toFixed(1)} MB，${rebuildSpace.sufficient ? '空间充足' : `缺少 ${(rebuildSpace.shortfallBytes / 1048576).toFixed(1)} MB`}；独立 core 会在下载缓存之外额外占用约 ${(rebuildSpace.extraCacheBytes / 1048576).toFixed(1)} MB 副本。`
+                : ` 预计需要 ${(rebuildSpace.needBytes / 1048576).toFixed(1)} MB，当前可用 ${(rebuildSpace.availableBytes / 1048576).toFixed(1)} MB，${rebuildSpace.sufficient ? '空间充足' : `缺少 ${(rebuildSpace.shortfallBytes / 1048576).toFixed(1)} MB`}；独立游戏核心文件会在下载缓存之外额外占用约 ${(rebuildSpace.extraCacheBytes / 1048576).toFixed(1)} MB 副本。`
               : ''
           }`}
           confirmLabel="开始重建"

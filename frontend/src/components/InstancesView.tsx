@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { formatJavaRequirement } from '../utils/javaRequirement';
 import {
   Plus,
   Search,
@@ -38,7 +39,7 @@ interface InstancesViewProps {
   onRetryInstall: (instance: Instance) => void;
   onCancelInstall: (instance: Instance) => void;
   /** 批量修改分组/收藏；返回 Promise 供界面等待并清空本次选择。 */
-  onBatchUpdate: (instanceIds: string[], patch: { partition?: string; isFavorite?: boolean }) => Promise<void>;
+  onBatchUpdate: (instanceIds: string[], patch: { partition?: string; isFavorite?: boolean }) => Promise<boolean>;
   /** 请求批量移入回收站；最终确认由上层模态框负责。 */
   onBatchDelete: (instanceIds: string[]) => void;
   onDuplicateInstance: (instance: Instance) => void;
@@ -81,7 +82,6 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPartition, setSelectedPartition] = useState<string>('all');
-  const [selectedLoader, setSelectedLoader] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'grouped' | 'grid' | 'table'>('grouped');
   const [groupModalOpen, setGroupModalOpen] = useState(false);
   /** 表格中独立于“当前实例”的批量勾选集合。 */
@@ -103,7 +103,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   // 多选只对当前可见筛选有效；筛选或视图切换时清空，避免误操作看不到的实例。
   useEffect(() => {
     setBatchSelectedIds((previous) => (previous.size === 0 ? previous : new Set()));
-  }, [searchQuery, selectedPartition, selectedLoader, viewMode]);
+  }, [searchQuery, selectedPartition, viewMode]);
 
   // 实例被删除、移入回收站或刷新后，把已不存在的 ID 从选择中剔除。
   useEffect(() => {
@@ -123,17 +123,23 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     : [];
   const searchCandidates = exactNameMatches.length === 1 ? exactNameMatches : instances;
   const filteredInstances = searchCandidates.filter((inst) => {
+    const q = normalizedQuery;
     const matchesSearch =
-      inst.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      inst.mcVersion.includes(searchQuery) ||
-      inst.loader.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (inst.partition && inst.partition.toLowerCase().includes(searchQuery.toLowerCase()));
+      inst.name.toLowerCase().includes(q) ||
+      inst.mcVersion.toLowerCase().includes(q) ||
+      inst.loader.toLowerCase().includes(q) ||
+      (inst.partition?.toLowerCase().includes(q) ?? false);
     const matchesPartition = selectedPartition === 'all' || (inst.partition || defaultGroup) === selectedPartition;
-    const matchesLoader = selectedLoader === 'all' || inst.loader === selectedLoader;
-    return matchesSearch && matchesPartition && matchesLoader;
+    return matchesSearch && matchesPartition;
   });
+  /** 是否存在生效中的搜索或分组筛选，用于区分「没有实例」与「筛选无匹配」。 */
+  const hasActiveFilters = normalizedQuery !== '' || selectedPartition !== 'all';
+  const clearFilters = () => {
+    setSearchQuery('');
+    setSelectedPartition('all');
+  };
   const isInstanceBusy = (inst: Instance) =>
-    inst.status === 'running' || inst.id === activeLaunchInstanceId || inst.id === launchingInstanceId;
+    inst.id === activeLaunchInstanceId || inst.id === launchingInstanceId;
   /** 全选只涵盖当前筛选结果中允许批量处理的实例。 */
   const selectableInstances = filteredInstances.filter((inst) => !isInstanceBusy(inst));
   const allVisibleSelected = selectableInstances.length > 0
@@ -158,7 +164,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           {/* View mode toggle */}
           <div className="flex items-center bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 p-1 rounded-xl text-xs shadow-xs">
             <button
+              type="button"
               onClick={() => setViewMode('grouped')}
+              aria-pressed={viewMode === 'grouped'}
               className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                 viewMode === 'grouped' ? 'bg-slate-100 dark:bg-neutral-800 text-slate-900 dark:text-white font-bold' : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
               }`}
@@ -168,7 +176,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               <span>按分组</span>
             </button>
             <button
+              type="button"
               onClick={() => setViewMode('grid')}
+              aria-pressed={viewMode === 'grid'}
               className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                 viewMode === 'grid' ? 'bg-slate-100 dark:bg-neutral-800 text-slate-900 dark:text-white font-bold' : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
               }`}
@@ -315,8 +325,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             onClick={() => {
               const ids = Array.from(batchSelectedIds);
               if (ids.length === 0) return;
+              // 选择在删除真正生效（实例列表刷新剔除已删除项）后再消失；取消确认时保留原选择。
               onBatchDelete(ids);
-              setBatchSelectedIds(new Set());
             }}
             disabled={batchSelectedIds.size === 0 || batchBusy}
             className="px-2.5 py-1.5 rounded-lg border border-rose-400/40 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -328,6 +338,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
       {/* INSTANCES RENDERING: GROUPED OR GRID */}
       {viewMode === 'grouped' ? (
+        filteredInstances.length === 0 ? null : (
         <div className="space-y-8">
           {(selectedPartition === 'all' ? groupNames : [selectedPartition]).map((partitionName) => {
             const partitionInstances = filteredInstances.filter(i => (i.partition || defaultGroup) === partitionName);
@@ -343,9 +354,6 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                       ({partitionInstances.length} 个独立版本)
                     </span>
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-neutral-500 font-mono">
-                    实例分组：{partitionName}
-                  </span>
                 </div>
 
                 {partitionInstances.length === 0 ? (
@@ -361,6 +369,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             );
           })}
         </div>
+        )
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filteredInstances.map((inst) => renderInstanceCard(inst))}
@@ -370,10 +379,30 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       {filteredInstances.length === 0 && (
         <div className="text-center py-16 space-y-3 bg-white dark:bg-neutral-900/30 rounded-2xl border border-slate-200 dark:border-neutral-800/60 shadow-xs">
           <HardDrive className="w-8 h-8 text-slate-400 dark:text-neutral-600 mx-auto" />
-          <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">此分组暂无匹配实例</h3>
-          <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
-            点击右上角创建原版实例，游戏资源会下载到独立目录。
-          </p>
+          {instances.length === 0 ? (
+            <>
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">还没有实例</h3>
+              <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
+                点击右上角创建实例，游戏资源会下载到独立目录。
+              </p>
+            </>
+          ) : (
+            <>
+              <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">当前筛选条件下没有匹配实例</h3>
+              <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
+                已存在 {instances.length} 个实例，可以调整搜索词或分组筛选，也可以直接清除全部筛选。
+              </p>
+              {hasActiveFilters && (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
+                >
+                  清除筛选
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
 
@@ -392,22 +421,29 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   function renderInstanceCard(inst: Instance) {
     const isCurrent = inst.id === currentInstanceId;
     const locallyLaunching = launchingInstanceId === inst.id;
+    const activeLaunching = inst.id === activeLaunchInstanceId;
+    const otherInstanceActive = !!activeLaunchInstanceId && !activeLaunching;
+    const busy = isInstanceBusy(inst);
     const state = inst.installationState;
-    const problemCount = Math.max(inst.verificationProblemCount ?? 0, 1);
+    /** 后端未返回异常数量时不编造数字，只在已知数量大于 0 时展示明细。 */
+    const rawProblemCount = inst.verificationProblemCount ?? 0;
+    const problemSuffix = rawProblemCount > 0 ? `（${rawProblemCount} 个文件异常${state === 'incomplete' ? '或缺失' : ''}）` : '';
     const statusText = state === 'installing'
       ? `正在安装 ${Math.round((inst.installationProgress ?? 0) * 100)}%`
       : state === 'failed'
         ? `安装失败：${inst.installationError || '未知原因，请重试'}`
         : state === 'damaged'
-          ? `核心文件损坏（${problemCount} 个文件异常），请校验修复或重新安装`
+          ? `核心文件损坏${problemSuffix}，请校验修复或重新安装`
           : state === 'incomplete'
-            ? `核心文件不完整（${problemCount} 个文件异常或缺失），请校验修复或重新安装`
+            ? `核心文件不完整${problemSuffix}，请校验修复或重新安装`
             : state === 'installed'
-              ? '游戏资源已安装'
+              ? (activeLaunching ? '游戏运行中' : '游戏资源已安装')
               : '尚未安装游戏资源';
     const statusTone = state === 'failed' || state === 'damaged' || state === 'incomplete'
       ? 'text-rose-500'
-      : 'text-slate-500';
+      : activeLaunching
+        ? 'text-emerald-600 dark:text-emerald-400'
+        : 'text-slate-500';
     const primaryLabel = state === 'installing'
       ? '安装中…'
       : state === 'failed'
@@ -415,8 +451,14 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         : state === 'damaged' || state === 'incomplete'
           ? '重新安装'
           : state === 'installed'
-              ? (locallyLaunching ? '正在准备启动…' : '启动')
+              ? (activeLaunching ? '运行中' : locallyLaunching ? '正在准备启动…' : '启动')
             : '安装';
+    const primaryDisabled = state === 'installing' || busy || (state === 'installed' && !!activeLaunchInstanceId);
+    const primaryTitle = activeLaunching
+      ? '该实例正在运行'
+      : otherInstanceActive
+        ? '已有其他实例正在运行，退出游戏后才能启动'
+        : undefined;
 
     return (
       <div
@@ -463,7 +505,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           ) : (
             <button
               onClick={() => onSelectCurrent(inst)}
-              className="opacity-0 group-hover:opacity-100 text-[10px] text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 border border-slate-200 dark:border-neutral-700 transition-all shrink-0 cursor-pointer"
+              className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 text-[10px] text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 border border-slate-200 dark:border-neutral-700 transition-all shrink-0 cursor-pointer"
             >
               设为当前
             </button>
@@ -475,9 +517,12 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           <p className="text-xs text-slate-600 dark:text-neutral-400 line-clamp-2 leading-relaxed">
             {inst.description}
           </p>
-          <div className="mt-2 text-[10px] font-mono text-slate-500 dark:text-neutral-500 truncate flex items-center gap-1">
+          <div
+            className="mt-2 text-[10px] font-mono text-slate-500 dark:text-neutral-500 truncate flex items-center gap-1"
+            title={inst.folderPath}
+          >
             <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-               <span>实例文件夹：{inst.folderPath}</span>
+            <span>独立目录 · 存档与模组互不影响</span>
           </div>
         </div>
 
@@ -509,7 +554,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           <div>
             <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">Java 要求</span>
             <span className="font-semibold text-slate-800 dark:text-neutral-200 truncate block">
-              {inst.javaVersion.split(' ')[0]} {inst.javaVersion.split(' ')[1]}
+              {formatJavaRequirement(inst.javaVersion)}
             </span>
           </div>
         </div>
@@ -541,8 +586,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
             <button
               onClick={() => onDuplicateInstance(inst)}
-              className="p-1.5 rounded-lg hover:text-slate-900 dark:hover:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-              title="复制配置并安装新实例（不复制存档）"
+              disabled={busy}
+              className="p-1.5 rounded-lg hover:text-slate-900 dark:hover:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              title={busy ? '实例正在运行或启动中，暂不可复制' : '复制配置并安装新实例（不复制存档）'}
             >
               <Copy className="w-3.5 h-3.5" />
             </button>
@@ -550,8 +596,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             {(
               <button
                 onClick={() => onDeleteInstance(inst.id)}
-                className="p-1.5 rounded-lg hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                title="移入实例回收站"
+                disabled={busy}
+                className="p-1.5 rounded-lg hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                title={busy ? '实例正在运行或启动中，退出游戏后才能移入回收站' : '移入实例回收站'}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -561,7 +608,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           {/* Primary Launch Action */}
           <button
             onClick={() => state === 'installed' ? onLaunchInstance(inst) : onRetryInstall(inst)}
-            disabled={state === 'installing' || locallyLaunching}
+            disabled={primaryDisabled}
+            title={primaryTitle}
             className="px-3.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-neutral-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
@@ -582,14 +630,16 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     );
   }
 
-  /** 批量修改前固定本次 ID 快照；结束后清空选择，逐项结果由上层提示。 */
+  /** 批量修改前固定本次 ID 快照；仅在上层明确返回成功时清空选择，失败保留以便重试。 */
   async function runBatchUpdate(patch: { partition?: string; isFavorite?: boolean }) {
     const ids = Array.from(batchSelectedIds);
     if (ids.length === 0 || batchBusy) return;
     setBatchBusy(true);
     try {
-      await onBatchUpdate(ids, patch);
-      setBatchSelectedIds(new Set());
+      const succeeded = await onBatchUpdate(ids, patch);
+      if (succeeded) setBatchSelectedIds(new Set());
+    } catch {
+      // 错误提示由上层负责；这里保留选择，允许用户调整后重试。
     } finally {
       setBatchBusy(false);
     }
@@ -733,7 +783,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                     {memoryDisplay.followsGlobal && memoryDisplay.known && <span className="ml-1 text-slate-400">（全局）</span>}
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap text-slate-600 dark:text-neutral-300">
-                    {inst.javaVersion.split(' ')[0]} {inst.javaVersion.split(' ')[1]}
+                    {formatJavaRequirement(inst.javaVersion)}
                   </td>
                   <td className="px-3 py-2.5">
                     <div className="flex items-center justify-end gap-1.5">

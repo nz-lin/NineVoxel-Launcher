@@ -78,6 +78,8 @@ export function useAccounts(): AccountsController {
       setProviders(nextProviders)
       setAccounts(list.accounts ?? [])
       setSelectedAccountId(list.selectedAccountId ?? '')
+      // 成功刷新后清除上一次残留的错误，避免旧提示一直挂在界面上。
+      setError(null)
     } catch (cause) {
       if (mountedRef.current) {
         setError(toAppError(cause))
@@ -129,6 +131,7 @@ export function useAccounts(): AccountsController {
         return
       }
       applySession(next)
+      setError(null)
       if (next.state === 'succeeded') {
         await reload(true)
       }

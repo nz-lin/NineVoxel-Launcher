@@ -18,6 +18,11 @@ const ACTIVE_STATES: ReadonlySet<LaunchState> = new Set([
   'stopping',
 ])
 
+/** 是否为进行中的启动/运行状态；空状态（从未启动的零值快照）不算活动。 */
+export function isLaunchActiveState(state: LaunchState | undefined): boolean {
+  return state !== undefined && ACTIVE_STATES.has(state)
+}
+
 /** Map the backend state machine to the small set of launch-page phases. */
 export function toLaunchPhase(state: LaunchState | undefined): LaunchPhase {
   switch (state) {
@@ -44,6 +49,8 @@ export interface LaunchProcessState {
   phase: LaunchPhase
   loading: boolean
   error: string | null
+  /** error 所属实例；空串表示与实例无关（状态快照读取失败等全局错误）。 */
+  errorInstanceId: string
   start: (instanceId: string, accountId?: string) => Promise<LaunchStatus>
   stop: (force?: boolean) => Promise<LaunchStatus>
   refresh: () => Promise<void>
@@ -102,6 +109,7 @@ export function useLaunchProcess(): LaunchProcessState {
   const [status, setStatus] = useState<LaunchStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [launchError, setLaunchError] = useState<string | null>(null)
+  const [launchErrorInstanceId, setLaunchErrorInstanceId] = useState('')
   const [statusError, setStatusError] = useState<string | null>(null)
   const statusRef = useRef<LaunchStatus | null>(null)
   const mountedRef = useRef(false)
@@ -115,6 +123,7 @@ export function useLaunchProcess(): LaunchProcessState {
       const key = failureNoticeKey(next)
       if (dismissedNoticeKeyRef.current !== key) {
         const baseMessage = failureNoticeMessage(next)
+        setLaunchErrorInstanceId(next.instanceId)
         setLaunchError(baseMessage)
         if (next.outcome === 'crashed' && !next.errorMessage.trim()) {
           // 异常退出的原因通常只在日志尾部：异步读取一小段日志做轻量识别，
@@ -131,6 +140,7 @@ export function useLaunchProcess(): LaunchProcessState {
     } else if (ACTIVE_STATES.has(next.state)) {
       // 新一轮启动已经进入活动状态，旧的启动错误不再是当前状态。
       setLaunchError(null)
+      setLaunchErrorInstanceId('')
     }
   }, [])
 
@@ -178,6 +188,7 @@ export function useLaunchProcess(): LaunchProcessState {
 
   const start = useCallback(async (instanceId: string, accountId = ''): Promise<LaunchStatus> => {
     setLaunchError(null)
+    setLaunchErrorInstanceId('')
     setStatusError(null)
     dismissedNoticeKeyRef.current = ''
     setLoading(true)
@@ -191,7 +202,10 @@ export function useLaunchProcess(): LaunchProcessState {
       })
     } catch (cause) {
       const appError = toAppError(cause)
-      if (mountedRef.current) setLaunchError(appError.message)
+      if (mountedRef.current) {
+        setLaunchErrorInstanceId(instanceId)
+        setLaunchError(appError.message)
+      }
       throw appError
     } finally {
       if (mountedRef.current) setLoading(false)
@@ -237,7 +251,10 @@ export function useLaunchProcess(): LaunchProcessState {
       return next
     } catch (cause) {
       const appError = toAppError(cause)
-      if (mountedRef.current) setLaunchError(appError.message)
+      if (mountedRef.current) {
+        setLaunchErrorInstanceId(statusRef.current?.instanceId ?? '')
+        setLaunchError(appError.message)
+      }
       throw appError
     }
   }, [applyStatus])
@@ -248,6 +265,7 @@ export function useLaunchProcess(): LaunchProcessState {
       dismissedNoticeKeyRef.current = failureNoticeKey(current)
     }
     setLaunchError(null)
+    setLaunchErrorInstanceId('')
     setStatusError(null)
   }, [])
 
@@ -256,6 +274,7 @@ export function useLaunchProcess(): LaunchProcessState {
     phase: toLaunchPhase(status?.state),
     loading,
     error: launchError ?? statusError,
+    errorInstanceId: launchError ? launchErrorInstanceId : '',
     start,
     stop,
     refresh,

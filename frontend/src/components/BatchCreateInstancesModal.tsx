@@ -56,6 +56,18 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
   const [error, setError] = useState<string | null>(null)
   const busy = resolving || creating
 
+  // 批量新建弹窗支持 Esc 关闭；解析或创建进行中忽略，避免中断提交。
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [busy, onClose])
+
   const loadCatalog = async () => {
     setCatalogLoading(true)
     setCatalogError(null)

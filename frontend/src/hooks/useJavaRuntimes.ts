@@ -75,8 +75,8 @@ export interface JavaRuntimesState {
   probedAtMs: number;
   /** 探测过程中的非致命告警。 */
   warnings: RuntimeProbeWarning[];
-  /** 重新读取（refresh 为 true 时绕过缓存重新扫盘）。 */
-  reload: (refresh?: boolean) => Promise<void>;
+  /** 重新读取（refresh 为 true 时绕过缓存重新扫盘）；返回本次是否完整成功。 */
+  reload: (refresh?: boolean) => Promise<boolean>;
   /** 选择要使用的运行时。 */
   selectRuntime: (runtimeId: string) => Promise<void>;
   /** 追加一个本机 Java 绑定；不会替换其他已绑定版本。 */
@@ -138,19 +138,21 @@ export function useJavaRuntimes(): JavaRuntimesState {
    *
    * @param refresh 为 true 时先绕过缓存重新探测，再读完整列表
    */
-  const reload = useCallback(async (refresh = false) => {
+  const reload = useCallback(async (refresh = false): Promise<boolean> => {
     setLoading(true);
     setError(null);
+    let probeErrorMessage: string | null = null;
     try {
       if (refresh) {
-        // 先刷新探测缓存。探测失败不影响列表：list() 仍能返回已安装项。
+        // 先刷新探测缓存。探测失败不影响列表：list() 仍能返回已安装项，
+        // 但必须把探测失败作为错误反馈给调用方，不能假报成功。
         try {
           const probe = await runtimeService.detect(true);
-          if (cancelledRef.current) return;
+          if (cancelledRef.current) return false;
           setProbedAtMs(probe.probedAtMs);
           setWarnings(probe.warnings);
-        } catch {
-          // 探测失败时保留上一次的探测时间与告警，由下面的 list() 兜底。
+        } catch (cause) {
+          probeErrorMessage = errorMessage(cause);
         }
       }
 
@@ -158,18 +160,22 @@ export function useJavaRuntimes(): JavaRuntimesState {
       // 自己安装的运行时**。此前 refresh 分支直接拿 detect 的结果覆盖列表，
       // 导致安装完成后（或点「重新探测」）已安装项全部消失，只剩手动指定的那个。
       const list = await runtimeService.list();
-      if (cancelledRef.current) return;
+      if (cancelledRef.current) return false;
       setRuntimes(list.items.map(toDesignRuntime));
       setSelectedRuntimeId(list.selectedRuntimeId);
       if (!refresh) {
         // 首次进入只读缓存，探测时间未知，记录的是本次读取的时刻。
         setProbedAtMs(Date.now());
         setWarnings([]);
+      } else if (probeErrorMessage) {
+        setError(`重新探测 Java 失败：${probeErrorMessage}`);
       }
+      return probeErrorMessage === null;
     } catch (cause) {
-      if (cancelledRef.current) return;
+      if (cancelledRef.current) return false;
       const message = errorMessage(cause);
       setError(message);
+      return false;
     } finally {
       if (!cancelledRef.current) setLoading(false);
     }

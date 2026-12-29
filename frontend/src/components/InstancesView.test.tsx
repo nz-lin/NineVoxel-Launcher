@@ -43,12 +43,12 @@ function renderInstances(overrides: {
   instances?: Instance[]
   currentInstanceId?: string
   activeLaunchInstanceId?: string
-  onBatchUpdate?: (ids: string[], patch: { partition?: string; isFavorite?: boolean }) => Promise<void>
+  onBatchUpdate?: (ids: string[], patch: { partition?: string; isFavorite?: boolean }) => Promise<boolean>
   onBatchDelete?: (ids: string[]) => void
   onLaunchInstance?: (instance: Instance) => void
   onOpenBatchCreateModal?: () => void
 } = {}) {
-  const onBatchUpdate = overrides.onBatchUpdate ?? vi.fn().mockResolvedValue(undefined)
+  const onBatchUpdate = overrides.onBatchUpdate ?? vi.fn().mockResolvedValue(true)
   const onBatchDelete = overrides.onBatchDelete ?? vi.fn()
   const onLaunchInstance = overrides.onLaunchInstance ?? vi.fn()
   const onOpenBatchCreateModal = overrides.onOpenBatchCreateModal ?? vi.fn()
@@ -166,14 +166,25 @@ describe('InstancesView 表格视图与批量管理', () => {
     expect(screen.queryByText('1.11.2 · 原版')).toBeNull()
   })
 
-  it('批量移入回收站把选中 ID 交给上层确认，不在表格组件内直接删除', () => {
+  it('批量移入回收站把选中 ID 交给上层确认，确认前保留选择以便取消后继续操作', () => {
     const { onBatchDelete } = renderInstances()
     fireEvent.click(screen.getByRole('button', { name: '表格视图' }))
     fireEvent.click(screen.getByLabelText('选择实例 实例 B'))
     fireEvent.click(screen.getByLabelText('选择实例 实例 C'))
     fireEvent.click(screen.getByRole('button', { name: '移入回收站' }))
     expect(onBatchDelete).toHaveBeenCalledWith(['inst-b', 'inst-c'])
-    expect(screen.getByText('已选 0 个实例')).toBeTruthy()
+    expect(screen.getByText('已选 2 个实例')).toBeTruthy()
+  })
+
+  it('批量修改失败时保留选择，便于用户重试', async () => {
+    const { onBatchUpdate } = renderInstances({
+      onBatchUpdate: vi.fn().mockResolvedValue(false),
+    })
+    fireEvent.click(screen.getByRole('button', { name: '表格视图' }))
+    fireEvent.click(screen.getByLabelText('选择实例 实例 B'))
+    fireEvent.click(screen.getByRole('button', { name: '批量收藏' }))
+    await waitFor(() => expect(onBatchUpdate).toHaveBeenCalledWith(['inst-b'], { isFavorite: true }))
+    await waitFor(() => expect(screen.getByText('已选 1 个实例')).toBeTruthy())
   })
 
   it('版本实例页提供独立的批量新建入口，不误触发单个新建', () => {

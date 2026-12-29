@@ -1,5 +1,5 @@
 import { errorMessage } from '../services/errors'
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -138,6 +138,8 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
   const [error, setError] = useState<string | null>(null);
   const [installingIds, setInstallingIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  /** 搜索条件版本号：切换实例/类别/搜索词后，旧请求的结果一律丢弃。 */
+  const searchTokenRef = useRef(0);
   /** 当前实例的内容安装任务：事件驱动更新，活动期间低频补偿轮询。 */
   const { tasks, followTask, cancelTask } = useContentTasks(currentInstance.id);
 
@@ -149,11 +151,13 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
 
   useEffect(() => {
     let active = true;
+    const token = ++searchTokenRef.current;
     setSearching(true);
     setError(null);
     setNotice((current) => (current?.type === 'error' ? null : current));
     setHits([]);
     setTotalHits(0);
+    setLoadingMore(false);
     const timer = window.setTimeout(() => {
       void (async () => {
         try {
@@ -166,7 +170,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
             limit: PAGE_SIZE,
             offset: 0,
           });
-          if (!active) return;
+          if (!active || searchTokenRef.current !== token) return;
           setHits(result.hits);
           setTotalHits(result.totalHits);
         } catch (cause) {
@@ -200,6 +204,8 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
 
   const loadMore = async () => {
     if (loadingMore || searching || hits.length >= totalHits) return;
+    // 记录发起时的搜索版本：返回时若实例或筛选条件已变化，结果直接丢弃，避免串列表。
+    const token = searchTokenRef.current;
     setLoadingMore(true);
     setError(null);
     try {
@@ -212,6 +218,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
         limit: PAGE_SIZE,
         offset: hits.length,
       });
+      if (searchTokenRef.current !== token) return;
       // 追加时按 projectId 去重，避免上游分页边界出现重复项目。
       setHits((previous) => {
         const seen = new Set(previous.map((item) => item.projectId));
@@ -219,9 +226,10 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
       });
       setTotalHits(result.totalHits);
     } catch (cause) {
+      if (searchTokenRef.current !== token) return;
       setError(errorMessage(cause));
     } finally {
-      setLoadingMore(false);
+      if (searchTokenRef.current === token) setLoadingMore(false);
     }
   };
 
@@ -533,7 +541,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
                           className="px-1.5 py-0.5 rounded font-mono font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400"
                           title={hit.compatibilityNote}
                         >
-                          需先安装模组加载器
+                          不兼容当前实例
                         </span>
                       )}
                       {categoriesShown.map((tag) => (

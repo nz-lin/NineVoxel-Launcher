@@ -215,6 +215,19 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
 
   // 提前返回必须在所有 hooks 之后：否则弹窗开合会改变 hook 调用数量，
   // React 会抛出「Rendered more hooks than during the previous render」。
+  // 账号管理弹窗支持 Esc 关闭。
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   // ===== 派生状态（不调用任何 hook）=====
@@ -644,7 +657,6 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
     const state = session.state;
     const statusLabel = loginStateLabel(state);
     const terminal = isLoginTerminal(state);
-    const pollSeconds = session.challenge?.intervalSeconds ?? 0;
     const expiresAtMs = session.challenge?.expiresAtMs ?? 0;
     const remainingMs = expiresAtMs > 0 ? expiresAtMs - nowMs : 0;
 
@@ -771,9 +783,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
                 className="w-3.5 h-3.5 animate-spin text-emerald-500 dark:text-emerald-400"
                 aria-hidden="true"
               />
-              正在等待浏览器授权结果
-              {pollSeconds > 0 ? `（约 ${pollSeconds} 秒轮询一次）` : ''}
-              ，无需手动刷新
+              正在等待浏览器授权结果，无需手动刷新
             </p>
           </div>
         );
@@ -862,9 +872,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
               className="w-3.5 h-3.5 animate-spin text-emerald-500 dark:text-emerald-400"
               aria-hidden="true"
             />
-            正在轮询授权结果
-            {pollSeconds > 0 ? `（约 ${pollSeconds} 秒一次）` : ''}
-            ，无需手动刷新
+            正在等待授权结果，无需手动刷新
           </p>
 
           <button
@@ -1114,51 +1122,6 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
     );
   };
 
-  /** 未实现的来源：始终以禁用卡片展示，避免用户以为「点了没反应」。 */
-  const renderComingSoonProviders = () => {
-    const pendingProviders = controller.providers.filter(
-      (provider) => !provider.implemented,
-    );
-    if (pendingProviders.length === 0) {
-      return null;
-    }
-    return (
-      <div className="space-y-2">
-        {pendingProviders.map((provider) => {
-          const kind = isAccountKind(provider.kind) ? provider.kind : null;
-          const message =
-            kind === 'ninevoxel'
-              ? 'Ninevoxel 账号服务即将上线'
-              : `${provider.displayName} 即将上线`;
-          return (
-            <div
-              key={provider.kind}
-              aria-disabled="true"
-              className="p-3 rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5 space-y-1"
-            >
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <ProviderIcon
-                  kind={kind}
-                  className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"
-                />
-                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                  {message}
-                </span>
-                <span className="text-[9px] font-mono px-1 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                  即将上线
-                </span>
-              </div>
-              <p className="text-[10px] text-slate-500 dark:text-neutral-400 leading-relaxed">
-                {(provider.description || message).replace(/[；;。.]+$/, '')}
-                ；后端已登记该来源，但登录流程尚未实现，界面不会发起任何模拟登录。
-              </p>
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
-
   const renderAddForm = () => {
     if (controller.providers.length === 0) {
       return (
@@ -1196,7 +1159,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
             Ninevoxel 账号服务即将上线
           </div>
           <p className="text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">
-            后端已登记该来源但尚未实现登录流程，界面不会在此发起任何模拟登录。
+            该账号来源尚未开放登录，请选择其他账号来源。
           </p>
         </div>
       );
@@ -1215,9 +1178,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
                 使用 Microsoft 账号登录
               </div>
               <p className="text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">
-                默认使用浏览器授权（PKCE + 本地回环）：点击主按钮后启动器会自动打开系统浏览器，
-                完成登录后自动返回本启动器。若浏览器无法打开或授权失败，可改用设备码登录。
-                账号密码只在微软官方页面输入，不经过本启动器。
+                默认使用浏览器授权：点击主按钮后启动器会自动打开系统浏览器，完成登录后自动返回本启动器。若浏览器无法打开或授权失败，可改用设备码登录。账号密码只在微软官方页面输入，不经过本启动器。
               </p>
             </div>
           </div>
@@ -1255,7 +1216,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
           </button>
 
           <p className="text-[10px] text-slate-500 dark:text-neutral-500 leading-relaxed">
-            授权地址与设备码全部来自后端真实响应；授权成功后账号会自动加入左侧列表。
+            授权成功后账号会自动加入左侧列表。
           </p>
         </div>
       );
@@ -1672,7 +1633,6 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
             <div className="flex-1 min-h-0 overflow-y-auto px-5 py-3 space-y-3">
               {controller.providers.length > 0 && renderProviderTabs()}
               {kindLogin ? renderLoginFlow(kindLogin) : renderAddForm()}
-              {renderComingSoonProviders()}
             </div>
           </section>
         </div>

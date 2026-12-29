@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertCircle, ArchiveRestore, HardDrive, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
 import type { InstanceTrashItem } from '../types/launcher';
 import { useInstanceTrash } from '../hooks/useInstanceTrash';
@@ -32,6 +32,19 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
   const trash = useInstanceTrash(isOpen);
   const [pending, setPending] = useState<PendingAction | null>(null);
 
+  // 回收站弹窗支持 Esc 关闭；确认框打开时由其自身处理 Esc，避免同时关闭两层。
+  useEffect(() => {
+    if (!isOpen || pending) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, pending, onClose]);
+
   const restore = async (item: InstanceTrashItem) => {
     try {
       await trash.restore(item.trashId);
@@ -59,7 +72,7 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
   return (
     <>
       <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 dark:bg-black/75 backdrop-blur-sm">
-        <div className="w-full max-w-3xl h-[640px] max-h-[86vh] flex flex-col bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl overflow-hidden">
+        <div role="dialog" aria-modal="true" aria-label="实例回收站" className="w-full max-w-3xl h-[640px] max-h-[86vh] flex flex-col bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl overflow-hidden">
           <div className="px-5 py-4 flex items-start justify-between gap-4 border-b border-slate-200 dark:border-neutral-800">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">

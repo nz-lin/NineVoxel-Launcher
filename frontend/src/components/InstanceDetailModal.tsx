@@ -53,6 +53,10 @@ interface InstanceDetailModalProps {
   defaultGroup: string;
   /** 跳转到模组工坊并预选内容类别。 */
   onOpenContentHub: (kind: ContentKind) => void;
+  /** 该实例是否正在运行或启动中；运行期间所有写入入口必须在前端直接禁用。 */
+  running?: boolean;
+  /** 物理内存总量（MB），用于给实例自定义内存封顶；未知时不做物理上限约束。 */
+  totalMemoryMb?: number;
 }
 
 /** 把后端返回的字节数格式化为适合列表展示的紧凑单位。 */
@@ -137,7 +141,9 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   javaRuntimes,
   groups,
   defaultGroup,
-  onOpenContentHub
+  onOpenContentHub,
+  running = false,
+  totalMemoryMb
 }) => {
   const [activeTab, setActiveTab] = useState<'loaders' | 'mods' | 'shaders' | 'resourcepacks' | 'saves' | 'patch' | 'settings'>('settings');
 
@@ -146,6 +152,18 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   const [favorite, setFavorite] = useState(instance.isFavorite);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  // 详情弹窗支持 Esc 关闭；保存过程中忽略，避免中断提交。
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, saving]);
 
   // Instance State
   const [currentLoader, setCurrentLoader] = useState<LoaderType>(instance.loader);
@@ -595,11 +613,25 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   };
 
   // --- Save / Persist All Changes ---
+  /** 实例自定义内存上限：物理内存已知时向下取整到 GB，未知时保留宽松上限。 */
+  const memoryUpperMb = totalMemoryMb && totalMemoryMb > 0
+    ? Math.max(2048, Math.floor(totalMemoryMb / 1024) * 1024)
+    : 1048576;
+  const memorySliderMax = Math.max(2048, Math.min(memoryUpperMb, Math.max(65536, memoryMb)));
+
   const handleSaveAll = async () => {
-    if (saving) return;
+    if (saving || running) return;
     const parsedMemory = Number(memoryDraft);
-    if (memoryMode === 'custom' && (!Number.isInteger(parsedMemory) || parsedMemory < 512 || parsedMemory > 1048576)) {
-      setSaveError('请输入 512–1048576 MB 之间的整数。');
+    if (memoryMode === 'custom' && (!Number.isInteger(parsedMemory) || parsedMemory < 512 || parsedMemory > memoryUpperMb)) {
+      setSaveError(`请输入 512–${memoryUpperMb} MB 之间的整数。`);
+      return;
+    }
+    if (javaMode === 'custom' && !selectedJavaPath.trim()) {
+      setSaveError('选择“指定路径”时，请先选择 Java 可执行文件。');
+      return;
+    }
+    if (javaMode === 'managed' && !selectedJavaRuntimeId.trim()) {
+      setSaveError('选择“运行时”时，请先选择一个 Java 运行时。');
       return;
     }
     setSaving(true);
@@ -643,7 +675,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-4xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden">
+      <div className="w-full max-w-4xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden" role="dialog" aria-modal="true" aria-label={`实例详情：${instance.name}`}>
         {/* Header */}
         <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/70">
           <div className="flex items-center gap-3">
@@ -655,7 +687,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   {loaderDisplayName(currentLoader)}{currentLoader !== 'vanilla' && loaderVersion ? ` ${loaderVersion}` : ''}
                 </span>
                 <span className="text-[10px] bg-slate-200 dark:bg-neutral-800 text-slate-700 dark:text-neutral-400 px-2 py-0.5 rounded font-medium">
-                  分区: {partitionName}
+                  分组: {partitionName}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 font-mono flex items-center gap-2">
@@ -720,8 +752,15 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
           })}
         </div>
 
-        {/* Tab Body */}
+        {/* Tab Body：运行中整体禁用其中的按钮与输入控件，避免点击后才被后端拒绝 */}
         <div className="p-6 flex-1 overflow-y-auto">
+          <fieldset disabled={running} className="contents">
+          {running && (
+            <div role="alert" className="mb-4 flex items-start gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>实例正在运行，退出游戏后才能修改内容。</span>
+            </div>
+          )}
           {contentTabs.has(activeTab) && contentError && (
             <div role="alert" className="mb-4 flex items-center justify-between gap-3 p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">
               <span className="flex items-start gap-2"><AlertTriangle className="w-4 h-4 shrink-0" /><span>读取实例内容失败：{contentError}</span></span>
@@ -766,7 +805,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   <button
                     type="button"
                     onClick={handleVerifyAndRepair}
-                    disabled={repairBusy}
+                    disabled={repairBusy || running}
                     className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs transition-colors cursor-pointer"
                   >
                     {repairBusy ? '处理中…' : '校验并修复'}
@@ -857,7 +896,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
                 {(instance.verificationStatus === 'damaged' || instance.verificationStatus === 'incomplete') && !instance.verificationInProgress && (
                   <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300" role="alert">
-                    核心核验发现 {Math.max(instance.verificationProblemCount ?? 0, 1)} 个异常文件（{instance.verificationStatus === 'incomplete' ? '不完整' : '已损坏'}）。请执行「校验并修复」，无法恢复时重新安装。
+                    核心核验发现{(instance.verificationProblemCount ?? 0) > 0 ? ` ${instance.verificationProblemCount} 个异常文件` : '异常文件'}（{instance.verificationStatus === 'incomplete' ? '不完整' : '已损坏'}）。请执行「校验并修复」，无法恢复时重新安装。
                   </div>
                 )}
 
@@ -1465,7 +1504,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                       </button>
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-neutral-500">
-                      绝对路径只保存在后端，不会写入界面或日志。
+                      只记录所选文件的位置，启动时会自动使用该 Java。
                       {javaPickError && <span className="text-rose-500"> {javaPickError}</span>}
                     </p>
                   </>
@@ -1504,14 +1543,14 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                           type="number"
                           aria-label="实例最大内存（MB）"
                           min={512}
-                          max={1048576}
+                          max={memoryUpperMb}
                           step={1}
                           value={memoryDraft}
                           onChange={(event) => {
                             const raw = event.currentTarget.value;
                             setMemoryDraft(raw);
                             const value = Number(raw);
-                            if (Number.isInteger(value) && value >= 512 && value <= 1048576) setMemoryMb(value);
+                            if (Number.isInteger(value) && value >= 512 && value <= memoryUpperMb) setMemoryMb(value);
                           }}
                           className="w-28 px-2 py-1 rounded-lg bg-white dark:bg-neutral-900 border border-slate-300 dark:border-neutral-700 font-mono text-xs text-slate-800 dark:text-neutral-200"
                         />
@@ -1522,9 +1561,9 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                       type="range"
                       aria-label="调整实例内存"
                       min="512"
-                      max={Math.max(65536, memoryMb)}
+                      max={memorySliderMax}
                       step={1}
-                      value={memoryMb}
+                      value={Math.min(memoryMb, memorySliderMax)}
                       onChange={(e) => {
                         setMemoryDraft(e.currentTarget.value);
                         setMemoryMb(Number(e.currentTarget.value));
@@ -1556,7 +1595,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 </div>
                 {jvmMode === 'global' ? (
                   <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                    不添加额外的 JVM 参数。切换为自定义可为该实例追加参数。
+                    不添加额外的 JVM 参数，使用设置页配置的全局 JVM 预设；切换为自定义可为该实例追加参数。
                   </p>
                 ) : (
                   <textarea
@@ -1570,6 +1609,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
               </div>
             </div>
           )}
+        </fieldset>
         </div>
 
         {/* Footer */}
@@ -1592,11 +1632,12 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
             </button>
             <button
               onClick={handleSaveAll}
-              disabled={saving || !name.trim()}
-              className="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 active:scale-98 transition-all cursor-pointer"
+              disabled={saving || running || !name.trim()}
+              title={running ? '实例正在运行，退出游戏后才能保存修改' : undefined}
+              className="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 active:scale-98 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>{saving ? '保存中…' : '保存实例所有修改'}</span>
+              <span>{running ? '实例运行中' : saving ? '保存中…' : '保存实例所有修改'}</span>
             </button>
           </div>
         </div>

@@ -30,14 +30,14 @@ import {
 import type { ContentKind } from './types/content';
 import type { AccountView } from './types/account';
 import { ACCOUNT_KIND_LABELS } from './types/account';
-import { CheckCircle2, Coffee } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Coffee } from 'lucide-react';
 import { useAppRuntime } from './hooks/useAppRuntime';
 import { useLauncherSettings } from './hooks/useLauncherSettings';
 import { useJavaRuntimes } from './hooks/useJavaRuntimes';
 import { useDownloadTasks } from './hooks/useDownloadTasks';
 import { useInstances } from './hooks/useInstances';
 import { useInstanceGroups } from './hooks/useInstanceGroups';
-import { useLaunchProcess } from './hooks/useLaunchProcess';
+import { isLaunchActiveState, useLaunchProcess } from './hooks/useLaunchProcess';
 import { instanceService, type InstanceConfig } from './services/instance';
 import { launchInstanceFromMenu } from './services/instanceLaunch';
 import { useAccounts } from './hooks/useAccounts';
@@ -93,7 +93,6 @@ export default function App() {
   const instancesState = useInstances();
   const groupsState = useInstanceGroups();
   const instances = instancesState.instances;
-  const currentInstanceId = instancesState.selectedId;
   // 账号改为真实后端：列表、当前账号、登录流程全部来自 AccountService（凭证不出后端）。
   const accountsState = useAccounts();
   // 设置改为走后端持久化：主题与下载线路会真正写进设置库，其余字段仅本次运行有效。
@@ -107,6 +106,10 @@ export default function App() {
   const javaRuntimes = javaRuntimesState.runtimes;
   // 真实游戏进程：状态快照是唯一真相源，事件只推动刷新。
   const launchProcess = useLaunchProcess();
+  /** 是否处于活动启动流程或游戏运行中；终态（exited/failed/cancelled）与空状态不算运行。 */
+  // 必须按白名单活动状态判断：从未启动时后端返回零值快照（state 为空串），
+// 若用「非终态即活动」会把空状态误判为运行中，导致运行终端绿点常亮闪烁。
+  const launchActive = isLaunchActiveState(launchProcess.status?.state);
 
   // Synchronize documentElement class for Tailwind CSS v4 dark variant
   useEffect(() => {
@@ -162,13 +165,20 @@ export default function App() {
   const [trashOpen, setTrashOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
 
-  // Toast notification
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // Toast notification：区分成功与错误语义，并清理上一次定时器，避免旧定时器提前清掉新提示。
+  const [toast, setToast] = useState<{ message: string; tone: 'success' | 'error' } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === msg ? null : prev));
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
+  const showToast = (msg: string, tone: 'success' | 'error' = 'success') => {
+    setToast({ message: msg, tone });
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast((prev) => (prev?.message === msg ? null : prev));
     }, 2800);
   };
 
@@ -180,7 +190,7 @@ export default function App() {
    *
    * 用户取消对话框属正常路径，静默保持原值，不弹错误。
    */
-  const handleChooseJavaPath = async (): Promise<{ ok: boolean; message: string }> => {
+  const handleChooseJavaPath = async (): Promise<{ ok: boolean; canceled?: boolean; message: string }> => {
     let picked;
     try {
       picked = await pickJavaExecutable();
@@ -192,7 +202,8 @@ export default function App() {
     }
 
     if (picked.canceled) {
-      return { ok: true, message: '已取消选择，保持原有设置。' };
+      // 取消属于正常路径：用 canceled 显式区分，调用方不能把它当成「已补齐 Java」触发重试。
+      return { ok: true, canceled: true, message: '已取消选择，保持原有设置。' };
     }
     if (picked.errorCode) {
       return { ok: false, message: picked.errorMessage || `文件选择器不可用（${picked.errorCode}）` };
@@ -225,13 +236,24 @@ export default function App() {
     return { ok: true, message: `已添加 ${label}：${picked.javaDisplay || '本机 Java'}。可继续选择其他版本共存。` };
   };
 
-  const handleToggleTheme = () => {
+  const handleToggleTheme = async () => {
     const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
-    launcherSettings.updateSettings({ ...settings, theme: nextTheme });
+    const ok = await launcherSettings.updateSettings({ ...settings, theme: nextTheme });
+    if (!ok) {
+      const detail = launcherSettings.saveError || '主题写入失败';
+      showToast(`主题切换失败，已恢复原主题：${detail}`, 'error');
+      return;
+    }
     showToast(nextTheme === 'light' ? '已切换为明亮界面 (Light Theme)' : '已切换为暗黑界面 (Dark Theme)');
   };
 
-  const currentInstance = instances.find((i) => i.id === currentInstanceId) || instances[0];
+  const currentInstance = instances.find((i) => i.id === instancesState.selectedId) || instances[0];
+  // 选中 id 可能因删除/重载失效；对外一律使用实际回退后的实例 id，避免高亮与内容不一致。
+  const currentInstanceId = currentInstance?.id ?? '';
+  /** 最近一次启动状态所属实例：控制台标题与日志必须对齐同一实例，不能跟着当前选中实例跑。 */
+  const launchInstance = launchProcess.status?.instanceId
+    ? instances.find((item) => item.id === launchProcess.status?.instanceId)
+    : undefined;
   // 真实账号 → 旧展示模型；没有账号时显示「未登录」占位（不参与启动逻辑）。
   const currentAccount = useMemo(
     () => toDisplayAccount(accountsState.currentAccount),
@@ -239,7 +261,7 @@ export default function App() {
   );
 
   const reportError = (cause: unknown) => {
-    showToast(errorMessage(cause));
+    showToast(errorMessage(cause), 'error');
   };
 
   /**
@@ -320,9 +342,9 @@ export default function App() {
   };
 
   /** 对话框内「指定本机 Java」：成功即重试启动，失败把原因留在对话框里。 */
-  const handleChooseJavaForLaunch = async (): Promise<{ ok: boolean; message: string }> => {
+  const handleChooseJavaForLaunch = async (): Promise<{ ok: boolean; canceled?: boolean; message: string }> => {
     const result = await handleChooseJavaPath();
-    if (result.ok) {
+    if (result.ok && !result.canceled) {
       await retryPendingJavaLaunch();
     }
     return result;
@@ -403,7 +425,7 @@ export default function App() {
    */
   const handleLaunchFromInstanceMenu = async (inst: Instance) => {
     try {
-      await launchInstanceFromMenu(inst, instancesState.selectedId, instancesState.select, startInstanceGame);
+      await launchInstanceFromMenu(inst, currentInstanceId, instancesState.select, startInstanceGame);
     } catch (cause) {
       reportError(cause);
     }
@@ -481,13 +503,15 @@ export default function App() {
   const handleBatchUpdateInstances = async (
     instanceIds: string[],
     patch: { partition?: string; isFavorite?: boolean },
-  ) => {
+  ): Promise<boolean> => {
     try {
       const result = await instanceService.batchUpdate(instanceIds, patch);
       await instancesState.reload();
       showBatchResult('批量修改', result);
+      return true;
     } catch (cause) {
       reportError(cause);
+      return false;
     }
   };
 
@@ -568,6 +592,10 @@ export default function App() {
       void runtimeService.openRuntimeFolder().catch(reportError);
       return;
     }
+    if (folderPathOrId === 'Ninevoxel/data') {
+      void runtimeService.openDataFolder().catch(reportError);
+      return;
+    }
     const inst = instances.find(item => item.id === folderPathOrId || item.folderPath === folderPathOrId);
     if (inst) { void instanceService.openFolder(inst.id).catch(reportError); }
     else { showToast('此目录的打开入口尚未接入。'); }
@@ -605,7 +633,7 @@ export default function App() {
           return;
         }
         const message = errorMessage(cause);
-        showToast(`下载失败：${message}`);
+        showToast(`下载失败：${message}`, 'error');
       }
     })();
   };
@@ -639,7 +667,7 @@ export default function App() {
         void javaRuntimesState.reload(false);
       } catch (cause) {
         const message = errorMessage(cause);
-        showToast(`删除失败：${message}`);
+        showToast(`删除失败：${message}`, 'error');
       }
     })();
   };
@@ -651,7 +679,7 @@ export default function App() {
         await javaRuntimesState.removeLocalRuntime(id);
         showToast('已移除本机 Java 绑定');
       } catch (cause) {
-        showToast(`移除失败：${errorMessage(cause)}`);
+        showToast(`移除失败：${errorMessage(cause)}`, 'error');
       }
     })();
   };
@@ -711,6 +739,7 @@ export default function App() {
           currentAccount={currentAccount}
           onOpenAccountModal={() => setAccountModalOpen(true)}
           activeInstance={currentInstance}
+          consoleRunning={launchActive}
           instanceCount={instances.length}
           sourceMode={appRuntime.snapshot?.downloadSourceMode ?? null}
         />
@@ -740,7 +769,11 @@ export default function App() {
               onForceStopGame={() => setPendingForceStop(true)}
               launchState={launchProcess.status?.state ?? ''}
               launchInstanceId={launchProcess.status?.instanceId ?? ''}
-              launchError={launchProcess.error}
+              launchError={
+                launchProcess.errorInstanceId && launchProcess.errorInstanceId !== currentInstance.id
+                  ? null
+                  : launchProcess.error
+              }
               onDismissLaunchError={launchProcess.dismissError}
               onRepairInstance={(inst) => setDetailInstance(inst)}
               onNavigateTab={(tab) => {
@@ -756,11 +789,7 @@ export default function App() {
             <InstancesView
               instances={instances}
               currentInstanceId={currentInstanceId}
-              activeLaunchInstanceId={
-                launchProcess.status && !['exited', 'failed', 'cancelled'].includes(launchProcess.status.state)
-                  ? launchProcess.status.instanceId
-                  : ''
-              }
+              activeLaunchInstanceId={launchActive ? (launchProcess.status?.instanceId ?? '') : ''}
               globalMemoryMb={settings.maxMemoryMb}
               onSelectCurrent={handleSelectInstance}
               onLaunchInstance={(inst) => {
@@ -787,6 +816,7 @@ export default function App() {
 
           {currentTab === 'mods' && currentInstance && (
             <ModsHubView
+              key={currentInstance.id}
               currentInstance={currentInstance}
               initialKind={hubKind}
             />
@@ -794,8 +824,9 @@ export default function App() {
 
           {currentTab === 'console' && currentInstance && (
             <ConsoleView
-              currentInstance={currentInstance}
+              currentInstance={launchInstance ?? currentInstance}
               launchId={launchProcess.status?.launchId ?? ''}
+              isRunning={launchActive}
             />
           )}
 
@@ -846,6 +877,7 @@ export default function App() {
               onOpenFolder={handleOpenFolder}
               totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
               selectedInstanceId={currentInstanceId}
+              selectedInstanceName={currentInstance?.name}
             />
           )}
         </main>
@@ -889,6 +921,8 @@ export default function App() {
           groups={groupsState.groups}
           defaultGroup={groupsState.defaultGroup}
           onOpenContentHub={handleOpenContentHub}
+          running={launchActive && launchProcess.status?.instanceId === detailInstance.id}
+          totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
         />
       )}
 
@@ -908,6 +942,10 @@ export default function App() {
         selectedRuntimeId={javaRuntimesState.selectedRuntimeId}
         onSelectRuntime={javaRuntimesState.selectRuntime}
         onReload={() => javaRuntimesState.reload(true)}
+        loading={javaRuntimesState.loading}
+        error={javaRuntimesState.error}
+        warnings={javaRuntimesState.warnings}
+        probedAtMs={javaRuntimesState.probedAtMs}
         onChooseJavaPath={handleChooseJavaPath}
         onRemoveLocalRuntime={handleRemoveLocalRuntime}
         installProgress={javaRuntimesState.installProgress}
@@ -1002,10 +1040,20 @@ export default function App() {
       />
 
       {/* Floating Toast Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 text-slate-800 dark:text-neutral-100 px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom-3 duration-200">
-          <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400 shrink-0" />
-          <span className="font-medium">{toastMessage}</span>
+      {toast && (
+        <div
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          aria-live={toast.tone === 'error' ? 'assertive' : 'polite'}
+          className={`fixed bottom-6 right-6 z-50 bg-white dark:bg-neutral-900 border text-slate-800 dark:text-neutral-100 px-4 py-2.5 rounded-xl shadow-2xl flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom-3 duration-200 ${
+            toast.tone === 'error'
+              ? 'border-rose-300 dark:border-rose-700'
+              : 'border-slate-200 dark:border-neutral-700/80'
+          }`}
+        >
+          {toast.tone === 'error'
+            ? <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
+            : <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400 shrink-0" />}
+          <span className="font-medium">{toast.message}</span>
         </div>
       )}
     </div>

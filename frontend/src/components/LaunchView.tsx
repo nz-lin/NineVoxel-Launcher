@@ -1,5 +1,6 @@
 import ninevoxelHero from '../assets/images/ninevoxel_hero_bg_1793533498523.jpg';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { formatJavaRequirement } from '../utils/javaRequirement';
 import {
   Play,
   CheckCircle2,
@@ -103,6 +104,26 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
   onRepairInstance
 }) => {
   const [selectorOpen, setSelectorOpen] = useState(false);
+  const selectorRef = useRef<HTMLDivElement>(null);
+
+  // 下拉选择器支持 Esc 与点击外部关闭，避免只能再次点击触发按钮收起。
+  useEffect(() => {
+    if (!selectorOpen) return undefined;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (selectorRef.current && !selectorRef.current.contains(event.target as Node)) {
+        setSelectorOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelectorOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [selectorOpen]);
 
   // 实例跟随全局内存时 memoryMb 为 0，显示全局值并标注来源。
   const memoryDisplay = resolveMemoryDisplay({
@@ -219,10 +240,13 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
 
         {/* Top Floating Selector Overlay */}
         <div className="absolute top-5 left-8 z-30">
-          <div className="relative">
+          <div ref={selectorRef} className="relative">
             <button
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded={selectorOpen}
               onClick={() => setSelectorOpen(!selectorOpen)}
-              className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-white/90 dark:bg-neutral-900/80 hover:bg-white dark:hover:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 backdrop-blur-md text-xs text-slate-800 dark:text-neutral-200 transition-all shadow-md group cursor-pointer"
+              className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-white/90 dark:bg-neutral-900/80 hover:bg-white dark:hover:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 backdrop-blur-md text-xs text-slate-800 dark:text-neutral-200 transition-all shadow-md group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
             >
               <span className="text-base">{currentInstance.icon}</span>
               <span className="font-semibold text-slate-900 dark:text-neutral-100">{currentInstance.name}</span>
@@ -305,7 +329,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
 
             {/* Micro spec tags */}
             <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-neutral-300">
-                <span className="text-neutral-100 font-medium" title="该版本声明的 Java 大版本要求">Java 要求: {currentInstance.javaVersion.split(' ')[0]} {currentInstance.javaVersion.split(' ')[1]}</span>
+                <span className="text-neutral-100 font-medium" title="该版本声明的 Java 大版本要求">Java 要求: {formatJavaRequirement(currentInstance.javaVersion)}</span>
               <span>/</span>
               <span className="text-neutral-100 font-medium">
                 内存: {formatMemoryDisplay(memoryDisplay)}
@@ -435,14 +459,14 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             {needsRepair && (
               <p role="alert" className="max-w-sm text-right text-[11px] text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
                 核心文件{installState === 'incomplete' ? '不完整' : '已损坏'}
-                （{Math.max(currentInstance.verificationProblemCount ?? 0, 1)} 个异常）。请到实例详情执行「校验并修复」，或重新安装。
+                {(currentInstance.verificationProblemCount ?? 0) > 0 ? `（${currentInstance.verificationProblemCount} 个异常）` : ''}。请到实例详情执行「校验并修复」，或重新安装。
               </p>
             )}
 
             <div className="text-[11px] text-neutral-300 dark:text-neutral-400 flex items-center gap-1.5 drop-shadow-xs">
               <span>登录身份:</span>
               <span className="font-semibold text-white dark:text-neutral-200">{currentAccount.username}</span>
-              <span className="text-neutral-300 dark:text-neutral-500">({currentAccount.type === 'microsoft' ? '微软' : '离线'})</span>
+              <span className="text-neutral-300 dark:text-neutral-500">({currentAccount.type === 'microsoft' ? '微软' : currentAccount.type === 'third_party' ? '第三方账号' : '离线'})</span>
             </div>
           </div>
         </div>
@@ -471,8 +495,17 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
               return (
                 <div
                   key={inst.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSelected}
                   onClick={() => onSelectInstance(inst)}
-                  className={`p-3.5 rounded-xl border transition-all cursor-pointer text-left flex flex-col justify-between ${
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      onSelectInstance(inst);
+                    }
+                  }}
+                  className={`p-3.5 rounded-xl border transition-all cursor-pointer text-left flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                     isSelected
                       ? 'bg-white dark:bg-neutral-900 border-emerald-500/60 shadow-md shadow-emerald-500/10'
                       : 'bg-white/80 dark:bg-neutral-900/40 hover:bg-white dark:hover:bg-neutral-900/80 border-slate-200 dark:border-neutral-800/80 hover:border-slate-300 dark:hover:border-neutral-700 shadow-xs'
@@ -545,7 +578,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                 <div>
                   <div className="font-semibold text-slate-900 dark:text-neutral-200">内存与 Java 设置</div>
                   <div className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">
-                    全局默认最大内存与 Java 路径会真实保存并在启动时读取；实例可在详情页单独覆盖。
+                    全局默认内存与 Java 设置会保存并在启动时生效，实例可在详情页单独覆盖。
                   </div>
                 </div>
               </div>
@@ -557,7 +590,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                 <div>
                   <div className="font-semibold text-slate-900 dark:text-neutral-200">光影包兼容性</div>
                   <div className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">
-                    光影能否生效取决于游戏版本、加载器与显卡驱动；启动器不会伪造硬件检测结果，请安装后进入游戏验证。
+                    光影效果取决于游戏版本、加载器与显卡驱动，请安装后进入游戏验证。
                   </div>
                 </div>
               </div>

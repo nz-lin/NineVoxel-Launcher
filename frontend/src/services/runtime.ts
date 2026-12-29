@@ -65,6 +65,9 @@ export interface RuntimeBindingsApi {
   /** 对应 RuntimeService.OpenRuntimeFolder。 */
   OpenRuntimeFolder: () => Promise<unknown>
 
+  /** 对应 RuntimeService.OpenDataFolder。 */
+  OpenDataFolder: () => Promise<unknown>
+
   /** 对应 RuntimeService.CancelRuntimeInstall（取消进行中的 Java 运行时安装）。 */
   CancelRuntimeInstall: (request: { taskId: string }) => Promise<unknown>
 }
@@ -103,6 +106,9 @@ export interface RuntimeService {
 
   /** 打开数据根下的 runtimes 目录。 */
   openRuntimeFolder: () => Promise<void>
+
+  /** 打开游戏数据根目录。 */
+  openDataFolder: () => Promise<void>
 
   /**
    * 取消进行中的 Java 运行时安装。
@@ -411,6 +417,11 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       await call(() => api.OpenRuntimeFolder(), () => undefined)
     },
 
+    /** 打开游戏数据根目录。 */
+    async openDataFolder(): Promise<void> {
+      await call(() => api.OpenDataFolder(), () => undefined)
+    },
+
     /** 取消进行中的 Java 运行时安装；失败转成 AppError 交由调用方提示。 */
     async cancelInstall(taskId: string): Promise<void> {
       if (taskId.trim() === '') {
@@ -526,6 +537,9 @@ const runtimeBindingsApi: RuntimeBindingsApi = {
 
   /** 对应 RuntimeService.OpenRuntimeFolder。 */
   OpenRuntimeFolder: () => RuntimeService.OpenRuntimeFolder(),
+
+  /** 对应 RuntimeService.OpenDataFolder。 */
+  OpenDataFolder: () => RuntimeService.OpenDataFolder(),
 
   /** 对应 RuntimeService.CancelRuntimeInstall；只搬运 taskId，取消结果由事件驱动。 */
   CancelRuntimeInstall: (request: { taskId: string }) =>

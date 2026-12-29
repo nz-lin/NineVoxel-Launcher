@@ -1,5 +1,5 @@
 import { errorMessage } from '../services/errors'
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AlertCircle, FolderPlus, Layers, Trash2, X } from 'lucide-react';
 import type { InstanceGroup } from '../types/launcher';
 import { AppSelect } from './AppSelect';
@@ -25,6 +25,18 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
   const [deleteTarget, setDeleteTarget] = useState<InstanceGroup | null>(null);
   const [moveTo, setMoveTo] = useState('');
   const [deleting, setDeleting] = useState(false);
+
+  // 分组管理弹窗支持 Esc 关闭；内层确认框打开时由其自身处理 Esc。
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !deleteTarget) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, deleteTarget]);
 
   const startDelete = (group: InstanceGroup) => {
     if (group.isDefault) return;
