@@ -552,7 +552,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">重建游戏核心</h2>
                 <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  按已安装清单生成一份干净的核心并原子切换；未登记的残留文件不会进入新核心
+                  根据安装记录重新生成干净的游戏文件；未登记的多余文件不会保留
                 </p>
               </div>
             </div>
@@ -566,9 +566,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
-            <p>重建前会逐文件校验；发现损坏会先尝试修复，无法修复时要求重新安装对应实例。</p>
-            <p>暂存核心与旧核心会短暂同时存在，请确保磁盘至少有一份核心大小的可用空间。</p>
-            <p>有游戏正在运行时无法重建；请先退出游戏。</p>
+            <p>重建前会检查游戏文件，发现损坏会先尝试修复；无法修复时需要重新安装。</p>
+            <p>重建期间新旧文件会短暂同时占用空间，请预留约一份游戏核心的磁盘空间。</p>
+            <p>游戏运行时无法重建，请先退出游戏。</p>
           </div>
 
           {rebuildBusy && (
@@ -604,7 +604,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <div>
                 <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">清理未使用核心</h2>
                 <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  删除没有任何实例引用的版本目录（versions / loaders）
+                  删除没有任何实例使用的游戏版本和加载器文件
                 </p>
               </div>
             </div>
@@ -621,8 +621,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
-            <p>只删除由启动器安装、且没有任何实例（含回收站）引用的版本；手动放入的版本目录永不自动删除。</p>
-            <p>正在运行或仍被引用的版本会被跳过；依赖库与资源不在本次回收范围内。</p>
+            <p>只删除由启动器安装、且没有任何实例（含回收站）使用的版本；手动放入的文件不会自动删除。</p>
+            <p>正在运行或仍被使用的版本会自动跳过；依赖库与资源不在清理范围内。</p>
           </div>
 
           {cleanupMessage && (
@@ -907,7 +907,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             rebuildSpace
               ? rebuildSpace.unknown
                 ? ' 无法读取当前磁盘可用空间，将在开始重建前再次检查。'
-                : ` 预计需要 ${(rebuildSpace.needBytes / 1048576).toFixed(1)} MB，当前可用 ${(rebuildSpace.availableBytes / 1048576).toFixed(1)} MB，${rebuildSpace.sufficient ? '空间充足' : `缺少 ${(rebuildSpace.shortfallBytes / 1048576).toFixed(1)} MB`}；独立 core 会在下载缓存之外额外占用约 ${(rebuildSpace.extraCacheBytes / 1048576).toFixed(1)} MB 副本。`
+                : ` 预计需要 ${(rebuildSpace.needBytes / 1048576).toFixed(1)} MB，当前可用 ${(rebuildSpace.availableBytes / 1048576).toFixed(1)} MB，${rebuildSpace.sufficient ? '空间充足' : `缺少 ${(rebuildSpace.shortfallBytes / 1048576).toFixed(1)} MB`}；独立游戏核心文件会在下载缓存之外额外占用约 ${(rebuildSpace.extraCacheBytes / 1048576).toFixed(1)} MB 副本。`
               : ''
           }`}
           confirmLabel="开始重建"
