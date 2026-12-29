@@ -37,7 +37,7 @@ import { useJavaRuntimes } from './hooks/useJavaRuntimes';
 import { useDownloadTasks } from './hooks/useDownloadTasks';
 import { useInstances } from './hooks/useInstances';
 import { useInstanceGroups } from './hooks/useInstanceGroups';
-import { useLaunchProcess } from './hooks/useLaunchProcess';
+import { isLaunchActiveState, useLaunchProcess } from './hooks/useLaunchProcess';
 import { instanceService, type InstanceConfig } from './services/instance';
 import { launchInstanceFromMenu } from './services/instanceLaunch';
 import { useAccounts } from './hooks/useAccounts';
@@ -106,8 +106,10 @@ export default function App() {
   const javaRuntimes = javaRuntimesState.runtimes;
   // 真实游戏进程：状态快照是唯一真相源，事件只推动刷新。
   const launchProcess = useLaunchProcess();
-  /** 是否处于活动启动流程或游戏运行中；终态（exited/failed/cancelled）不算运行。 */
-  const launchActive = !!launchProcess.status && !['exited', 'failed', 'cancelled'].includes(launchProcess.status.state);
+  /** 是否处于活动启动流程或游戏运行中；终态（exited/failed/cancelled）与空状态不算运行。 */
+  // 必须按白名单活动状态判断：从未启动时后端返回零值快照（state 为空串），
+// 若用「非终态即活动」会把空状态误判为运行中，导致运行终端绿点常亮闪烁。
+  const launchActive = isLaunchActiveState(launchProcess.status?.state);
 
   // Synchronize documentElement class for Tailwind CSS v4 dark variant
   useEffect(() => {

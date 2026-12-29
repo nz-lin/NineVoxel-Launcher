@@ -18,6 +18,11 @@ const ACTIVE_STATES: ReadonlySet<LaunchState> = new Set([
   'stopping',
 ])
 
+/** 是否为进行中的启动/运行状态；空状态（从未启动的零值快照）不算活动。 */
+export function isLaunchActiveState(state: LaunchState | undefined): boolean {
+  return state !== undefined && ACTIVE_STATES.has(state)
+}
+
 /** Map the backend state machine to the small set of launch-page phases. */
 export function toLaunchPhase(state: LaunchState | undefined): LaunchPhase {
   switch (state) {
