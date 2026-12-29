@@ -37,6 +37,18 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectorOpen, setSelectorOpen] = useState(false);
+
+  // 新建实例弹窗支持 Esc 关闭；保存提交中忽略，避免中断创建。
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !saving) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [onClose, saving]);
   const field = 'w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-700 text-sm';
   const modLoader = loaderType === 'vanilla' ? '' : loaderType as ModLoaderType;
   const loaderCatalog = useLoaderVersions(modLoader, version);

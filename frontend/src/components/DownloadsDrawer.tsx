@@ -119,6 +119,19 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
     0,
   );
 
+  // 下载抽屉支持 Esc 关闭。
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (

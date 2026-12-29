@@ -159,6 +159,19 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
     }
   }, [isOpen, requiredMajor]);
 
+  // Esc 关闭对话框；正在下载时保留关闭入口由按钮自身的禁用状态控制。
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) {
     return null;
   }
