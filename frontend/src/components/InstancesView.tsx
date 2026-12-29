@@ -392,6 +392,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   function renderInstanceCard(inst: Instance) {
     const isCurrent = inst.id === currentInstanceId;
     const locallyLaunching = launchingInstanceId === inst.id;
+    const activeLaunching = inst.id === activeLaunchInstanceId;
+    const otherInstanceActive = !!activeLaunchInstanceId && !activeLaunching;
+    const busy = isInstanceBusy(inst);
     const state = inst.installationState;
     const problemCount = Math.max(inst.verificationProblemCount ?? 0, 1);
     const statusText = state === 'installing'
@@ -403,11 +406,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           : state === 'incomplete'
             ? `核心文件不完整（${problemCount} 个文件异常或缺失），请校验修复或重新安装`
             : state === 'installed'
-              ? '游戏资源已安装'
+              ? (activeLaunching ? '游戏运行中' : '游戏资源已安装')
               : '尚未安装游戏资源';
     const statusTone = state === 'failed' || state === 'damaged' || state === 'incomplete'
       ? 'text-rose-500'
-      : 'text-slate-500';
+      : activeLaunching
+        ? 'text-emerald-600 dark:text-emerald-400'
+        : 'text-slate-500';
     const primaryLabel = state === 'installing'
       ? '安装中…'
       : state === 'failed'
@@ -415,8 +420,14 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         : state === 'damaged' || state === 'incomplete'
           ? '重新安装'
           : state === 'installed'
-              ? (locallyLaunching ? '正在准备启动…' : '启动')
+              ? (activeLaunching ? '运行中' : locallyLaunching ? '正在准备启动…' : '启动')
             : '安装';
+    const primaryDisabled = state === 'installing' || busy || (state === 'installed' && !!activeLaunchInstanceId);
+    const primaryTitle = activeLaunching
+      ? '该实例正在运行'
+      : otherInstanceActive
+        ? '已有其他实例正在运行，退出游戏后才能启动'
+        : undefined;
 
     return (
       <div
@@ -541,8 +552,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
             <button
               onClick={() => onDuplicateInstance(inst)}
-              className="p-1.5 rounded-lg hover:text-slate-900 dark:hover:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-              title="复制配置并安装新实例（不复制存档）"
+              disabled={busy}
+              className="p-1.5 rounded-lg hover:text-slate-900 dark:hover:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+              title={busy ? '实例正在运行或启动中，暂不可复制' : '复制配置并安装新实例（不复制存档）'}
             >
               <Copy className="w-3.5 h-3.5" />
             </button>
@@ -550,8 +562,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             {(
               <button
                 onClick={() => onDeleteInstance(inst.id)}
-                className="p-1.5 rounded-lg hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
-                title="移入实例回收站"
+                disabled={busy}
+                className="p-1.5 rounded-lg hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                title={busy ? '实例正在运行或启动中，退出游戏后才能移入回收站' : '移入实例回收站'}
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -561,7 +574,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           {/* Primary Launch Action */}
           <button
             onClick={() => state === 'installed' ? onLaunchInstance(inst) : onRetryInstall(inst)}
-            disabled={state === 'installing' || locallyLaunching}
+            disabled={primaryDisabled}
+            title={primaryTitle}
             className="px-3.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-neutral-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
