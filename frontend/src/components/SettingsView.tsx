@@ -489,7 +489,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </p>
               </div>
             </div>
-
+            <button
+              onClick={() => onOpenFolder('Ninevoxel/data')}
+              className="shrink-0 px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-slate-400 dark:text-neutral-400" />
+              <span>打开目录</span>
+            </button>
           </div>
 
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">

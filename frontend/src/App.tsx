@@ -569,6 +569,10 @@ export default function App() {
       void runtimeService.openRuntimeFolder().catch(reportError);
       return;
     }
+    if (folderPathOrId === 'Ninevoxel/data') {
+      void runtimeService.openDataFolder().catch(reportError);
+      return;
+    }
     const inst = instances.find(item => item.id === folderPathOrId || item.folderPath === folderPathOrId);
     if (inst) { void instanceService.openFolder(inst.id).catch(reportError); }
     else { showToast('此目录的打开入口尚未接入。'); }

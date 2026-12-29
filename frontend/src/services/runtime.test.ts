@@ -21,6 +21,7 @@ function createBindings(overrides: Partial<RuntimeBindingsApi> = {}): RuntimeBin
     RegisterLocalRuntime: noop,
     UnregisterLocalRuntime: noop,
     OpenRuntimeFolder: noop,
+    OpenDataFolder: noop,
     CancelRuntimeInstall: noop,
     ...overrides,
   }

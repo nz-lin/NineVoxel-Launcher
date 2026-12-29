@@ -26,3 +26,17 @@ func (s *RuntimeService) OpenRuntimeFolder() error {
 	}
 	return openRuntimeDirectory(target)
 }
+
+// OpenDataFolder 打开游戏数据根目录（实例、存档与缓存所在位置）。
+//
+// 数据根由 artifact 解析并保证可写；目录不存在时先创建，避免刚安装时打开失败。
+func (s *RuntimeService) OpenDataFolder() error {
+	root, appErr := runtimeDataRoot()
+	if appErr != nil {
+		return appErr
+	}
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return errors.New("无法创建游戏数据目录")
+	}
+	return openRuntimeDirectory(root)
+}
