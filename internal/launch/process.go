@@ -387,7 +387,7 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 	command.Dir = plan.WorkingDirectory
 
 	// 环境变量：白名单构造，不继承 os.Environ()（理由见文件头第 3 条）。
-	command.Env = buildProcessEnv()
+	command.Env = legacyLWJGL2Arm64DYLDEnv(buildProcessEnv(), javaPath, plan.NativesDirectory)
 
 	// stdin：建立可写管道并交给 P2-06（D-3 优雅停止需要关闭它）。
 	// 不用 inherited stdin 的理由见文件头第 2 条。

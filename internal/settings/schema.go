@@ -83,6 +83,9 @@ const (
 	// KeyLaunchJVMPreset 为全局 JVM 垃圾回收预设（standard / aikar / zgc / shenandoah）。
 	KeyLaunchJVMPreset = "launch.jvmPreset"
 
+	// KeyLaunchLWJGL2Arm64Mode 为旧版 LWJGL2 ARM 原生适配模式（auto / on / off）。
+	KeyLaunchLWJGL2Arm64Mode = "launch.lwjgl2Arm64Mode"
+
 	// KeyLaunchFullscreen 表示启动游戏时追加 --fullscreen。
 	KeyLaunchFullscreen = "launch.fullscreen"
 
@@ -319,6 +322,13 @@ var schemaDefinitions = []Schema{
 		Default:        "standard",
 		AllowedStrings: []string{"standard", "aikar", "zgc", "shenandoah"},
 		Description:    "全局 JVM 垃圾回收预设；实例选择自定义 JVM 参数时不叠加全局预设。",
+	},
+	{
+		Key:            KeyLaunchLWJGL2Arm64Mode,
+		Kind:           KindString,
+		Default:        "auto",
+		AllowedStrings: []string{"auto", "on", "off"},
+		Description:    "旧版 LWJGL2 ARM 原生适配：auto 按目标 Java 架构自动注入，on 强制开启，off 关闭；不修改实例 core。",
 	},
 	{
 		Key:         KeyLaunchFullscreen,

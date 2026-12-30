@@ -25,6 +25,7 @@ function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSet
     resolutionWidth: 854,
     resolutionHeight: 480,
     jvmPreset: 'standard',
+    lwjgl2Arm64Mode: 'auto',
     enableDiscordRPC: false,
     closeOnLaunch: false,
     skipFileCheck: false,
@@ -98,6 +99,11 @@ describe('SettingsView 真实能力与未持久化提示', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Aikar's Flags/ }))
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ jvmPreset: 'aikar' }))
+
+    fireEvent.click(screen.getByRole('button', { name: /强制开启 非 arm64 Java 拒绝启动/ }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ lwjgl2Arm64Mode: 'on' }))
+    fireEvent.click(screen.getByRole('button', { name: /关闭 使用官方 LWJGL2/ }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ lwjgl2Arm64Mode: 'off' }))
 
     const widthInput = document.querySelector('input[value="854"]') as HTMLInputElement
     expect(widthInput).toBeTruthy()

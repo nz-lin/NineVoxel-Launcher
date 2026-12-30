@@ -200,6 +200,10 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   );
   const [selectedJavaPath, setSelectedJavaPath] = useState(instance.customJavaPath || '');
   const [selectedJavaRuntimeId, setSelectedJavaRuntimeId] = useState(instance.customJavaRuntimeId || '');
+  /** 旧版 LWJGL2 ARM 原生适配：跟随全局 / 强制开启 / 关闭。 */
+  const [lwjgl2Arm64Mode, setLwjgl2Arm64Mode] = useState<'global' | 'on' | 'off'>(
+    instance.lwjgl2Arm64Mode === 'on' || instance.lwjgl2Arm64Mode === 'off' ? instance.lwjgl2Arm64Mode : 'global',
+  );
   /** 版本声明覆盖：只作用于实例当前版本，不进共享核心。 */
   const [patchContent, setPatchContent] = useState('');
   const [patchExists, setPatchExists] = useState(false);
@@ -657,6 +661,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         javaMode,
         customJavaPath: javaMode === 'custom' ? selectedJavaPath : '',
         customJavaRuntimeId: javaMode === 'managed' ? selectedJavaRuntimeId : '',
+        lwjgl2Arm64Mode,
       });
       onClose();
     } catch (cause) {
@@ -1529,6 +1534,34 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                     </p>
                   </>
                 )}
+              </div>
+
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-2">
+                <div className="flex items-center justify-between gap-3">
+                  <label className="text-xs font-semibold text-slate-800 dark:text-neutral-200">
+                    旧版 LWJGL2 ARM 适配
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <ModeToggle
+                      active={lwjgl2Arm64Mode === 'global'}
+                      onClick={() => setLwjgl2Arm64Mode('global')}
+                      label="跟随全局"
+                    />
+                    <ModeToggle
+                      active={lwjgl2Arm64Mode === 'on'}
+                      onClick={() => setLwjgl2Arm64Mode('on')}
+                      label="强制开启"
+                    />
+                    <ModeToggle
+                      active={lwjgl2Arm64Mode === 'off'}
+                      onClick={() => setLwjgl2Arm64Mode('off')}
+                      label="关闭"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+                  仅对 1.12.2 及更早的 LWJGL2 生效；适配库放在独立目录，不修改实例 core。若实例运行库由其他方案接管可在此关闭。
+                </p>
               </div>
 
               {/* Dedicated RAM Allocation */}

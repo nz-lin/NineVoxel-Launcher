@@ -57,6 +57,7 @@ describe('useLauncherSettings 持久化字段', () => {
       launchMinMemoryMb: 3072,
       launchAutoDownloadJava: true,
       launchJvmPreset: 'aikar',
+      launchLwjgl2Arm64Mode: 'off',
       launchFullscreen: true,
       launchResolutionWidth: 1600,
       launchResolutionHeight: 900,
@@ -67,6 +68,7 @@ describe('useLauncherSettings 持久化字段', () => {
     expect(result.current.settings.minMemoryMb).toBe(3072)
     expect(result.current.settings.autoDownloadJava).toBe(true)
     expect(result.current.settings.jvmPreset).toBe('aikar')
+    expect(result.current.settings.lwjgl2Arm64Mode).toBe('off')
     expect(result.current.settings.fullscreen).toBe(true)
     expect(result.current.settings.resolutionWidth).toBe(1600)
     expect(result.current.settings.resolutionHeight).toBe(900)
@@ -93,6 +95,7 @@ describe('useLauncherSettings 持久化字段', () => {
       minMemoryMb: 4096,
       autoDownloadJava: true,
       jvmPreset: 'zgc',
+      lwjgl2Arm64Mode: 'off',
       fullscreen: true,
       resolutionWidth: 1920,
       resolutionHeight: 1080,
@@ -109,6 +112,7 @@ describe('useLauncherSettings 持久化字段', () => {
       ['launch.minMemoryMb', 4096],
       ['launch.autoDownloadJava', true],
       ['launch.jvmPreset', 'zgc'],
+      ['launch.lwjgl2Arm64Mode', 'off'],
       ['launch.fullscreen', true],
       ['launch.resolutionWidth', 1920],
       ['launch.resolutionHeight', 1080],

@@ -211,3 +211,60 @@ describe('useJavaRuntimes 取消安装与 cancelled 进度', () => {
     expect(result.current.runtimes.map((runtime) => runtime.id)).toEqual(['local-21'])
   })
 })
+
+describe('useJavaRuntimes 告警与列表口径一致性', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockSubscribe.mockReturnValue(() => {})
+    mockCancelInstall.mockResolvedValue(undefined)
+  })
+
+  const zuluRuntime = {
+    runtimeId: 'zulu-darwin-aarch64-8.0.514', displayName: 'Azul Zulu 8.0.514', kind: 'downloaded',
+    vendor: 'azul', majorVersion: 8, fullVersion: '1.8.0_514', arch: 'arm64', bitness: '64',
+    source: 'downloaded', compatible: true, selected: true,
+  }
+
+  it('已下载运行时存在时，点重新探测不显示 detect 残留的无运行时黄条', async () => {
+    const emptyWarning = {
+      code: 'RUNTIME_NOT_FOUND_001',
+      message: '启动器尚未安装任何运行时，也没有手动绑定本机 Java。',
+    }
+    mockDetect.mockResolvedValue({ probedAtMs: 200, warnings: [emptyWarning] })
+    mockList
+      .mockResolvedValueOnce({ items: [zuluRuntime], selectedRuntimeId: zuluRuntime.runtimeId, warnings: [] })
+      .mockResolvedValueOnce({ items: [zuluRuntime], selectedRuntimeId: zuluRuntime.runtimeId, warnings: [] })
+
+    const { result } = renderHook(() => useJavaRuntimes())
+    await waitFor(() => expect(result.current.runtimes).toHaveLength(1))
+    expect(result.current.warnings).toEqual([])
+
+    await act(async () => {
+      await result.current.reload(true)
+    })
+    expect(result.current.runtimes).toHaveLength(1)
+    expect(result.current.warnings).toEqual([])
+  })
+
+  it('真正为空时展示 list.warnings 的空态提示，绑定本机 Java 后随之清除', async () => {
+    const emptyWarning = {
+      code: 'RUNTIME_NOT_FOUND_001',
+      message: '启动器尚未安装任何运行时，也没有手动绑定本机 Java。',
+    }
+    mockList
+      .mockResolvedValueOnce({ items: [], selectedRuntimeId: '', warnings: [emptyWarning] })
+      .mockResolvedValueOnce({ items: [], selectedRuntimeId: '', warnings: [emptyWarning] })
+    mockDetect.mockResolvedValue({ probedAtMs: 300, warnings: [] })
+    mockRegisterLocal.mockResolvedValue({ items: [zuluRuntime], selectedRuntimeId: zuluRuntime.runtimeId, warnings: [] })
+
+    const { result } = renderHook(() => useJavaRuntimes())
+    await waitFor(() => expect(result.current.warnings).toHaveLength(1))
+    expect(result.current.warnings[0].code).toBe('RUNTIME_NOT_FOUND_001')
+
+    await act(async () => {
+      await result.current.addLocalRuntime('/tmp/fake-java')
+    })
+    expect(result.current.runtimes).toHaveLength(1)
+    expect(result.current.warnings).toEqual([])
+  })
+})

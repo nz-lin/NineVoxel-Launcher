@@ -498,7 +498,10 @@ func bitnessValue(value string) int {
 // 本机探测失败不算整体失败：已安装 Runtime 仍然可用，返回列表并把探测失败
 // 记入日志（前端已经从 P3-08 的 warnings 得到过同样的信息，这里不重复造告警）。
 func listRuntimesWithInstalled() (RuntimeList, *AppError) {
-	result := RuntimeList{Items: make([]RuntimeSummary, 0, 4)}
+	result := RuntimeList{
+		Items:    make([]RuntimeSummary, 0, 4),
+		Warnings: make([]RuntimeProbeWarning, 0, 1),
+	}
 
 	// 先放本机探测结果，再用表记录覆盖同 id 项：一旦某个本机 Java 被选择过，
 	// 它就会落库，此时以库里的记录为准（库里带 selected 与 kind，探测结果不带）。
@@ -559,6 +562,14 @@ func listRuntimesWithInstalled() (RuntimeList, *AppError) {
 		result.Items = append(result.Items, byID[id])
 	}
 	sortRuntimeSummaries(result.Items)
+	// 空态聚合提示必须与最终合并后的 Items 同口径：只有合并了本机绑定 Java 与
+	// 已下载运行时后仍然为空，才提示「尚未安装任何运行时」。
+	if len(result.Items) == 0 {
+		result.Warnings = append(result.Warnings, RuntimeProbeWarning{
+			Code:    ErrorCodeRuntimeNotFound,
+			Message: "启动器尚未安装任何运行时，也没有手动绑定本机 Java。请先下载运行时，或添加本机 Java。",
+		})
+	}
 	return result, nil
 }
 

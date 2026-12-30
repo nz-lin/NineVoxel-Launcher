@@ -71,6 +71,10 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     minMemoryMb: snapshot.launchMinMemoryMb,
     autoDownloadJava: snapshot.launchAutoDownloadJava,
     jvmPreset: (snapshot.launchJvmPreset as LauncherSettings['jvmPreset']) || 'standard',
+    lwjgl2Arm64Mode:
+      snapshot.launchLwjgl2Arm64Mode === 'on' || snapshot.launchLwjgl2Arm64Mode === 'off'
+        ? snapshot.launchLwjgl2Arm64Mode
+        : 'auto',
     fullscreen: snapshot.launchFullscreen,
     resolutionWidth: snapshot.launchResolutionWidth,
     resolutionHeight: snapshot.launchResolutionHeight,
@@ -132,6 +136,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     minMemoryMb: number;
     autoDownloadJava: boolean;
     jvmPreset: string;
+    lwjgl2Arm64Mode: string;
     fullscreen: boolean;
     resolutionWidth: number;
     resolutionHeight: number;
@@ -164,6 +169,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
           minMemoryMb: snapshot.launchMinMemoryMb,
           autoDownloadJava: snapshot.launchAutoDownloadJava,
           jvmPreset: snapshot.launchJvmPreset,
+          lwjgl2Arm64Mode: snapshot.launchLwjgl2Arm64Mode,
           fullscreen: snapshot.launchFullscreen,
           resolutionWidth: snapshot.launchResolutionWidth,
           resolutionHeight: snapshot.launchResolutionHeight,
@@ -240,6 +246,11 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         await updateSingleSetting(SETTINGS_KEY.launchJvmPreset, next.jvmPreset)
       })
     }
+    if (previous === null || previous.lwjgl2Arm64Mode !== next.lwjgl2Arm64Mode) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchLwjgl2Arm64Mode, next.lwjgl2Arm64Mode)
+      })
+    }
     if (previous === null || previous.fullscreen !== next.fullscreen) {
       tasks.push(async () => {
         await updateSingleSetting(SETTINGS_KEY.launchFullscreen, next.fullscreen)
@@ -285,6 +296,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         minMemoryMb: next.minMemoryMb,
         autoDownloadJava: next.autoDownloadJava,
         jvmPreset: next.jvmPreset,
+        lwjgl2Arm64Mode: next.lwjgl2Arm64Mode,
         fullscreen: next.fullscreen,
         resolutionWidth: next.resolutionWidth,
         resolutionHeight: next.resolutionHeight,

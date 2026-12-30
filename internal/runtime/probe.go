@@ -764,12 +764,9 @@ func runProbeSession(now time.Time) RuntimeProbeResult {
 		items = append(items, runtimeSummaryFromProbe(candidate.path, info, now.UnixMilli()))
 	}
 
-	if len(candidates) == 0 {
-		warnings = append(warnings, RuntimeProbeWarning{
-			Code:    ErrorCodeRuntimeNotFound,
-			Message: "启动器尚未安装任何运行时，也没有手动绑定本机 Java。请先下载运行时，或添加本机 Java。",
-		})
-	}
+	// 注意：本机探测候选只覆盖手动绑定/全局指定 Java，不包含启动器已下载的运行时。
+	// 「没有任何可用 Java」的聚合提示不能在这里按 len(candidates)==0 输出，
+	// 必须由 listRuntimesWithInstalled 在合并已安装运行时后按最终列表统一计算。
 
 	sortRuntimeSummaries(items)
 

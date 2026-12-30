@@ -96,6 +96,9 @@ type SettingsSnapshot struct {
 	// LaunchJVMPreset 对应 `launch.jvmPreset`。
 	LaunchJVMPreset string `json:"launchJvmPreset"`
 
+	// LaunchLWJGL2Arm64Mode 对应 `launch.lwjgl2Arm64Mode`（auto / on / off）。
+	LaunchLWJGL2Arm64Mode string `json:"launchLWJGL2Arm64Mode"`
+
 	// LaunchFullscreen / LaunchResolutionWidth / LaunchResolutionHeight 为游戏窗口参数。
 	LaunchFullscreen       bool `json:"launchFullscreen"`
 	LaunchResolutionWidth  int  `json:"launchResolutionWidth"`
@@ -294,6 +297,7 @@ func (s *Service) buildSnapshotLocked() SettingsSnapshot {
 		LaunchMinMemoryMb:      intValue(s.snapshot, KeyLaunchMinMemoryMb, 2048),
 		LaunchAutoDownloadJava: boolValue(s.snapshot, KeyLaunchAutoDownloadJava, false),
 		LaunchJVMPreset:        stringValue(s.snapshot, KeyLaunchJVMPreset, "standard"),
+		LaunchLWJGL2Arm64Mode:  stringValue(s.snapshot, KeyLaunchLWJGL2Arm64Mode, "auto"),
 		LaunchFullscreen:       boolValue(s.snapshot, KeyLaunchFullscreen, false),
 		LaunchResolutionWidth:  intValue(s.snapshot, KeyLaunchResolutionWidth, 854),
 		LaunchResolutionHeight: intValue(s.snapshot, KeyLaunchResolutionHeight, 480),
@@ -411,6 +415,7 @@ func SnapshotOrDefault() SettingsSnapshot {
 		LaunchMinMemoryMb:      2048,
 		LaunchAutoDownloadJava: false,
 		LaunchJVMPreset:        "standard",
+		LaunchLWJGL2Arm64Mode:  "auto",
 		LaunchFullscreen:       false,
 		LaunchResolutionWidth:  854,
 		LaunchResolutionHeight: 480,

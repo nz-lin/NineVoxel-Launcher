@@ -239,6 +239,7 @@ export function normalizeRuntimeList(raw: unknown): RuntimeList {
   const list: RuntimeList = {
     items,
     selectedRuntimeId: toText(record.selectedRuntimeId),
+    warnings: normalizeWarnings(record.warnings),
   }
   if (isRecord(record.requirement)) {
     list.requirement = normalizeRuntimeRequirement(record.requirement)

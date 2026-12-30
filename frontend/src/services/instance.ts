@@ -1,6 +1,6 @@
 import { Events } from '@wailsio/runtime'
 import { InstanceService } from '../../bindings/example.com/ninevoxel/launcher/internal/instance'
-import { JavaMode, JVMMode, MemoryMode } from '../../bindings/example.com/ninevoxel/launcher/internal/launch/models'
+import { JavaMode, JVMMode, LWJGL2Arm64Mode, MemoryMode } from '../../bindings/example.com/ninevoxel/launcher/internal/launch/models'
 import type { Config, Instance as StoredInstance, TrashItem as StoredTrashItem } from '../../bindings/example.com/ninevoxel/launcher/internal/instance/models'
 import type { BatchCreateResult, BatchOperationResult, Instance, InstanceGroup, InstanceGroupList, InstanceTrashItem } from '../types/launcher'
 import type { Unsubscribe } from './events'
@@ -28,7 +28,7 @@ export interface CoreSpacePreview {
   unknown?: boolean
 }
 
-export type InstanceConfig = Pick<Instance, 'name' | 'mcVersion' | 'loader' | 'loaderVersion' | 'partition' | 'icon' | 'memoryMode' | 'memoryMb' | 'jvmMode' | 'jvmArgs' | 'javaMode' | 'description' | 'isFavorite' | 'customJavaPath' | 'customJavaRuntimeId'>
+export type InstanceConfig = Pick<Instance, 'name' | 'mcVersion' | 'loader' | 'loaderVersion' | 'partition' | 'icon' | 'memoryMode' | 'memoryMb' | 'jvmMode' | 'jvmArgs' | 'javaMode' | 'description' | 'isFavorite' | 'customJavaPath' | 'customJavaRuntimeId' | 'lwjgl2Arm64Mode'>
 
 function config(input: InstanceConfig): Config {
   return {
@@ -37,6 +37,7 @@ function config(input: InstanceConfig): Config {
     memoryMode: input.memoryMode as MemoryMode, memoryMb: input.memoryMb,
     jvmMode: input.jvmMode as JVMMode, jvmArgs: input.jvmArgs,
     javaMode: input.javaMode as JavaMode,
+    lwjgl2Arm64Mode: (input.lwjgl2Arm64Mode ?? 'global') as LWJGL2Arm64Mode,
     description: input.description, isFavorite: input.isFavorite,
     customJavaPath: input.customJavaPath ?? '',
     customJavaRuntimeId: input.customJavaRuntimeId ?? '',
@@ -76,6 +77,7 @@ export function toInstance(item: StoredInstance): Instance {
     memoryMode: item.memoryMode === 'custom' ? 'custom' : 'global',
     jvmMode: item.jvmMode === 'custom' ? 'custom' : 'global',
     javaMode: item.javaMode === 'managed' || item.javaMode === 'custom' ? item.javaMode : 'global',
+    lwjgl2Arm64Mode: item.lwjgl2Arm64Mode === 'on' || item.lwjgl2Arm64Mode === 'off' ? item.lwjgl2Arm64Mode : 'global',
   }
 }
 

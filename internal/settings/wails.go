@@ -123,6 +123,9 @@ type SnapshotDTO struct {
 	// LaunchJVMPreset 对应 `launch.jvmPreset`。
 	LaunchJVMPreset string `json:"launchJvmPreset"`
 
+	// LaunchLWJGL2Arm64Mode 对应 `launch.lwjgl2Arm64Mode`。
+	LaunchLWJGL2Arm64Mode string `json:"launchLWJGL2Arm64Mode"`
+
 	// LaunchFullscreen / LaunchResolutionWidth / LaunchResolutionHeight 为游戏窗口参数。
 	LaunchFullscreen       bool `json:"launchFullscreen"`
 	LaunchResolutionWidth  int  `json:"launchResolutionWidth"`
@@ -208,6 +211,7 @@ func toDTO(source SettingsSnapshot) SnapshotDTO {
 		LaunchMinMemoryMb:      source.LaunchMinMemoryMb,
 		LaunchAutoDownloadJava: source.LaunchAutoDownloadJava,
 		LaunchJVMPreset:        source.LaunchJVMPreset,
+		LaunchLWJGL2Arm64Mode:  source.LaunchLWJGL2Arm64Mode,
 		LaunchFullscreen:       source.LaunchFullscreen,
 		LaunchResolutionWidth:  source.LaunchResolutionWidth,
 		LaunchResolutionHeight: source.LaunchResolutionHeight,

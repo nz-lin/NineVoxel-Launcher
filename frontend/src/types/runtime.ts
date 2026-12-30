@@ -164,6 +164,8 @@ export interface RuntimeList {
   selectedRuntimeId: string
   /** 可选：最近一次需求查询结果。 */
   requirement?: RuntimeRequirement
+  /** 与 items 同口径的整体告警（例如合并后仍没有任何可用 Java）。 */
+  warnings: RuntimeProbeWarning[]
 }
 
 /** 安装官方运行时的请求（P3-09）。 */
