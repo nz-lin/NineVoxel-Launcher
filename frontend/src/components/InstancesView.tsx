@@ -511,7 +511,8 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       >
         {/* Card Header */}
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
+          {/* min-w-0 必须加在这一层直接 flex 子项上，否则长版本号会撑大最小内容宽度把右侧徽章推出卡片。 */}
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <div className="w-10 h-10 rounded-xl bg-slate-100 dark:bg-neutral-800/90 border border-slate-200 dark:border-neutral-700 flex items-center justify-center text-xl shrink-0 shadow-inner">
               {inst.icon}
             </div>
@@ -524,11 +525,14 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                  <span className="font-semibold text-slate-700 dark:text-neutral-300">MC {inst.mcVersion}</span>
-                  <span>·</span>
-                  <span className="font-mono text-emerald-600 dark:text-emerald-400 uppercase text-[10px] font-bold">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5 min-w-0">
+                <span
+                  className="inline-flex items-center gap-1.5 max-w-full"
+                  title={`MC ${inst.mcVersion} · ${loaderDisplayName(inst.loader)}${inst.loader !== 'vanilla' && inst.loaderVersion ? ` ${inst.loaderVersion}` : ''}`}
+                >
+                  <span className="font-semibold text-slate-700 dark:text-neutral-300 shrink-0">MC {inst.mcVersion}</span>
+                  <span className="shrink-0">·</span>
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400 uppercase text-[10px] font-bold truncate min-w-0">
                     {loaderDisplayName(inst.loader)}{inst.loader !== 'vanilla' && inst.loaderVersion ? ` ${inst.loaderVersion}` : ''}
                   </span>
                 </span>
