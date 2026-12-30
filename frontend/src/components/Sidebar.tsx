@@ -18,7 +18,6 @@ interface SidebarProps {
   currentTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   currentAccount: Account;
-  onOpenAccountModal: () => void;
   activeInstance?: Instance;
   /** 是否有游戏进程处于活动启动流程或运行中（由启动状态派生，实例列表的 status 不携带运行态）。 */
   consoleRunning?: boolean;
@@ -34,7 +33,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentTab,
   onSelectTab,
   currentAccount,
-  onOpenAccountModal,
   activeInstance,
   consoleRunning = false,
   instanceCount,
@@ -57,12 +55,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <nav className="space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
-            // 账号管理直接打开弹窗，停留在当前工作页，不再跳转到空壳中间页。
-            const isActive = item.id !== 'accounts' && currentTab === item.id;
+            const isActive = currentTab === item.id;
             return (
               <button
                 key={item.id}
-                onClick={() => (item.id === 'accounts' ? onOpenAccountModal() : onSelectTab(item.id))}
+                onClick={() => onSelectTab(item.id)}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all cursor-pointer ${
                   isActive
                     ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold shadow-xs shadow-emerald-500/10 border border-emerald-500/30'
@@ -115,7 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Bottom Account Card */}
       <div className="pt-3 border-t border-slate-200/80 dark:border-neutral-800/60">
         <button
-          onClick={onOpenAccountModal}
+          onClick={() => onSelectTab('accounts')}
           className="w-full flex items-center gap-2.5 p-2 rounded-lg bg-white/70 dark:bg-neutral-950/40 hover:bg-slate-200/60 dark:hover:bg-neutral-800/70 border border-slate-200 dark:border-neutral-800/50 hover:border-slate-300 dark:hover:border-neutral-700 transition-all text-left group cursor-pointer shadow-xs"
         >
           {/* 账号头像：从皮肤纹理裁剪头部 */}

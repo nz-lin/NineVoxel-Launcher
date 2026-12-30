@@ -1,5 +1,5 @@
 /**
- * 账号管理弹窗（真实后端版）。
+ * 账号管理页面（真实后端版）。
  *
  * 设计约束：
  *  - 本组件只渲染 `AccountsController` 提供的数据，不持有任何账号/设备码/凭证；
@@ -8,13 +8,11 @@
  *    这里只负责用红色 banner 展示，不自己编造成功态。
  *  - 密码只在用户输入到 `startLogin` 调用的瞬间存在于组件 state，
  *    发起登录后立即清空；切换来源时也清空。
- *  - 所有 hooks 必须在 `if (!isOpen) return null` 之前：弹窗常驻挂载、
- *    靠 isOpen 控制显隐，提前 return 放在 hooks 之后才不会改变 hook 调用数量。
+ *  - 页面由侧栏「账号管理」切入，切走即卸载，登录设备码倒计时与表单状态随之清理。
  */
 import React, { useEffect, useState } from 'react';
 import { Browser } from '@wailsio/runtime';
 import { AccountAvatar } from './AccountAvatar';
-import { useModalEscape } from '../hooks/useModalEscape';
 import {
   AlertCircle,
   Check,
@@ -49,9 +47,7 @@ import type {
   SiteInfoView,
 } from '../types/account';
 
-interface AccountManagerModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+interface AccountsViewProps {
   controller: AccountsController;
 }
 
@@ -157,12 +153,8 @@ function ProviderIcon({
   return <Users className={className} aria-hidden="true" />;
 }
 
-export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
-  isOpen,
-  onClose,
-  controller,
-}) => {
-  // ===== 所有 hooks 必须在提前 return 之前（弹窗常驻挂载，isOpen 只控制显隐）=====
+export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
+  // ===== 本地表单与临时交互状态 =====
   /** 当前选中的「添加账号」来源；null 表示跟随 providers 的默认第一项。 */
   const [activeKind, setActiveKind] = useState<AccountKind | null>(null);
   /** 离线账号玩家名。 */
@@ -202,9 +194,9 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
   const loginState = controller.login?.state ?? '';
   const challengeExpiresAtMs = controller.login?.challenge?.expiresAtMs ?? 0;
 
-  // 设备码倒计时：只在「等待用户授权」时每秒推进一次；关闭弹窗后停止。
+  // 设备码倒计时：只在「等待用户授权」时每秒推进一次；切走页面组件卸载后自动停止。
   useEffect(() => {
-    if (!isOpen || loginState !== 'awaiting_user') {
+    if (loginState !== 'awaiting_user') {
       return;
     }
     setNowMs(Date.now());
@@ -212,14 +204,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
     return () => {
       window.clearInterval(timer);
     };
-  }, [isOpen, loginState, challengeExpiresAtMs]);
-
-  // 提前返回必须在所有 hooks 之后：否则弹窗开合会改变 hook 调用数量，
-  // React 会抛出「Rendered more hooks than during the previous render」。
-  // 账号管理弹窗支持 Esc 关闭。
-  useModalEscape(isOpen, onClose);
-
-  if (!isOpen) return null;
+  }, [loginState, challengeExpiresAtMs]);
 
   // ===== 派生状态（不调用任何 hook）=====
   /** providers 中第一个可用来源，作为「添加账号」的默认标签。 */
@@ -1448,47 +1433,33 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="account-manager-title"
-        className="w-full max-w-4xl h-[min(760px,85vh)] bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl overflow-hidden flex flex-col"
-      >
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-neutral-950/70">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 shrink-0 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-              <Users className="w-4 h-4" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <h2
-                id="account-manager-title"
-                className="text-sm font-bold text-slate-900 dark:text-neutral-100 truncate"
-              >
-                账号管理
-              </h2>
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400 truncate">
-                添加、切换或移除游戏账号
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭账号管理"
-            title="关闭"
-            className="p-1.5 rounded-lg text-slate-400 dark:text-neutral-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer shrink-0"
+    <div className="flex-1 min-h-0 overflow-hidden bg-slate-100 dark:bg-neutral-950 p-6 flex flex-col space-y-4 transition-colors duration-150">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-neutral-800/80 shrink-0">
+        <div>
+          <h1
+            id="account-manager-title"
+            className="text-xl font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-2"
           >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
+            <span>账号管理</span>
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
+            添加、切换或移除游戏账号
+          </p>
         </div>
+        <div className="text-[11px] text-slate-500 dark:text-neutral-400 truncate">
+          共 {controller.accounts.length} 个账号
+          {controller.currentAccount
+            ? ` · 当前：${controller.currentAccount.displayName}`
+            : ' · 尚未选择当前账号'}
+        </div>
+      </div>
 
         {/* 全局错误 banner：错误来自 controller.error，可手动关闭。 */}
         {controller.error && (
           <div
             role="alert"
-            className="mx-6 mt-3 p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 flex items-start justify-between gap-3"
+            className="shrink-0 p-3 rounded-xl border border-rose-500/40 bg-rose-500/10 flex items-start justify-between gap-3"
           >
             <div className="flex items-start gap-2 min-w-0">
               <AlertCircle
@@ -1530,7 +1501,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
         )}
 
         {/* Body：左侧账号列表，右侧添加账号 */}
-        <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-neutral-800">
+        <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-neutral-800 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800/80 rounded-2xl shadow-xs">
           {/* 左：已保存账号 */}
           <section
             aria-label="已保存账号列表"
@@ -1627,25 +1598,6 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
             </div>
           </section>
         </div>
-
-        {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3 bg-slate-50 dark:bg-neutral-950/70">
-          <div className="text-[11px] text-slate-500 dark:text-neutral-400 truncate">
-            共 {controller.accounts.length} 个账号
-            {controller.currentAccount
-              ? ` · 当前：${controller.currentAccount.displayName}`
-              : ' · 尚未选择当前账号'}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭账号管理弹窗"
-            className="px-4 py-2 rounded-lg bg-slate-200 dark:bg-neutral-800 hover:bg-slate-300 dark:hover:bg-neutral-700 text-xs font-semibold text-slate-800 dark:text-neutral-200 transition-colors cursor-pointer shrink-0"
-          >
-            关闭
-          </button>
-        </div>
-      </div>
     </div>
   );
 };

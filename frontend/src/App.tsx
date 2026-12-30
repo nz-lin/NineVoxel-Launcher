@@ -15,7 +15,7 @@ import { SettingsView } from './components/SettingsView';
 import { CreateInstanceModal } from './components/CreateInstanceModal';
 import { BatchCreateInstancesModal } from './components/BatchCreateInstancesModal';
 import { InstanceDetailModal, type InstanceDetailTab } from './components/InstanceDetailModal';
-import { AccountManagerModal } from './components/AccountManagerModal';
+import { AccountsView } from './components/AccountsView';
 import { JavaRuntimeManagerModal } from './components/JavaRuntimeManagerModal';
 import { JavaRequiredDialog } from './components/JavaRequiredDialog';
 import { InstanceTrashModal } from './components/InstanceTrashModal';
@@ -156,7 +156,6 @@ export default function App() {
   const activeLaunchObservedRef = useRef(false);
   const launchAttemptRef = useRef(false);
   const [locallyPreparingInstanceId, setLocallyPreparingInstanceId] = useState('');
-  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [javaManagerOpen, setJavaManagerOpen] = useState(false);
   /** 从缺少 Java 的入口打开 Java 管理时，要自动展开并预选的大版本；null 表示普通打开。 */
   const [javaManagerDownloadMajor, setJavaManagerDownloadMajor] = useState<number | null>(null);
@@ -807,7 +806,6 @@ export default function App() {
           currentTab={currentTab}
           onSelectTab={handleSelectTab}
           currentAccount={currentAccount}
-          onOpenAccountModal={() => setAccountModalOpen(true)}
           activeInstance={currentInstance}
           consoleRunning={launchActive}
           instanceCount={instances.length}
@@ -902,6 +900,10 @@ export default function App() {
             />
           )}
 
+          {currentTab === 'accounts' && (
+            <AccountsView controller={accountsState} />
+          )}
+
           {currentTab === 'settings' && (
             <SettingsView
               settings={settings}
@@ -979,12 +981,6 @@ export default function App() {
           onCancel={() => setPendingDuplicateInstance(null)}
         />
       )}
-
-      <AccountManagerModal
-        isOpen={accountModalOpen}
-        onClose={() => setAccountModalOpen(false)}
-        controller={accountsState}
-      />
 
       <JavaRuntimeManagerModal
         isOpen={javaManagerOpen}
