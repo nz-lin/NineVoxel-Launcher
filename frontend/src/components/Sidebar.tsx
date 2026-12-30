@@ -44,7 +44,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'mods' as NavTab, label: '模组工坊', icon: Package },
     { id: 'console' as NavTab, label: '运行终端', icon: Terminal },
     { id: 'accounts' as NavTab, label: '账号管理', icon: User },
-    { id: 'settings' as NavTab, label: '启动设置', icon: Settings },
+    { id: 'settings' as NavTab, label: '全局设置', icon: Settings },
   ];
 
   return (

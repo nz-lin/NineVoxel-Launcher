@@ -35,6 +35,9 @@ const (
 	// KeyAppearanceLanguage 为界面语言，取值 zh-Hans / zh-Hant / en，由 P1-07 消费。
 	KeyAppearanceLanguage = "appearance.language"
 
+	// KeyAppearanceSettingsNavMode 为「全局设置」页内导航布局，取值 tabs / sidebar（默认 tabs 顶部页签）。
+	KeyAppearanceSettingsNavMode = "appearance.settingsNavMode"
+
 	// KeyWindowWidth 为窗口宽度（像素），供 P1-01 后续实现窗口恢复时读取。
 	KeyWindowWidth = "window.width"
 
@@ -112,6 +115,10 @@ const (
 	LocaleZhHans = "zh-Hans"
 	LocaleZhHant = "zh-Hant"
 	LocaleEn     = "en"
+
+	// SettingsNavTabs / SettingsNavSidebar 为 `appearance.settingsNavMode` 的合法取值。
+	SettingsNavTabs    = "tabs"
+	SettingsNavSidebar = "sidebar"
 
 	// ChannelStable 等为 `update.channel` 的合法取值。
 	ChannelStable  = "stable"
@@ -250,6 +257,13 @@ var schemaDefinitions = []Schema{
 		Default:        LocaleZhHans,
 		AllowedStrings: []string{LocaleZhHans, LocaleZhHant, LocaleEn},
 		Description:    "界面语言，由多语言模块消费。",
+	},
+	{
+		Key:            KeyAppearanceSettingsNavMode,
+		Kind:           KindString,
+		Default:        SettingsNavTabs,
+		AllowedStrings: []string{SettingsNavTabs, SettingsNavSidebar},
+		Description:    "全局设置页内导航布局：tabs 顶部页签（默认）/ sidebar 左侧二级子菜单。",
 	},
 	{
 		Key:         KeyWindowWidth,

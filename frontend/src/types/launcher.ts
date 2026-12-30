@@ -270,7 +270,12 @@ export interface CrashDiagnosis {
   actionType?: 'increase_ram' | 'update_loader' | 'remove_mod' | 'switch_java';
 }
 
+/** 「全局设置」页内导航布局：tabs 顶部页签（默认）/ sidebar 左侧二级子菜单。 */
+export type SettingsNavMode = 'tabs' | 'sidebar';
+
 export interface LauncherSettings {
+  /** 全局设置页内导航布局（appearance.settingsNavMode）。 */
+  settingsNavMode: SettingsNavMode;
   downloadSource: 'auto' | 'official' | 'bmclapi';
   javaPath: string;
   maxMemoryMb: number;

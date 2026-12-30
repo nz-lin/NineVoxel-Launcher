@@ -5,6 +5,7 @@ import { normalizeSnapshot } from './settings'
 function fullSnapshot(overrides: Record<string, unknown> = {}) {
   return {
     theme: 'dark',
+    settingsNavMode: 'tabs',
     language: 'zh-Hans',
     windowWidth: 1280,
     windowHeight: 800,
@@ -60,6 +61,9 @@ describe('normalizeSnapshot 启动设置字段', () => {
     expect(normalizeSnapshot(fullSnapshot({ launchLwjgl2Arm64Mode: 'off' }) as never).launchLwjgl2Arm64Mode).toBe('off')
     expect(normalizeSnapshot(fullSnapshot({ launchLwjgl2Arm64Mode: 'on' }) as never).launchLwjgl2Arm64Mode).toBe('on')
     expect(normalizeSnapshot(fullSnapshot({ launchLwjgl2Arm64Mode: 'bad' }) as never).launchLwjgl2Arm64Mode).toBe('auto')
+    expect(normalizeSnapshot(fullSnapshot({ settingsNavMode: 'sidebar' }) as never).settingsNavMode).toBe('sidebar')
+    expect(normalizeSnapshot(fullSnapshot({ settingsNavMode: 'bad' }) as never).settingsNavMode).toBe('tabs')
+    expect(normalizeSnapshot(fullSnapshot({ settingsNavMode: undefined }) as never).settingsNavMode).toBe('tabs')
   })
 
   it('旧后端缺少字段或值越界时落回保守默认值', () => {

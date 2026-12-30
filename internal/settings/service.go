@@ -60,6 +60,9 @@ type SettingsSnapshot struct {
 	// Language 对应 `appearance.language`。
 	Language string `json:"language"`
 
+	// SettingsNavMode 对应 `appearance.settingsNavMode`：tabs / sidebar。
+	SettingsNavMode string `json:"settingsNavMode"`
+
 	// WindowWidth 对应 `window.width`。
 	WindowWidth int `json:"windowWidth"`
 
@@ -287,6 +290,7 @@ func (s *Service) buildSnapshotLocked() SettingsSnapshot {
 	result := SettingsSnapshot{
 		Theme:                  stringValue(s.snapshot, KeyAppearanceTheme, ThemeSystem),
 		Language:               stringValue(s.snapshot, KeyAppearanceLanguage, LocaleZhHans),
+		SettingsNavMode:        stringValue(s.snapshot, KeyAppearanceSettingsNavMode, SettingsNavTabs),
 		WindowWidth:            intValue(s.snapshot, KeyWindowWidth, 1120),
 		WindowHeight:           intValue(s.snapshot, KeyWindowHeight, 760),
 		WindowMaximized:        boolValue(s.snapshot, KeyWindowMaximized, false),
@@ -406,6 +410,7 @@ func SnapshotOrDefault() SettingsSnapshot {
 	return SettingsSnapshot{
 		Theme:                  ThemeSystem,
 		Language:               LocaleZhHans,
+		SettingsNavMode:        SettingsNavTabs,
 		WindowWidth:            1120,
 		WindowHeight:           760,
 		WindowMaximized:        false,

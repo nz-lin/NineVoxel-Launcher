@@ -88,6 +88,9 @@ type SnapshotDTO struct {
 	// Language 对应 `appearance.language`，取值 zh-Hans / zh-Hant / en。
 	Language string `json:"language"`
 
+	// SettingsNavMode 对应 `appearance.settingsNavMode`，取值 tabs / sidebar。
+	SettingsNavMode string `json:"settingsNavMode"`
+
 	// WindowWidth 对应 `window.width`（像素）。
 	WindowWidth int `json:"windowWidth"`
 
@@ -201,6 +204,7 @@ func toDTO(source SettingsSnapshot) SnapshotDTO {
 	return SnapshotDTO{
 		Theme:                  source.Theme,
 		Language:               source.Language,
+		SettingsNavMode:        source.SettingsNavMode,
 		WindowWidth:            source.WindowWidth,
 		WindowHeight:           source.WindowHeight,
 		WindowMaximized:        source.WindowMaximized,

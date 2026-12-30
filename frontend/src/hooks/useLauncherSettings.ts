@@ -61,6 +61,7 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     // 实际呈现的主题，避免界面显示与实际观感不一致。
     theme: resolveTheme(snapshot.theme),
     downloadSource: snapshot.downloadSourceMode,
+    settingsNavMode: snapshot.settingsNavMode === 'sidebar' ? 'sidebar' : 'tabs',
     // 后端存的是绝对路径；空串表示「未指定」，此时启动器只用自己安装的运行时。
     javaPath: snapshot.launchJavaPath,
     // 兜底：快照字段在「旧后端二进制 + 新前端」或 HMR 混合状态下可能缺失，
@@ -130,6 +131,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
   // 记录最后一次写入成功的值，用于判断是否需要再次写盘，避免无意义的重复更新。
   const persistedRef = useRef<{
     theme: string;
+    settingsNavMode: string;
     sourceMode: string;
     javaPath: string;
     maxMemoryMb: number;
@@ -163,6 +165,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         setSettings((prev) => mergeSnapshot(prev, snapshot));
         persistedRef.current = {
           theme: snapshot.theme,
+          settingsNavMode: snapshot.settingsNavMode,
           sourceMode: snapshot.downloadSourceMode,
           javaPath: snapshot.launchJavaPath,
           maxMemoryMb: snapshot.launchMaxMemoryMb,
@@ -207,6 +210,12 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
           throw new Error('主题未能写入设置库');
         }
       });
+    }
+
+    if (previous === null || previous.settingsNavMode !== next.settingsNavMode) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.settingsNavMode, next.settingsNavMode)
+      })
     }
 
     const wantsSource = next.downloadSource;
@@ -290,6 +299,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
       }
       persistedRef.current = {
         theme: next.theme,
+        settingsNavMode: next.settingsNavMode,
         sourceMode: wantsSource,
         javaPath: next.javaPath,
         maxMemoryMb: next.maxMemoryMb,

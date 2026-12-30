@@ -90,4 +90,20 @@ func TestBuildSnapshotCarriesLaunchSettings(t *testing.T) {
 		!snapshot.LaunchCloseOnLaunch {
 		t.Fatalf("设置快照未回显新字段: %+v", snapshot)
 	}
+	if snapshot.SettingsNavMode != SettingsNavTabs {
+		t.Fatalf("缺失 settingsNavMode 时应回退默认顶部页签，实际 %q", snapshot.SettingsNavMode)
+	}
+}
+
+func TestSettingsNavModeValidation(t *testing.T) {
+	for _, mode := range []string{SettingsNavTabs, SettingsNavSidebar} {
+		if err := ValidateChange(KeyAppearanceSettingsNavMode, mode); err != nil {
+			t.Fatalf("合法导航模式 %q 被拒绝: %v", mode, err)
+		}
+	}
+	for _, bad := range []any{"left", "", true} {
+		if err := ValidateChange(KeyAppearanceSettingsNavMode, bad); err == nil {
+			t.Fatalf("非法导航模式 %v 未被拒绝", bad)
+		}
+	}
 }

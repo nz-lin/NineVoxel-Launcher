@@ -17,6 +17,7 @@ import { BatchCreateInstancesModal } from './components/BatchCreateInstancesModa
 import { InstanceDetailModal, type InstanceDetailTab } from './components/InstanceDetailModal';
 import { AccountsView } from './components/AccountsView';
 import { JavaRuntimeManagerModal } from './components/JavaRuntimeManagerModal';
+import type { JavaRuntimePanelProps } from './components/JavaRuntimePanel';
 import { JavaRequiredDialog } from './components/JavaRequiredDialog';
 import { InstanceTrashModal } from './components/InstanceTrashModal';
 import { DownloadsDrawer } from './components/DownloadsDrawer';
@@ -781,6 +782,24 @@ export default function App() {
     void downloadTasksState.cancel(id).catch(reportError);
   };
 
+  const javaPanelProps: JavaRuntimePanelProps = {
+    runtimes: javaRuntimes,
+    onDownloadRuntime: handleDownloadRuntime,
+    onDeleteRuntime: handleDeleteRuntime,
+    onOpenFolder: handleOpenFolder,
+    selectedRuntimeId: javaRuntimesState.selectedRuntimeId,
+    onSelectRuntime: javaRuntimesState.selectRuntime,
+    onReload: () => javaRuntimesState.reload(true),
+    loading: javaRuntimesState.loading,
+    error: javaRuntimesState.error,
+    warnings: javaRuntimesState.warnings,
+    probedAtMs: javaRuntimesState.probedAtMs,
+    onChooseJavaPath: handleChooseJavaPath,
+    onRemoveLocalRuntime: handleRemoveLocalRuntime,
+    installProgress: javaRuntimesState.installProgress,
+    onCancelInstall: handleCancelRuntimeInstall,
+  };
+
   return (
     <div className="w-screen h-screen bg-slate-100 dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 flex flex-col overflow-hidden font-sans select-none transition-colors duration-200">
       {/* Desktop Window Frame TitleBar */}
@@ -913,6 +932,7 @@ export default function App() {
           lastSavedAt={launcherSettings.lastSavedAt}
           unsupportedFields={launcherSettings.unsupportedFields}
               javaRuntimes={javaRuntimes}
+              javaManager={javaPanelProps}
               onOpenJavaManager={() => openJavaManager()}
               onOpenFolder={handleOpenFolder}
               totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
@@ -985,22 +1005,8 @@ export default function App() {
       <JavaRuntimeManagerModal
         isOpen={javaManagerOpen}
         onClose={closeJavaManager}
-        runtimes={javaRuntimes}
-        onDownloadRuntime={handleDownloadRuntime}
-        onDeleteRuntime={handleDeleteRuntime}
-        onOpenFolder={handleOpenFolder}
-        selectedRuntimeId={javaRuntimesState.selectedRuntimeId}
-        onSelectRuntime={javaRuntimesState.selectRuntime}
-        onReload={() => javaRuntimesState.reload(true)}
-        loading={javaRuntimesState.loading}
-        error={javaRuntimesState.error}
-        warnings={javaRuntimesState.warnings}
-        probedAtMs={javaRuntimesState.probedAtMs}
-        onChooseJavaPath={handleChooseJavaPath}
-        onRemoveLocalRuntime={handleRemoveLocalRuntime}
-        installProgress={javaRuntimesState.installProgress}
-        onCancelInstall={handleCancelRuntimeInstall}
         initialDownloadMajor={javaManagerDownloadMajor}
+        {...javaPanelProps}
       />
 
       {javaRequired && (
