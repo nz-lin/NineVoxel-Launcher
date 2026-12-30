@@ -2,6 +2,7 @@ import { errorMessage } from '../services/errors'
 import React, { useEffect, useRef, useState } from 'react';
 import { Coffee, Download, FolderOpen, AlertTriangle, X, CheckCircle2, AlertCircle, CircleX } from 'lucide-react';
 import type { RuntimeInstallProgress } from '../types/runtime';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 /**
  * 启动前「缺少 Java」对话框。
@@ -159,18 +160,8 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
     }
   }, [isOpen, requiredMajor]);
 
-  // Esc 关闭对话框；正在下载时保留关闭入口由按钮自身的禁用状态控制。
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  // Esc 关闭对话框；叠加的 Java 管理窗口优先级更高时会先响应 Esc。
+  useModalEscape(isOpen, onClose);
 
   if (!isOpen) {
     return null;

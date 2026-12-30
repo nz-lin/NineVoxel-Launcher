@@ -156,12 +156,21 @@ describe('LaunchView 启动按钮状态', () => {
     expect(onRetryInstall).toHaveBeenCalledOnce()
   })
 
-  it('核心异常时显示去修复并跳到实例页', () => {
+  it('核心异常时点击去修复优先打开实例修复入口（带 onRepairInstance）', () => {
     const onNavigateTab = vi.fn()
-    renderLaunch({ installationState: 'damaged' }, { onNavigateTab })
+    const onRepairInstance = vi.fn()
+    renderLaunch({ installationState: 'damaged' }, { onNavigateTab, onRepairInstance })
     const button = screen.getByRole('button', { name: '核心异常 · 去修复' }) as HTMLButtonElement
     expect(button.disabled).toBe(false)
     fireEvent.click(button)
+    expect(onRepairInstance).toHaveBeenCalledOnce()
+    expect(onNavigateTab).not.toHaveBeenCalledWith('instances')
+  })
+
+  it('核心异常时未提供 onRepairInstance 则回退跳到实例页', () => {
+    const onNavigateTab = vi.fn()
+    renderLaunch({ installationState: 'damaged' }, { onNavigateTab })
+    fireEvent.click(screen.getByRole('button', { name: '核心异常 · 去修复' }))
     expect(onNavigateTab).toHaveBeenCalledWith('instances')
   })
 

@@ -11,6 +11,7 @@ import type { Instance, InstanceGroup } from '../types/launcher'
 import type { InstanceConfig } from '../services/instance'
 import type { VersionSummary, VersionType } from '../types/version'
 import { listAllVersions } from '../services/version'
+import { useModalEscape } from '../hooks/useModalEscape'
 import { errorMessage } from '../services/errors'
 import { loaderDisplayName, MOD_LOADER_OPTIONS, type ModLoaderType } from '../types/loader'
 import {
@@ -57,16 +58,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
   const busy = resolving || creating
 
   // 批量新建弹窗支持 Esc 关闭；解析或创建进行中忽略，避免中断提交。
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [busy, onClose])
+  useModalEscape(!busy, onClose)
 
   const loadCatalog = async () => {
     setCatalogLoading(true)

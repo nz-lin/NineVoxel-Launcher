@@ -7,6 +7,7 @@ import { MOD_LOADER_OPTIONS, type ModLoaderType } from '../types/loader';
 import { useLoaderAvailability, useLoaderVersions } from '../hooks/useLoaderVersions';
 import { AppSelect } from './AppSelect';
 import { VersionSelectorModal } from './VersionSelectorModal';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 interface CreateInstanceModalProps {
   onClose: () => void;
@@ -38,17 +39,8 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [selectorOpen, setSelectorOpen] = useState(false);
 
-  // 新建实例弹窗支持 Esc 关闭；保存提交中忽略，避免中断创建。
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !saving) {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, saving]);
+  // 新建实例弹窗支持 Esc 关闭；子弹窗与下拉框处于更高优先级，不会被一并关闭。
+  useModalEscape(!saving, onClose);
   const field = 'w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-700 text-sm';
   const modLoader = loaderType === 'vanilla' ? '' : loaderType as ModLoaderType;
   const loaderCatalog = useLoaderVersions(modLoader, version);

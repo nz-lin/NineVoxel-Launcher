@@ -14,7 +14,7 @@ import { ConsoleView } from './components/ConsoleView';
 import { SettingsView } from './components/SettingsView';
 import { CreateInstanceModal } from './components/CreateInstanceModal';
 import { BatchCreateInstancesModal } from './components/BatchCreateInstancesModal';
-import { InstanceDetailModal } from './components/InstanceDetailModal';
+import { InstanceDetailModal, type InstanceDetailTab } from './components/InstanceDetailModal';
 import { AccountManagerModal } from './components/AccountManagerModal';
 import { JavaRuntimeManagerModal } from './components/JavaRuntimeManagerModal';
 import { JavaRequiredDialog } from './components/JavaRequiredDialog';
@@ -29,7 +29,6 @@ import {
 } from './types/launcher';
 import type { ContentKind } from './types/content';
 import type { AccountView } from './types/account';
-import { ACCOUNT_KIND_LABELS } from './types/account';
 import { AlertCircle, CheckCircle2, Coffee } from 'lucide-react';
 import { useAppRuntime } from './hooks/useAppRuntime';
 import { useLauncherSettings } from './hooks/useLauncherSettings';
@@ -136,6 +135,10 @@ export default function App() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [batchCreateOpen, setBatchCreateOpen] = useState(false);
   const [detailInstance, setDetailInstance] = useState<Instance | null>(null);
+  /** 打开实例详情时落脚的页签：默认 settings，修复入口传 loaders。 */
+  const [detailInitialTab, setDetailInitialTab] = useState<InstanceDetailTab>('settings');
+  /** 待确认复制的实例；确认后才真正创建副本并后台安装。 */
+  const [pendingDuplicateInstance, setPendingDuplicateInstance] = useState<Instance | null>(null);
   /** 模组工坊当前展示的内容类别；从实例详情页签跳转时同步。 */
   const [hubKind, setHubKind] = useState<ContentKind>('mod');
   /**
@@ -490,8 +493,38 @@ export default function App() {
     })();
   };
 
-  const handleDuplicateInstance = (inst: Instance) => {
-    void handleCreateInstance({ ...inst, name: `${inst.name.slice(0, 70)} (副本)`, isFavorite: false }).catch(reportError);
+  const openManageInstance = (inst: Instance) => {
+    setDetailInitialTab('settings');
+    setDetailInstance(inst);
+  };
+
+  /** 打开实例详情的加载器页签，直接展示「校验并修复」与「重新安装」。 */
+  const openRepairInstance = (inst: Instance) => {
+    setDetailInitialTab('loaders');
+    setDetailInstance(inst);
+  };
+
+  /** 复制实例不自动改写当前选中项；只创建配置并在后台排队安装，存档与模组目录不复制。 */
+  const confirmDuplicateInstance = async (inst: Instance) => {
+    const copyConfig: InstanceConfig = {
+      ...inst,
+      name: `${inst.name.slice(0, 70)} (副本)`,
+      isFavorite: false,
+    };
+    const created = await instanceService.create(copyConfig);
+    await instancesState.reload();
+    void groupsState.reload();
+    try {
+      await instanceService.install(created.id);
+      showToast(`已创建副本「${created.name}」，开始安装游戏资源。`);
+    } catch (cause) {
+      reportError(cause);
+    }
+    await instancesState.reload();
+  };
+
+  const requestDuplicateInstance = (inst: Instance) => {
+    setPendingDuplicateInstance(inst);
   };
 
   const handleUpdateInstance = async (updated: Instance) => {
@@ -587,6 +620,24 @@ export default function App() {
 
   const handleRetryInstall = (inst: Instance) => {
     void instanceService.install(inst.id).then(instancesState.reload).catch(reportError);
+  };
+
+  /** 卡片/表格上的一键校验修复：只补齐缺失或损坏文件；超出修复能力时引导到详情页重装。 */
+  const handleRepairCore = async (inst: Instance) => {
+    try {
+      const report = await instanceService.repairCore(inst.id);
+      await instancesState.reload();
+      if (report.needsReinstall) {
+        openRepairInstance(inst);
+        showToast(`自动修复无法覆盖：${report.reason || '部分核心文件需重新安装'}，请在详情页点击「重新安装」。`);
+        return report;
+      }
+      showToast(`实例「${inst.name}」校验修复完成，本次恢复 ${report.repaired} 个文件。`);
+      return report;
+    } catch (cause) {
+      reportError(cause);
+      throw cause;
+    }
   };
 
   const handleCancelInstall = (inst: Instance) => {
@@ -794,7 +845,7 @@ export default function App() {
                   : launchProcess.error
               }
               onDismissLaunchError={launchProcess.dismissError}
-              onRepairInstance={(inst) => setDetailInstance(inst)}
+              onRepairInstance={openRepairInstance}
               onNavigateTab={(tab) => {
                 if (tab === 'console') setCurrentTab('console');
                 if (tab === 'instances') setCurrentTab('instances');
@@ -815,13 +866,14 @@ export default function App() {
                 void handleLaunchFromInstanceMenu(inst);
               }}
               launchingInstanceId={locallyPreparingInstanceId}
-              onOpenManageInstance={(inst) => setDetailInstance(inst)}
+              onOpenManageInstance={openManageInstance}
               onOpenCreateModal={() => setCreateModalOpen(true)}
               onOpenBatchCreateModal={() => setBatchCreateOpen(true)}
               onOpenTrash={() => setTrashOpen(true)}
               onDeleteInstance={handleDeleteInstance}
-              onDuplicateInstance={handleDuplicateInstance}
+              onDuplicateInstance={requestDuplicateInstance}
               onRetryInstall={handleRetryInstall}
+              onRepairCore={handleRepairCore}
               onCancelInstall={handleCancelInstall}
               onBatchUpdate={handleBatchUpdateInstances}
               onBatchDelete={requestBatchDeleteInstances}
@@ -837,6 +889,7 @@ export default function App() {
             <ModsHubView
               key={modsInstance.id}
               currentInstance={modsInstance}
+              instances={instances}
               initialKind={hubKind}
             />
           )}
@@ -847,40 +900,6 @@ export default function App() {
               launchId={launchProcess.status?.launchId ?? ''}
               isRunning={launchActive}
             />
-          )}
-
-          {currentTab === 'accounts' && (
-            <div className="flex-1 flex items-center justify-center p-6 bg-slate-100 dark:bg-neutral-950">
-              <div className="text-center space-y-4 max-w-md bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 p-8 rounded-2xl shadow-sm">
-                <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 mx-auto text-2xl">
-                  👤
-                </div>
-                <div>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-neutral-100">账号档案中心</h2>
-                  <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
-                    当前选用账户: <strong className="text-slate-800 dark:text-neutral-200">{currentAccount.username}</strong>
-                    {accountsState.currentAccount && ` (${ACCOUNT_KIND_LABELS[accountsState.currentAccount.kind as keyof typeof ACCOUNT_KIND_LABELS] ?? accountsState.currentAccount.kind})`}
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1">
-                    已保存 {accountsState.accounts.length} 个账号 · 支持微软、离线与自定 Yggdrasil
-                  </p>
-                  {accountsState.loading && (
-                    <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1">正在读取账号…</p>
-                  )}
-                  {accountsState.error && (
-                    <p className="text-[11px] text-rose-600 dark:text-rose-400 mt-1">
-                      账号服务错误：{accountsState.error.message}
-                    </p>
-                  )}
-                </div>
-                <button
-                  onClick={() => setAccountModalOpen(true)}
-                  className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs shadow-md transition-all cursor-pointer"
-                >
-                  管理账号
-                </button>
-              </div>
-            </div>
           )}
 
           {currentTab === 'settings' && (
@@ -930,18 +949,34 @@ export default function App() {
       {detailInstance && (
         <InstanceDetailModal
           // key 保证切换到另一个实例时组件重新挂载，state 不会沿用上一个实例。
-          key={detailInstance.id}
+          key={`${detailInstance.id}:${detailInitialTab}`}
           instance={detailInstance}
+          initialTab={detailInitialTab}
           onClose={() => setDetailInstance(null)}
           onUpdateInstance={handleUpdateInstance}
           onInstanceChanged={handleDetailInstanceChanged}
           onOpenFolder={handleOpenFolder}
+          onReinstallInstance={handleRetryInstall}
           javaRuntimes={javaRuntimes}
           groups={groupsState.groups}
           defaultGroup={groupsState.defaultGroup}
           onOpenContentHub={handleOpenContentHub}
           running={launchActive && launchProcess.status?.instanceId === detailInstance.id}
           totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
+        />
+      )}
+
+      {pendingDuplicateInstance && (
+        <ConfirmDialog
+          title="复制实例配置"
+          message={`将以「${pendingDuplicateInstance.name}」的配置创建副本「${pendingDuplicateInstance.name.slice(0, 70)} (副本)」并开始下载安装游戏资源（不复制存档与模组文件）。当前选用的实例不会被切换。是否继续？`}
+          confirmLabel="创建并安装副本"
+          onConfirm={() => {
+            const target = pendingDuplicateInstance;
+            setPendingDuplicateInstance(null);
+            void confirmDuplicateInstance(target).catch(reportError);
+          }}
+          onCancel={() => setPendingDuplicateInstance(null)}
         />
       )}
 

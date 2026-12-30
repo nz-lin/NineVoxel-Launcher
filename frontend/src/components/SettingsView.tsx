@@ -118,6 +118,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [maxMemoryDraft, setMaxMemoryDraft] = useState(String(settings.maxMemoryMb));
   /** 最近一次已提交的最大内存，用于避免 Enter + blur 双重保存。 */
   const savedMaxMemoryRef = useRef(settings.maxMemoryMb);
+  /** 滑块键盘微调防抖计时器：连续按方向键只合并为最后一次写入。 */
+  const memoryKeySaveTimerRef = useRef<number | null>(null);
   /** 最小堆内存输入草稿；只接受不超过最大堆内存的有效值。 */
   const [minMemoryDraft, setMinMemoryDraft] = useState(String(settings.minMemoryMb));
   const savedMinMemoryRef = useRef(settings.minMemoryMb);
@@ -166,6 +168,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     : Number.isFinite(localSettings.maxMemoryMb) ? localSettings.maxMemoryMb
     : FALLBACK_MAX_MEMORY_MB;
   const memoryValueMb = Math.min(Math.max(storedMemoryMb, MIN_MEMORY_MB), memoryCeilingMb);
+
+  useEffect(() => () => {
+    if (memoryKeySaveTimerRef.current !== null) window.clearTimeout(memoryKeySaveTimerRef.current)
+  }, [])
 
   // 后端的真实回显会覆盖本地草稿：例如首次读取到设置库后，主题与下载线路
   // 应当以库里的值为准，而不是停留在初始默认值。
@@ -558,9 +564,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="flex items-center gap-2.5">
               <RefreshCw className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
               <div>
-                <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">重建游戏核心</h2>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">重建当前实例核心</h2>
                 <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  根据安装记录重新生成干净的游戏文件；未登记的多余文件不会保留
+                  作用对象：{selectedInstanceName ? `「${selectedInstanceName}」` : '当前选中实例'} · 按安装清单重新生成干净的游戏文件，不影响其他实例
                 </p>
               </div>
             </div>
@@ -680,22 +686,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
             </div>
 
-            {/* 拖动过程中只更新本地草稿：range 每移动一格都会触发 onChange，
-                若每格都写设置库，拖一次会产生几十次写入。松手或键盘抬起时才落盘。 */}
+            {/* 拖动过程中只更新本地草稿，松手或键盘停顿后才落盘；步进 256MB 避免 1MB 步进无意义且连按方向键刷爆写入。 */}
             <input
               type="range"
               aria-label="调整最大内存"
               min={MIN_MEMORY_MB}
               max={memoryCeilingMb}
-              step={1}
+              step={256}
               value={memoryValueMb}
               onChange={(e) => setMaxMemoryDraft(e.currentTarget.value)}
-              onPointerUp={(e) =>
+              onPointerDown={(e) => {
+                // 捕获指针，确保手指/鼠标拖出滑块外松手时 onPointerUp 依然能收到并保存。
+                try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* 合成事件无真实指针时忽略 */ }
+              }}
+              onPointerUp={(e) => saveMaxMemory(e.currentTarget.value)}
+              onBlur={(e) => {
+                if (memoryKeySaveTimerRef.current !== null) {
+                  window.clearTimeout(memoryKeySaveTimerRef.current)
+                  memoryKeySaveTimerRef.current = null
+                }
                 saveMaxMemory(e.currentTarget.value)
-              }
-              onKeyUp={(e) =>
-                saveMaxMemory(e.currentTarget.value)
-              }
+              }}
+              onKeyUp={(e) => {
+                const value = e.currentTarget.value
+                if (memoryKeySaveTimerRef.current !== null) window.clearTimeout(memoryKeySaveTimerRef.current)
+                memoryKeySaveTimerRef.current = window.setTimeout(() => {
+                  memoryKeySaveTimerRef.current = null
+                  saveMaxMemory(value)
+                }, 300)
+              }}
               className="w-full accent-emerald-500 cursor-pointer"
             />
 

@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { AlertCircle, ArchiveRestore, HardDrive, Loader2, RotateCcw, Trash2, X } from 'lucide-react';
 import type { InstanceTrashItem } from '../types/launcher';
 import { useInstanceTrash } from '../hooks/useInstanceTrash';
 import { ConfirmDialog } from './ConfirmDialog';
+import { useModalEscape } from '../hooks/useModalEscape';
 
 interface InstanceTrashModalProps {
   isOpen: boolean;
@@ -32,18 +33,8 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
   const trash = useInstanceTrash(isOpen);
   const [pending, setPending] = useState<PendingAction | null>(null);
 
-  // 回收站弹窗支持 Esc 关闭；确认框打开时由其自身处理 Esc，避免同时关闭两层。
-  useEffect(() => {
-    if (!isOpen || pending) return undefined;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, pending, onClose]);
+  // 回收站弹窗支持 Esc 关闭；确认框处于更高优先级，只关确认框。
+  useModalEscape(isOpen && !pending, onClose);
 
   const restore = async (item: InstanceTrashItem) => {
     try {

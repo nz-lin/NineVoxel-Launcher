@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { ESCAPE_LAYER_PRIORITY, useModalEscape } from '../hooks/useModalEscape';
 
 interface ConfirmDialogProps {
   title: string;
@@ -28,17 +29,14 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   const titleId = useId();
   const messageId = useId();
 
-  // 确认框作为模态对话框：聚焦初始落在取消按钮，Esc 等价取消，Tab 在框内循环。
+  // 确认框位于交互栈最高优先级：Esc 等价取消且只关当前确认框。
+  useModalEscape(true, () => onCancelRef.current(), ESCAPE_LAYER_PRIORITY.confirm);
+
+  // 确认框作为模态对话框：聚焦初始落在取消按钮，Tab 在框内循环。
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     cancelButtonRef.current?.focus();
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        onCancelRef.current();
-        return;
-      }
       if (event.key !== 'Tab') return;
       const root = dialogRef.current;
       if (!root) return;

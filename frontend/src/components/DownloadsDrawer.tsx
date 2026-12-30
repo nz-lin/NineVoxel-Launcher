@@ -1,5 +1,6 @@
 /** 任务中心分别呈现实例安装与后端文件下载记录，不把后者当作整体进度。 */
 import React, { useEffect, useRef, useState } from 'react';
+import { useModalEscape } from '../hooks/useModalEscape';
 import { X, Download, Play, Pause, CircleX } from 'lucide-react';
 import type { DownloadTask, Instance } from '../types/launcher';
 import type { RuntimeInstallProgress } from '../types/runtime';
@@ -119,18 +120,8 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
     0,
   );
 
-  // 下载抽屉支持 Esc 关闭。
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  // 下载抽屉支持 Esc 关闭；确认框等其他弹层在其上方时优先响应。
+  useModalEscape(isOpen, onClose);
 
   if (!isOpen) return null;
 

@@ -45,7 +45,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'instances' as NavTab, label: '版本实例', icon: Layers },
     { id: 'mods' as NavTab, label: '模组工坊', icon: Package },
     { id: 'console' as NavTab, label: '运行终端', icon: Terminal },
-    { id: 'accounts' as NavTab, label: '账号档案', icon: User },
+    { id: 'accounts' as NavTab, label: '账号管理', icon: User },
     { id: 'settings' as NavTab, label: '启动设置', icon: Settings },
   ];
 
@@ -57,11 +57,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <nav className="space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = currentTab === item.id;
+            // 账号管理直接打开弹窗，停留在当前工作页，不再跳转到空壳中间页。
+            const isActive = item.id !== 'accounts' && currentTab === item.id;
             return (
               <button
                 key={item.id}
-                onClick={() => onSelectTab(item.id)}
+                onClick={() => (item.id === 'accounts' ? onOpenAccountModal() : onSelectTab(item.id))}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all cursor-pointer ${
                   isActive
                     ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold shadow-xs shadow-emerald-500/10 border border-emerald-500/30'

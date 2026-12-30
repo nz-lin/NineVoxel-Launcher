@@ -4,6 +4,7 @@ import {
   Plus,
   Search,
   Play,
+  Wrench,
   Settings,
   FolderOpen,
   Copy,
@@ -37,6 +38,8 @@ interface InstancesViewProps {
   onOpenTrash: () => void;
   onDeleteInstance: (id: string) => void;
   onRetryInstall: (instance: Instance) => void;
+  /** 损坏/不完整实例的直接校验修复；缺省时回退到打开管理页。 */
+  onRepairCore?: (instance: Instance) => Promise<unknown>;
   onCancelInstall: (instance: Instance) => void;
   /** 批量修改分组/收藏；返回 Promise 供界面等待并清空本次选择。 */
   onBatchUpdate: (instanceIds: string[], patch: { partition?: string; isFavorite?: boolean }) => Promise<boolean>;
@@ -70,6 +73,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   onDeleteInstance,
   onDuplicateInstance,
   onRetryInstall,
+  onRepairCore,
   onCancelInstall,
   onBatchUpdate,
   onBatchDelete,
@@ -88,6 +92,39 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   const [batchSelectedIds, setBatchSelectedIds] = useState<Set<string>>(() => new Set());
   /** 批量请求进行中时禁用操作按钮，避免重复提交。 */
   const [batchBusy, setBatchBusy] = useState(false);
+  /** 正在执行校验修复的实例 ID；防止重复点击并在按钮上展示进行中状态。 */
+  const [repairingIds, setRepairingIds] = useState<Set<string>>(() => new Set());
+
+  const runRepairCore = async (inst: Instance) => {
+    if (!onRepairCore || repairingIds.has(inst.id)) return;
+    setRepairingIds((previous) => new Set(previous).add(inst.id));
+    try {
+      await onRepairCore(inst);
+    } catch {
+      // 错误提示由上层统一弹出；这里只负责恢复按钮可点击状态。
+    } finally {
+      setRepairingIds((previous) => {
+        const next = new Set(previous);
+        next.delete(inst.id);
+        return next;
+      });
+    }
+  };
+
+  /** 主操作按钮点击分发：已安装启动；损坏/不完整优先校验修复；其余走安装/重试。 */
+  const runPrimaryAction = (inst: Instance) => {
+    const state = inst.installationState;
+    if (state === 'installed') {
+      onLaunchInstance(inst);
+      return;
+    }
+    if (state === 'damaged' || state === 'incomplete') {
+      if (onRepairCore) void runRepairCore(inst);
+      else onOpenManageInstance(inst);
+      return;
+    }
+    onRetryInstall(inst);
+  };
 
   const groupNames = groups.length > 0
     ? groups.map((group) => group.name)
@@ -115,14 +152,9 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     });
   }, [instances]);
 
-  // 搜索词恰好等于某个实例的完整名称时只保留该实例：版本号前缀相同
-  // （1.8 与 1.8.9、1.11 与 1.11.2 等）不应再让完整名称搜索出现多张卡片。
+  // 搜索始终返回全部匹配项；同名精确匹配排在最前，既方便直达目标又不隐藏前缀相近的实例。
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const exactNameMatches = normalizedQuery
-    ? instances.filter((inst) => inst.name.toLowerCase() === normalizedQuery)
-    : [];
-  const searchCandidates = exactNameMatches.length === 1 ? exactNameMatches : instances;
-  const filteredInstances = searchCandidates.filter((inst) => {
+  const filteredInstances = instances.filter((inst) => {
     const q = normalizedQuery;
     const matchesSearch =
       inst.name.toLowerCase().includes(q) ||
@@ -131,6 +163,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       (inst.partition?.toLowerCase().includes(q) ?? false);
     const matchesPartition = selectedPartition === 'all' || (inst.partition || defaultGroup) === selectedPartition;
     return matchesSearch && matchesPartition;
+  }).sort((a, b) => {
+    const aExact = normalizedQuery !== '' && a.name.toLowerCase() === normalizedQuery ? 0 : 1;
+    const bExact = normalizedQuery !== '' && b.name.toLowerCase() === normalizedQuery ? 0 : 1;
+    return aExact - bExact;
   });
   /** 是否存在生效中的搜索或分组筛选，用于区分「没有实例」与「筛选无匹配」。 */
   const hasActiveFilters = normalizedQuery !== '' || selectedPartition !== 'all';
@@ -444,21 +480,25 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       : activeLaunching
         ? 'text-emerald-600 dark:text-emerald-400'
         : 'text-slate-500';
+    const needsRepair = state === 'damaged' || state === 'incomplete';
+    const repairing = repairingIds.has(inst.id);
     const primaryLabel = state === 'installing'
       ? '安装中…'
       : state === 'failed'
         ? '重试安装'
-        : state === 'damaged' || state === 'incomplete'
-          ? '重新安装'
+        : needsRepair
+          ? (repairing ? '正在修复…' : onRepairCore ? '校验并修复' : '去修复')
           : state === 'installed'
               ? (activeLaunching ? '运行中' : locallyLaunching ? '正在准备启动…' : '启动')
             : '安装';
-    const primaryDisabled = state === 'installing' || busy || (state === 'installed' && !!activeLaunchInstanceId);
+    const primaryDisabled = state === 'installing' || busy || repairing || (state === 'installed' && !!activeLaunchInstanceId);
     const primaryTitle = activeLaunching
       ? '该实例正在运行'
-      : otherInstanceActive
-        ? '已有其他实例正在运行，退出游戏后才能启动'
-        : undefined;
+      : needsRepair
+        ? '只校验并补齐缺失或损坏的核心文件；如需重装可在管理页操作'
+        : otherInstanceActive
+          ? '已有其他实例正在运行，退出游戏后才能启动'
+          : undefined;
 
     return (
       <div
@@ -484,14 +524,15 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
-                <span className="font-semibold text-slate-700 dark:text-neutral-300 whitespace-nowrap">MC {inst.mcVersion}</span>
-                <span>·</span>
-                <span className="font-mono text-emerald-600 dark:text-emerald-400 uppercase text-[10px] font-bold whitespace-nowrap">
-                  {loaderDisplayName(inst.loader)}{inst.loader !== 'vanilla' && inst.loaderVersion ? ` ${inst.loaderVersion}` : ''}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+                <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                  <span className="font-semibold text-slate-700 dark:text-neutral-300">MC {inst.mcVersion}</span>
+                  <span>·</span>
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400 uppercase text-[10px] font-bold">
+                    {loaderDisplayName(inst.loader)}{inst.loader !== 'vanilla' && inst.loaderVersion ? ` ${inst.loaderVersion}` : ''}
+                  </span>
                 </span>
-                <span>·</span>
-                <span className="text-slate-500 dark:text-neutral-500 text-[10px] bg-slate-100 dark:bg-neutral-800 px-1 rounded whitespace-nowrap">
+                <span className="text-slate-600 dark:text-neutral-300 text-[10px] bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded whitespace-nowrap">
                   {inst.partition}
                 </span>
               </div>
@@ -573,7 +614,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               title="修改实例配置"
             >
               <Settings className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>管理版本配置</span>
+              <span>实例详情</span>
             </button>
 
             <button
@@ -607,12 +648,12 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
           {/* Primary Launch Action */}
           <button
-            onClick={() => state === 'installed' ? onLaunchInstance(inst) : onRetryInstall(inst)}
+            onClick={() => runPrimaryAction(inst)}
             disabled={primaryDisabled}
             title={primaryTitle}
             className="px-3.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-neutral-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait"
           >
-            <Play className="w-3.5 h-3.5 fill-current" />
+            {needsRepair ? <Wrench className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
             <span>{primaryLabel}</span>
           </button>
           {state === 'installing' && (
@@ -704,14 +745,16 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               const busy = isInstanceBusy(inst);
               const state = inst.installationState;
               const locallyLaunching = inst.id === launchingInstanceId;
+              const needsRepair = state === 'damaged' || state === 'incomplete';
+              const repairing = repairingIds.has(inst.id);
               const launchLabel = state === 'installed'
                 ? (locallyLaunching ? '正在准备启动…' : inst.id === activeLaunchInstanceId ? '运行中' : '启动')
                 : state === 'installing'
                   ? '安装中…'
                   : state === 'failed'
                     ? '重试安装'
-                    : state === 'damaged' || state === 'incomplete'
-                      ? '重新安装'
+                    : needsRepair
+                      ? (repairing ? '正在修复…' : onRepairCore ? '校验并修复' : '去修复')
                       : '安装';
               const memoryDisplay = resolveMemoryDisplay({
                 memoryMode: inst.memoryMode,
@@ -806,13 +849,24 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => state === 'installed' ? onLaunchInstance(inst) : onRetryInstall(inst)}
-                        disabled={state === 'installing' || locallyLaunching || busy}
+                        onClick={() => runPrimaryAction(inst)}
+                        disabled={state === 'installing' || locallyLaunching || busy || repairing || (state === 'installed' && !!activeLaunchInstanceId && inst.id !== activeLaunchInstanceId)}
                         className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-neutral-950 font-bold whitespace-nowrap transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                        title={`${launchLabel}：${inst.name}`}
+                        title={state === 'installed' && activeLaunchInstanceId && inst.id !== activeLaunchInstanceId ? '已有其他实例正在运行，退出游戏后才能启动' : `${launchLabel}：${inst.name}`}
                       >
                         {launchLabel}
                       </button>
+                      {state === 'installing' && (
+                        <button
+                          type="button"
+                          onClick={() => onCancelInstall(inst)}
+                          title="取消安装"
+                          aria-label={`取消安装 ${inst.name}`}
+                          className="px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-700 dark:text-rose-300 font-bold whitespace-nowrap transition-colors cursor-pointer hover:bg-rose-500/10"
+                        >
+                          取消
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

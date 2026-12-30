@@ -30,6 +30,7 @@ import { AppSelect } from './AppSelect';
 import { ConfirmDialog } from './ConfirmDialog';
 import { instanceService } from '../services/instance';
 import { contentService } from '../services/content';
+import { useModalEscape } from '../hooks/useModalEscape';
 import { ContentToolsPanel } from './ContentToolsPanel';
 import { pickJavaExecutable } from '../services/launch';
 import { useLoaderAvailability, useLoaderVersions } from '../hooks/useLoaderVersions';
@@ -41,13 +42,19 @@ import {
   type ModLoaderType
 } from '../types/loader';
 
+export type InstanceDetailTab = 'loaders' | 'mods' | 'shaders' | 'resourcepacks' | 'saves' | 'patch' | 'settings';
+
 interface InstanceDetailModalProps {
   /** 当前要管理的实例；组件只在实例存在时挂载，因此这里是必填。 */
   instance: Instance;
+  /** 打开时默认展示的页签；“去修复”入口传 loaders 直达校验修复按钮。 */
+  initialTab?: InstanceDetailTab;
   onClose: () => void;
   onUpdateInstance: (updated: Instance) => Promise<void>;
   onInstanceChanged: (updated: Instance) => void;
   onOpenFolder: (path: string) => void;
+  /** 超出修复能力时的重新安装入口；未传时不展示该按钮。 */
+  onReinstallInstance?: (instance: Instance) => void;
   javaRuntimes: JavaRuntime[];
   groups: InstanceGroup[];
   defaultGroup: string;
@@ -134,10 +141,12 @@ const ModeToggle: React.FC<{ active: boolean; onClick: () => void; label: string
 
 export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   instance,
+  initialTab = 'settings',
   onClose,
   onUpdateInstance,
   onInstanceChanged,
   onOpenFolder,
+  onReinstallInstance,
   javaRuntimes,
   groups,
   defaultGroup,
@@ -145,7 +154,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   running = false,
   totalMemoryMb
 }) => {
-  const [activeTab, setActiveTab] = useState<'loaders' | 'mods' | 'shaders' | 'resourcepacks' | 'saves' | 'patch' | 'settings'>('settings');
+  const [activeTab, setActiveTab] = useState<InstanceDetailTab>(initialTab);
 
   const [name, setName] = useState(instance.name);
   const [description, setDescription] = useState(instance.description);
@@ -153,17 +162,6 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // 详情弹窗支持 Esc 关闭；保存过程中忽略，避免中断提交。
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !saving) {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, saving]);
 
   // Instance State
   const [currentLoader, setCurrentLoader] = useState<LoaderType>(instance.loader);
@@ -258,6 +256,15 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
     && installCatalog.versions.some((item) => item.version === newLoaderVer);
   const isInstalling = instance.installationState === 'installing';
   const isLoaderBusy = loaderActionBusy || isInstalling;
+
+  // 换加载器子面板打开时 Esc 只收起子面板；下拉框与确认框由更高优先级接管。
+  useModalEscape(!saving, () => {
+    if (loaderInstallOpen) {
+      if (!isLoaderBusy) setLoaderInstallOpen(false);
+      return;
+    }
+    onClose();
+  });
 
   const [notification, setNotification] = useState<string | null>(null);
   const [confirmUninstallOpen, setConfirmUninstallOpen] = useState(false);
@@ -802,14 +809,27 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                       逐文件校验并补齐缺失或损坏的依赖库、资源与原生库；不会改动存档与模组。
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleVerifyAndRepair}
-                    disabled={repairBusy || running}
-                    className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs transition-colors cursor-pointer"
-                  >
-                    {repairBusy ? '处理中…' : '校验并修复'}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleVerifyAndRepair}
+                      disabled={repairBusy || running}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs transition-colors cursor-pointer"
+                    >
+                      {repairBusy ? '处理中…' : '校验并修复'}
+                    </button>
+                    {onReinstallInstance && (
+                      <button
+                        type="button"
+                        onClick={() => onReinstallInstance(instance)}
+                        disabled={repairBusy || running || isInstalling}
+                        title="无法通过校验修复恢复时重新下载安装游戏核心；存档与模组不会被删除"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-neutral-700 text-slate-700 dark:text-neutral-200 hover:bg-slate-200 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed text-xs transition-colors cursor-pointer"
+                      >
+                        重新安装
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {repairMessage && (
                   <p className="text-[11px] text-slate-600 dark:text-neutral-400">{repairMessage}</p>

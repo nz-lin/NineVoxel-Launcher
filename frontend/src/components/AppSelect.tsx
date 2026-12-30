@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
+import { ESCAPE_LAYER_PRIORITY, useModalEscape } from '../hooks/useModalEscape';
 
 export interface AppSelectOption {
   value: string;
@@ -84,11 +85,11 @@ export const AppSelect: React.FC<AppSelectProps> = ({
       event.preventDefault();
       const option = options[highlightedIndex];
       if (option) chooseOption(option);
-    } else if (event.key === 'Escape' && open) {
-      event.preventDefault();
-      setOpen(false);
     }
   };
+
+  // 下拉展开期间优先级高于外层弹窗：Esc 只收起下拉，不关闭外层表单。
+  useModalEscape(open, () => setOpen(false), ESCAPE_LAYER_PRIORITY.dropdown);
 
   useEffect(() => {
     if (!open) return;
@@ -97,14 +98,9 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         setOpen(false);
       }
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
     document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [open]);
 

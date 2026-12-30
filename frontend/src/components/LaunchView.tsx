@@ -18,6 +18,7 @@ import {
 import { Instance, Account } from '../types/launcher';
 import type { LaunchState } from '../types/launch';
 import { resolveMemoryDisplay, formatMemoryDisplay } from '../services/memory';
+import { ESCAPE_LAYER_PRIORITY, useModalEscape } from '../hooks/useModalEscape';
 
 /** 启动准备过程中的后端状态：这些状态下游戏进程尚未创建。 */
 const PREPARING_LAUNCH_STATES: ReadonlySet<LaunchState> = new Set([
@@ -107,6 +108,8 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
   const selectorRef = useRef<HTMLDivElement>(null);
 
   // 下拉选择器支持 Esc 与点击外部关闭，避免只能再次点击触发按钮收起。
+  useModalEscape(selectorOpen, () => setSelectorOpen(false), ESCAPE_LAYER_PRIORITY.dropdown);
+
   useEffect(() => {
     if (!selectorOpen) return undefined;
     const handlePointerDown = (event: MouseEvent) => {
@@ -114,14 +117,9 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
         setSelectorOpen(false);
       }
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelectorOpen(false);
-    };
     document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
     };
   }, [selectorOpen]);
 
@@ -183,7 +181,10 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
     if (needsRepair) {
       return {
         label: '核心异常 · 去修复', disabled: false, tone: 'action', icon: 'repair',
-        onActivate: () => onNavigateTab('instances'),
+        onActivate: () => {
+          if (onRepairInstance) onRepairInstance(currentInstance);
+          else onNavigateTab('instances');
+        },
       };
     }
     return {
@@ -206,7 +207,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
       id: 'guide-1',
       title: '选择实例并完成安装',
       category: '快速开始',
-      summary: '在左侧选择实例后即可启动；若实例尚未安装游戏资源，请先等待安装完成或进入实例详情查看状态。'
+      summary: '在上方实例下拉框或下方「快速切换实例」中选择后即可启动；若实例尚未安装游戏资源，请先等待安装完成或进入实例详情查看状态。'
     },
     {
       id: 'guide-2',
@@ -311,7 +312,9 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
           <div className="space-y-2 max-w-2xl">
             <div className="flex items-center gap-2 text-xs text-neutral-300">
               <span className="font-semibold text-emerald-400 uppercase tracking-wide">
-                {currentInstance.loader.toUpperCase()} LOADER {currentInstance.loaderVersion}
+                {currentInstance.loader === 'vanilla'
+                  ? `原版 VANILLA ${currentInstance.loaderVersion || ''}`.trim()
+                  : `${currentInstance.loader.toUpperCase()} LOADER ${currentInstance.loaderVersion}`}
               </span>
               <span>·</span>
               <span className="text-neutral-200">MC {currentInstance.mcVersion}</span>
@@ -334,7 +337,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
               <span className="text-neutral-100 font-medium">
                 内存: {formatMemoryDisplay(memoryDisplay)}
                 {memoryDisplay.followsGlobal && memoryDisplay.known && (
-                  <span className="text-neutral-400 font-normal">（全局）</span>
+                  <span className="text-neutral-200 font-medium">（全局）</span>
                 )}
               </span>
               <span>/</span>
@@ -463,10 +466,10 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
               </p>
             )}
 
-            <div className="text-[11px] text-neutral-300 dark:text-neutral-400 flex items-center gap-1.5 drop-shadow-xs">
+            <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-950/70 px-2.5 py-1 text-[11px] text-neutral-200 shadow-xs backdrop-blur-xs">
               <span>登录身份:</span>
-              <span className="font-semibold text-white dark:text-neutral-200">{currentAccount.username}</span>
-              <span className="text-neutral-300 dark:text-neutral-500">({currentAccount.type === 'microsoft' ? '微软' : currentAccount.type === 'third_party' ? '第三方账号' : '离线'})</span>
+              <span className="font-semibold text-white">{currentAccount.username}</span>
+              <span className="text-neutral-300">({currentAccount.type === 'microsoft' ? '微软' : currentAccount.type === 'third_party' ? '第三方账号' : '离线'})</span>
             </div>
           </div>
         </div>

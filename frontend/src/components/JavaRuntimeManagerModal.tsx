@@ -18,6 +18,7 @@ import {
 import { JavaRuntime } from '../types/launcher';
 import type { RuntimeInstallProgress, RuntimeProbeWarning } from '../types/runtime';
 import { runtimeService } from '../services/runtime';
+import { ESCAPE_LAYER_PRIORITY, useModalEscape } from '../hooks/useModalEscape';
 import { ConfirmDialog } from './ConfirmDialog';
 
 interface JavaRuntimeManagerModalProps {
@@ -329,11 +330,10 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
     onCancelInstall(taskId);
   };
 
-  // 顶层弹窗支持 Esc 关闭；打开子面板时先让子面板自身处理，不直接关闭整个管理器。
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+  // 优先级高于可能叠在下方的实例弹窗：子面板打开先关子面板，否则关管理器本身。
+  useModalEscape(
+    isOpen,
+    () => {
       if (bindModalOpen) {
         setBindModalOpen(false);
         return;
@@ -343,10 +343,9 @@ export const JavaRuntimeManagerModal: React.FC<JavaRuntimeManagerModalProps> = (
         return;
       }
       onClose();
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, bindModalOpen, downloadModalOpen, onClose]);
+    },
+    ESCAPE_LAYER_PRIORITY.subModal,
+  );
 
   // 提前返回必须放在所有 hooks 之后：否则弹窗开合会改变 hook 调用数量，
   // React 会抛出「Rendered more hooks than during the previous render」。

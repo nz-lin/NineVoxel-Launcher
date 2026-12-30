@@ -47,11 +47,17 @@ function renderInstances(overrides: {
   onBatchDelete?: (ids: string[]) => void
   onLaunchInstance?: (instance: Instance) => void
   onOpenBatchCreateModal?: () => void
+  onRetryInstall?: (instance: Instance) => void
+  onCancelInstall?: (instance: Instance) => void
+  onRepairCore?: (instance: Instance) => Promise<unknown>
 } = {}) {
   const onBatchUpdate = overrides.onBatchUpdate ?? vi.fn().mockResolvedValue(true)
   const onBatchDelete = overrides.onBatchDelete ?? vi.fn()
   const onLaunchInstance = overrides.onLaunchInstance ?? vi.fn()
   const onOpenBatchCreateModal = overrides.onOpenBatchCreateModal ?? vi.fn()
+  const onRetryInstall = overrides.onRetryInstall ?? vi.fn()
+  const onCancelInstall = overrides.onCancelInstall ?? vi.fn()
+  const onRepairCore = overrides.onRepairCore ?? vi.fn().mockResolvedValue(undefined)
   render(
     <InstancesView
       instances={overrides.instances ?? [
@@ -68,8 +74,9 @@ function renderInstances(overrides: {
       onOpenBatchCreateModal={onOpenBatchCreateModal}
       onOpenTrash={vi.fn()}
       onDeleteInstance={vi.fn()}
-      onRetryInstall={vi.fn()}
-      onCancelInstall={vi.fn()}
+      onRetryInstall={onRetryInstall}
+      onCancelInstall={onCancelInstall}
+      onRepairCore={onRepairCore}
       onBatchUpdate={onBatchUpdate}
       onBatchDelete={onBatchDelete}
       onDuplicateInstance={vi.fn()}
@@ -81,7 +88,7 @@ function renderInstances(overrides: {
       onDeleteGroup={vi.fn().mockResolvedValue(undefined)}
     />,
   )
-  return { onBatchUpdate, onBatchDelete, onLaunchInstance, onOpenBatchCreateModal }
+  return { onBatchUpdate, onBatchDelete, onLaunchInstance, onOpenBatchCreateModal, onRetryInstall, onCancelInstall, onRepairCore }
 }
 
 describe('InstancesView 表格视图与批量管理', () => {
@@ -155,7 +162,7 @@ describe('InstancesView 表格视图与批量管理', () => {
     expect(screen.getByText('已选 0 个实例')).toBeTruthy()
   })
 
-  it('完整实例名搜索只保留精确匹配，避免版本前缀互相干扰', () => {
+  it('完整实例名搜索把同名排在首位但保留前缀相近的实例', () => {
     renderInstances({
       instances: [
         makeInstance({ id: 'inst-111', name: '1.11 · 原版', mcVersion: '1.11' }),
@@ -163,7 +170,18 @@ describe('InstancesView 表格视图与批量管理', () => {
       ],
     })
     fireEvent.change(screen.getByPlaceholderText(/搜索实例名称/), { target: { value: '1.11 · 原版' } })
-    expect(screen.queryByText('1.11.2 · 原版')).toBeNull()
+    expect(screen.getAllByRole('heading', { level: 3 }).map((el) => el.textContent)).toEqual(['1.11 · 原版'])
+  })
+
+  it('搜索版本前缀时同名精确匹配排最前且不隐藏其它匹配', () => {
+    renderInstances({
+      instances: [
+        makeInstance({ id: 'inst-pref', name: '1.20.1-整合包', mcVersion: '1.20.1' }),
+        makeInstance({ id: 'inst-exact', name: '1.20.1', mcVersion: '1.20.1' }),
+      ],
+    })
+    fireEvent.change(screen.getByPlaceholderText(/搜索实例名称/), { target: { value: '1.20.1' } })
+    expect(screen.getAllByRole('heading', { level: 3 }).map((el) => el.textContent)).toEqual(['1.20.1', '1.20.1-整合包'])
   })
 
   it('批量移入回收站把选中 ID 交给上层确认，确认前保留选择以便取消后继续操作', () => {
@@ -191,5 +209,32 @@ describe('InstancesView 表格视图与批量管理', () => {
     const { onOpenBatchCreateModal } = renderInstances()
     fireEvent.click(screen.getByRole('button', { name: '批量新建' }))
     expect(onOpenBatchCreateModal).toHaveBeenCalledOnce()
+  })
+
+  it('核心损坏实例的主按钮执行校验修复而不是直接重装下载', async () => {
+    const damaged = makeInstance({ id: 'inst-bad', name: '损坏实例', installationState: 'damaged' })
+    const { onRepairCore, onRetryInstall } = renderInstances({ instances: [damaged] })
+    const btn = screen.getByRole('button', { name: '校验并修复' })
+    fireEvent.click(btn)
+    await waitFor(() => expect(onRepairCore).toHaveBeenCalledWith(damaged))
+    expect(onRetryInstall).not.toHaveBeenCalled()
+  })
+
+  it('表格视图在其他实例运行时禁用启动，并为安装中的实例提供取消按钮', () => {
+    const { onCancelInstall, onLaunchInstance } = renderInstances({
+      activeLaunchInstanceId: 'inst-running',
+      instances: [
+        makeInstance({ id: 'inst-a', name: '实例 A', installationState: 'installed' }),
+        makeInstance({ id: 'inst-running', name: '运行中实例', installationState: 'installed' }),
+        makeInstance({ id: 'inst-b', name: '实例 B', installationState: 'installing' }),
+      ],
+    })
+    fireEvent.click(screen.getByRole('button', { name: '表格视图' }))
+    const rowA = screen.getByRole('row', { name: /实例 A/ })
+    expect((within(rowA).getByRole('button', { name: '启动' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(onLaunchInstance).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: '取消安装 实例 B' }))
+    expect(onCancelInstall).toHaveBeenCalledWith(expect.objectContaining({ id: 'inst-b' }))
   })
 })

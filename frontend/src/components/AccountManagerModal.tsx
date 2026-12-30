@@ -14,6 +14,7 @@
 import React, { useEffect, useState } from 'react';
 import { Browser } from '@wailsio/runtime';
 import { AccountAvatar } from './AccountAvatar';
+import { useModalEscape } from '../hooks/useModalEscape';
 import {
   AlertCircle,
   Check,
@@ -216,17 +217,7 @@ export const AccountManagerModal: React.FC<AccountManagerModalProps> = ({
   // 提前返回必须在所有 hooks 之后：否则弹窗开合会改变 hook 调用数量，
   // React 会抛出「Rendered more hooks than during the previous render」。
   // 账号管理弹窗支持 Esc 关闭。
-  useEffect(() => {
-    if (!isOpen) return undefined;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  useModalEscape(isOpen, onClose);
 
   if (!isOpen) return null;
 

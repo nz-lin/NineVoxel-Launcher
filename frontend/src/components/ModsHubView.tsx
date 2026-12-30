@@ -10,19 +10,27 @@ import {
   RefreshCw,
   Search,
   Sun,
+  X,
 } from 'lucide-react';
 import type { Instance } from '../types/launcher';
-import type { ContentKind, ContentTask, ProjectHit } from '../types/content';
+import type { ContentKind, ContentTask, DependencyPlan, ProjectHit } from '../types/content';
 import {
+  planInstall,
   retryContentTask,
   searchProjects,
   startInstallTask,
 } from '../services/content';
 import { useContentTasks } from '../hooks/useContentTasks';
+import { ESCAPE_LAYER_PRIORITY, useModalEscape } from '../hooks/useModalEscape';
+import { openExternalUrl } from '../services/window';
+import { AppSelect } from './AppSelect';
 import { ContentTaskPanel } from './ContentTaskPanel';
 
 interface ModsHubViewProps {
+  /** 进入工坊时的初始目标实例（通常是全局当前实例或发起跳转的详情实例）。 */
   currentInstance: Instance;
+  /** 可安装的目标实例列表；传入后允许在工坊内直接切换目标，不改动启动实例。 */
+  instances?: Instance[];
   /** 从实例详情的内容页签进入时预选的类别。 */
   initialKind?: ContentKind;
 }
@@ -125,7 +133,17 @@ const ProjectIcon: React.FC<{ hit: ProjectHit; kind: ContentKind }> = ({ hit, ki
  * 安装会调用后端真实下载：先解析 required 依赖，全部文件完成 SHA-512 与大小
  * 校验后才写入实例；界面不使用任何本地模拟项目。
  */
-export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initialKind }) => {
+interface InstallPreviewState {
+  hit: ProjectHit;
+  plan: DependencyPlan | null;
+  loading: boolean;
+  confirming: boolean;
+  error: string | null;
+}
+
+/** 模组工坊：直接查询 Modrinth 官方目录并按当前实例的版本与加载器筛选。
+ * 安装前先调用 planInstall 展示依赖计划，确认后再创建后台任务。 */
+export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, instances, initialKind }) => {
   const [kind, setKind] = useState<ContentKind>(initialKind ?? 'mod');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
@@ -138,10 +156,21 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
   const [error, setError] = useState<string | null>(null);
   const [installingIds, setInstallingIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  /** 工坊内独立选择的安装目标；切换它不会改动首页启动用的当前实例。 */
+  const [selectedTargetId, setSelectedTargetId] = useState(currentInstance.id);
+  const targetOptions = instances && instances.length > 0 ? instances : [currentInstance];
+  const targetInstance = targetOptions.find((item) => item.id === selectedTargetId) ?? currentInstance;
+  /** 外部入口（如从某实例详情进入或点击侧栏重置目标）改变初始目标时同步选择器。 */
+  useEffect(() => {
+    setSelectedTargetId(currentInstance.id);
+  }, [currentInstance.id]);
+  const [installPreview, setInstallPreview] = useState<InstallPreviewState | null>(null);
+
+  useModalEscape(Boolean(installPreview) && !installPreview?.confirming, () => setInstallPreview(null), ESCAPE_LAYER_PRIORITY.modal);
   /** 搜索条件版本号：切换实例/类别/搜索词后，旧请求的结果一律丢弃。 */
   const searchTokenRef = useRef(0);
   /** 当前实例的内容安装任务：事件驱动更新，活动期间低频补偿轮询。 */
-  const { tasks, followTask, cancelTask } = useContentTasks(currentInstance.id);
+  const { tasks, followTask, cancelTask } = useContentTasks(targetInstance.id);
 
   useEffect(() => {
     if (!initialKind) return;
@@ -162,7 +191,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
       void (async () => {
         try {
           const result = await searchProjects({
-            instanceId: currentInstance.id,
+            instanceId: targetInstance.id,
             kind,
             query: search.trim(),
             category,
@@ -187,7 +216,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
       active = false;
       window.clearTimeout(timer);
     };
-  }, [currentInstance.id, kind, search, category, sort, refreshKey]);
+  }, [targetInstance.id, kind, search, category, sort, refreshKey]);
 
   useEffect(() => {
     if (!notice || notice.type !== 'success') return;
@@ -210,7 +239,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
     setError(null);
     try {
       const result = await searchProjects({
-        instanceId: currentInstance.id,
+        instanceId: targetInstance.id,
         kind,
         query: search.trim(),
         category,
@@ -233,13 +262,44 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
     }
   };
 
-  const handleInstall = async (hit: ProjectHit) => {
+  /** 点击卡片「安装」先弹出依赖计划预览，不立即下载。 */
+  const openInstallPreview = async (hit: ProjectHit) => {
+    if (installingIds.includes(hit.projectId) || hit.installed || !hit.compatible) return;
+    setNotice(null);
+    setInstallPreview({ hit, plan: null, loading: true, confirming: false, error: null });
+    try {
+      const plan = await planInstall({
+        instanceId: targetInstance.id,
+        kind,
+        projectId: hit.projectId,
+      });
+      setInstallPreview((current) =>
+        current && current.hit.projectId === hit.projectId ? { ...current, plan, loading: false } : current,
+      );
+    } catch (cause) {
+      setInstallPreview((current) =>
+        current && current.hit.projectId === hit.projectId
+          ? { ...current, loading: false, error: errorMessage(cause) }
+          : current,
+      );
+    }
+  };
+
+  /** 用户确认依赖计划后才创建后台安装任务；关闭弹窗以便看到页面上的任务进度。 */
+  const confirmInstallPreview = () => {
+    const current = installPreview;
+    if (!current || current.loading || current.error || !current.plan || current.confirming) return;
+    setInstallPreview(null);
+    void runInstall(current.hit);
+  };
+
+  const runInstall = async (hit: ProjectHit) => {
     if (installingIds.includes(hit.projectId) || hit.installed || !hit.compatible) return;
     setInstallingIds((previous) => [...previous, hit.projectId]);
     setNotice(null);
     try {
       const started = await startInstallTask({
-        instanceId: currentInstance.id,
+        instanceId: targetInstance.id,
         kind,
         projectId: hit.projectId,
       });
@@ -316,17 +376,27 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
       {/* Header and kind switcher */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-neutral-800/80">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-2 flex-wrap">
-            <span>模组工坊 (Mod Hub)</span>
-            <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full">
-              目标: {currentInstance.name} · MC {currentInstance.mcVersion} · {currentInstance.loader.toUpperCase()}
-            </span>
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 flex items-center gap-1.5">
+          <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100">模组工坊 (Mod Hub)</h1>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+            <label htmlFor="mods-hub-target-select" className="text-xs font-semibold text-slate-600 dark:text-neutral-400">安装目标实例</label>
+            <div id="mods-hub-target-select" className="w-64">
+              <AppSelect
+                ariaLabel="选择安装目标实例"
+                value={targetInstance.id}
+                onChange={setSelectedTargetId}
+                options={targetOptions.map((item) => ({
+                  value: item.id,
+                  label: `${item.name} · MC ${item.mcVersion} · ${item.loader.toUpperCase()}`,
+                }))}
+              />
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-neutral-500">仅切换内容安装目标，不改变首页启动的实例</span>
+          </div>
+          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1.5 flex items-center gap-1.5 flex-wrap">
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Modrinth 官方数据
             </span>
-            <span>· 按当前实例版本与加载器筛选 · 自动解析必需依赖 · 下载后校验 SHA-512</span>
+            <span>· 按目标实例版本与加载器筛选 · 安装前预览依赖 · 下载后校验 SHA-512</span>
           </p>
         </div>
 
@@ -356,13 +426,13 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
         </div>
       </div>
 
-      {kind === 'mod' && currentInstance.loader === 'vanilla' && (
+      {kind === 'mod' && targetInstance.loader === 'vanilla' && (
         <div className="flex items-start gap-2.5 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
-            <p className="font-bold">当前实例是原版，无法直接安装模组</p>
+            <p className="font-bold">目标实例是原版，无法直接安装模组</p>
             <p className="text-[11px] mt-0.5 opacity-90">
-              仍可浏览下方兼容 {currentInstance.mcVersion} 的 Modrinth 模组；安装前请先到「版本实例 → 管理版本配置 → 加载器」安装 Fabric、Quilt、Forge 或 NeoForge。
+              仍可浏览下方兼容 {targetInstance.mcVersion} 的 Modrinth 模组；安装前请先到「版本实例 → 管理版本配置 → 加载器」为「{targetInstance.name}」安装 Fabric、Quilt、Forge 或 NeoForge。
             </p>
           </div>
         </div>
@@ -510,15 +580,18 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
                           </div>
                         </div>
                       </div>
-                      <a
-                        href={`https://modrinth.com/${kind}/${hit.slug}`}
-                        target="_blank"
-                        rel="noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          // 不能依赖 <a target="_blank">：macOS WKWebView 默认拦截新窗口导航，统一走系统浏览器打开。
+                          void openExternalUrl(`https://modrinth.com/${kind}/${hit.slug}`);
+                        }}
+                        aria-label={`在浏览器打开 ${hit.title} 的 Modrinth 项目页`}
                         title="在浏览器打开 Modrinth 项目页"
                         className="p-1.5 rounded-lg text-slate-400 dark:text-neutral-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors shrink-0"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
+                      </button>
                     </div>
 
                     <p className="text-xs text-slate-600 dark:text-neutral-400 mt-3 line-clamp-2 leading-relaxed min-h-[2.5rem]" title={hit.description}>
@@ -534,14 +607,14 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
                       </span>
                       {hit.compatible ? (
                         <span className="px-1.5 py-0.5 rounded font-mono font-medium bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
-                          适配 MC {currentInstance.mcVersion}{kind === 'mod' ? ` · ${currentInstance.loader.toUpperCase()}` : ''}
+                          适配 MC {targetInstance.mcVersion}{kind === 'mod' ? ` · ${targetInstance.loader.toUpperCase()}` : ''}
                         </span>
                       ) : (
                         <span
                           className="px-1.5 py-0.5 rounded font-mono font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400"
                           title={hit.compatibilityNote}
                         >
-                          不兼容当前实例
+                          不兼容目标实例
                         </span>
                       )}
                       {categoriesShown.map((tag) => (
@@ -556,26 +629,26 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono text-slate-400 dark:text-neutral-500">
-                      {hit.versions.length > 0 ? `${hit.versions.length} 个版本` : '点击获取兼容版本'}
+                    <span className="text-[11px] text-slate-500 dark:text-neutral-500">
+                      优先正式版 · 装前预览依赖
                     </span>
 
                     {hit.installed ? (
                       <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                        <Check className="w-3.5 h-3.5" /> 已装入当前实例
+                        <Check className="w-3.5 h-3.5" /> 已装入目标实例
                       </span>
                     ) : (
                       <button
                         type="button"
-                        onClick={() => void handleInstall(hit)}
+                        onClick={() => void openInstallPreview(hit)}
                         disabled={installing || !hit.compatible}
-                        title={!hit.compatible ? hit.compatibilityNote : undefined}
+                        title={!hit.compatible ? hit.compatibilityNote : '查看版本与依赖计划后确认安装'}
                         className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-200 dark:disabled:bg-neutral-800 text-neutral-950 disabled:text-slate-400 dark:disabled:text-neutral-500 font-bold text-xs flex items-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:cursor-not-allowed"
                       >
                         {installing ? (
                           <>
                             <span className="w-3 h-3 border-2 border-neutral-950 border-t-transparent rounded-full animate-spin" />
-                            <span>下载依赖并校验…</span>
+                            <span>下载并校验…</span>
                           </>
                         ) : !hit.compatible ? (
                           <>
@@ -585,7 +658,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
                         ) : (
                           <>
                             <Download className="w-3.5 h-3.5" />
-                            <span>一键安装</span>
+                            <span>安装</span>
                           </>
                         )}
                       </button>
@@ -636,6 +709,125 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, initi
         目录与文件由 Modrinth 提供。下载与依赖解析在本地进行，所有必需依赖会先校验 SHA-512 后一并写入实例；可选依赖与内嵌依赖不会自动安装。
         删除内容会先移入实例内 <code className="font-mono">.nv-content-trash</code> 回收目录，不会直接永久删除。
       </p>
+
+      {installPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 backdrop-blur-xs p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`确认安装 ${installPreview.hit.title}`}
+            className="w-full max-w-xl rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-neutral-100">确认安装{KIND_NOUN[kind]}</h2>
+                <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
+                  目标实例：「{targetInstance.name}」 · MC {targetInstance.mcVersion} · {targetInstance.loader.toUpperCase()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInstallPreview(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 cursor-pointer"
+                aria-label="关闭安装预览"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800">
+                <p className="font-bold text-sm text-slate-900 dark:text-neutral-100">{installPreview.hit.title}</p>
+                <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-0.5 font-mono">{installPreview.hit.slug}</p>
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1.5">
+                  版本策略：优先最新正式版（release）构建；无正式版时取最新可用构建。
+                </p>
+              </div>
+
+              {installPreview.loading ? (
+                <p className="py-6 text-center text-slate-500 dark:text-neutral-400">正在解析版本与依赖关系…</p>
+              ) : installPreview.error ? (
+                <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 space-y-2">
+                  <p className="font-semibold">依赖计划解析失败，未开始下载</p>
+                  <p className="text-[11px]">{installPreview.error}</p>
+                  <button
+                    type="button"
+                    onClick={() => void openInstallPreview(installPreview.hit)}
+                    className="px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-rose-500/30 font-bold cursor-pointer"
+                  >
+                    重试解析
+                  </button>
+                </div>
+              ) : installPreview.plan ? (
+                <div className="space-y-3">
+                  <p className="font-semibold text-slate-700 dark:text-neutral-300">
+                    将写入 {installPreview.plan.install.length + installPreview.plan.replace.length} 个文件
+                    {installPreview.plan.replace.length > 0 ? `（含替换 ${installPreview.plan.replace.length} 个）` : ''}
+                    ，已满足依赖保留 {installPreview.plan.keep.length} 个
+                  </p>
+                  {(installPreview.plan.conflict?.length ?? 0) > 0 && (
+                    <div role="alert" className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 space-y-1">
+                      {installPreview.plan.conflict?.map((item) => (
+                        <p key={`${item.projectId}:${item.requiredVersionId}`} className="text-[11px]">{item.reason || `${item.projectId} 存在版本冲突`}</p>
+                      ))}
+                    </div>
+                  )}
+
+                  {[
+                    { title: '新装与依赖', items: installPreview.plan.install, badgeTone: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400' },
+                    { title: '替换已有版本', items: installPreview.plan.replace, badgeTone: 'bg-sky-500/10 text-sky-700 dark:text-sky-300' },
+                    { title: '已满足（保留现有文件）', items: installPreview.plan.keep, badgeTone: 'bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-400' },
+                    { title: '可选依赖（本次不自动安装）', items: installPreview.plan.optional, badgeTone: 'bg-amber-500/10 text-amber-700 dark:text-amber-300' },
+                  ].map((section) => section.items.length > 0 && (
+                    <div key={section.title} className="space-y-1.5">
+                      <p className="text-[11px] font-bold text-slate-600 dark:text-neutral-400">{section.title}（{section.items.length}）</p>
+                      <ul className="rounded-xl border border-slate-200 dark:border-neutral-800 divide-y divide-slate-100 dark:divide-neutral-800/80 max-h-40 overflow-y-auto">
+                        {section.items.map((item) => (
+                          <li key={`${section.title}:${item.projectId}:${item.versionId}`} className="px-3 py-2 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-medium text-slate-800 dark:text-neutral-200 truncate font-mono text-[11px]">
+                                {item.versionNumber || item.versionId}
+                              </p>
+                              {item.fileName && (
+                                <p className="text-[10px] text-slate-500 dark:text-neutral-500 truncate">{item.fileName}</p>
+                              )}
+                            </div>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${section.badgeTone}`}>
+                              {item.projectId === installPreview.hit.projectId
+                                ? '所选内容'
+                                : item.dependencyType === 'required'
+                                  ? '必需依赖'
+                                  : '依赖项'}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-neutral-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setInstallPreview(null)}
+                className="px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-600 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800 cursor-pointer"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={confirmInstallPreview}
+                disabled={installPreview.loading || Boolean(installPreview.error) || !installPreview.plan}
+                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-200 dark:disabled:bg-neutral-800 text-neutral-950 disabled:text-slate-400 dark:disabled:text-neutral-500 text-xs font-bold cursor-pointer disabled:cursor-not-allowed"
+              >
+                确认安装并下载
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

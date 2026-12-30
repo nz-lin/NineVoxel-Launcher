@@ -540,9 +540,16 @@ func primaryFile(version modrinthVersion) (modrinthFile, bool) {
 }
 
 func chooseCompatibleVersion(versions []modrinthVersion) (modrinthVersion, bool) {
-	for _, version := range versions {
-		if _, ok := primaryFile(version); ok {
-			return version, true
+	// versions 已按发布时间降序排列。优先取正式发布（release）构建，避免最新上传的
+	// beta/alpha 静默覆盖稳定版；项目完全没有正式版构建时才回退到最新预览构建。
+	for _, pass := range []bool{true, false} {
+		for _, version := range versions {
+			if pass && version.VersionType != "release" {
+				continue
+			}
+			if _, ok := primaryFile(version); ok {
+				return version, true
+			}
 		}
 	}
 	return modrinthVersion{}, false

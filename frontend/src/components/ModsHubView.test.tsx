@@ -10,6 +10,12 @@ const getContentTask = vi.fn()
 const cancelContentTask = vi.fn()
 const startInstallTask = vi.fn()
 const retryContentTask = vi.fn()
+const planInstall = vi.fn()
+const openExternalUrl = vi.fn()
+
+vi.mock('../services/window', () => ({
+  openExternalUrl: (...args: unknown[]) => openExternalUrl(...args),
+}))
 
 vi.mock('../services/content', () => ({
   searchProjects: (...args: unknown[]) => searchProjects(...args),
@@ -19,6 +25,7 @@ vi.mock('../services/content', () => ({
   cancelContentTask: (...args: unknown[]) => cancelContentTask(...args),
   startInstallTask: (...args: unknown[]) => startInstallTask(...args),
   retryContentTask: (...args: unknown[]) => retryContentTask(...args),
+  planInstall: (...args: unknown[]) => planInstall(...args),
 }))
 
 import { ModsHubView } from './ModsHubView'
@@ -98,5 +105,17 @@ describe('ModsHubView 搜索请求竞态', () => {
     await flush()
     expect(screen.getByText('NewMod')).toBeTruthy()
     expect(screen.queryByText('OldMod')).toBeNull()
+  })
+
+  it('点击右上角外链图标调用系统浏览器打开函数而不是依赖 a[target=_blank]', async () => {
+    openExternalUrl.mockResolvedValue(true)
+    searchProjects.mockResolvedValue(resultWith('XaeroMap'))
+    render(<ModsHubView currentInstance={INSTANCE} />)
+    await act(async () => { vi.advanceTimersByTime(10) })
+    await flush()
+
+    const linkButton = screen.getByRole('button', { name: '在浏览器打开 XaeroMap 的 Modrinth 项目页' })
+    fireEvent.click(linkButton)
+    expect(openExternalUrl).toHaveBeenCalledWith('https://modrinth.com/mod/xaeromap')
   })
 })

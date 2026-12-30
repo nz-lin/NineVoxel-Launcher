@@ -1,6 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CalendarDays, Check, Loader2, RefreshCw, Search, Tag, X } from 'lucide-react';
 import { useVersions, type VersionTypeFilter } from '../hooks/useVersions';
+import { ESCAPE_LAYER_PRIORITY, useModalEscape } from '../hooks/useModalEscape';
+import { listAllVersions } from '../services/version';
+import { errorMessage } from '../services/errors';
 import { runtimeService } from '../services/runtime';
 import type { VersionSummary, VersionType } from '../types/version';
 
@@ -72,14 +75,58 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
     compatibleInstalled: boolean;
     requirementUnknown: boolean;
   } | null>(null);
+  /** 当前类型的完整版本目录：搜索时自动拉全量，避免只在首屏 200 条里漏搜老版本。 */
+  const [fullCatalog, setFullCatalog] = useState<{ filter: VersionTypeFilter; items: VersionSummary[] } | null>(null);
+  const [loadingAll, setLoadingAll] = useState(false);
+  const [loadAllError, setLoadAllError] = useState<string | null>(null);
+  const fullRequestSeqRef = useRef(0);
+
+  // 作为子选择弹窗优先级高于外层新建弹窗；内部 Java 提示框打开时先关提示框。
+  useModalEscape(true, () => {
+    if (javaNotice) {
+      setJavaNotice(null);
+      return;
+    }
+    onClose();
+  }, ESCAPE_LAYER_PRIORITY.subModal);
+
+  const loadFullCatalog = useCallback(async (filter: VersionTypeFilter) => {
+    const seq = ++fullRequestSeqRef.current;
+    setLoadingAll(true);
+    setLoadAllError(null);
+    try {
+      const items = await listAllVersions(filter);
+      if (fullRequestSeqRef.current === seq) setFullCatalog({ filter, items });
+    } catch (cause) {
+      if (fullRequestSeqRef.current === seq) setLoadAllError(errorMessage(cause));
+    } finally {
+      if (fullRequestSeqRef.current === seq) setLoadingAll(false);
+    }
+  }, []);
+
+  const isSearching = search.trim().length > 0;
+  const hasFullCatalog = fullCatalog !== null && fullCatalog.filter === catalog.typeFilter;
+  const sourceItems = hasFullCatalog && fullCatalog ? fullCatalog.items : catalog.items;
+  const hasMoreToLoad = !hasFullCatalog && (catalog.total ?? sourceItems.length) > sourceItems.length;
+
+  useEffect(() => {
+    if (!isSearching || hasFullCatalog) return undefined;
+    const timer = window.setTimeout(() => {
+      void loadFullCatalog(catalog.typeFilter);
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [isSearching, hasFullCatalog, catalog.typeFilter, loadFullCatalog]);
 
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    if (!keyword) return catalog.items;
-    return catalog.items.filter((item) => item.id.toLowerCase().includes(keyword));
-  }, [catalog.items, search]);
+    if (!keyword) return sourceItems;
+    return sourceItems.filter((item) => item.id.toLowerCase().includes(keyword));
+  }, [sourceItems, search]);
 
   const switchTab = (next: SelectorTab) => {
+    fullRequestSeqRef.current += 1;
+    setLoadingAll(false);
+    setLoadAllError(null);
     setTab(next);
     catalog.setTypeFilter(TAB_FILTERS[next]);
   };
@@ -174,7 +221,11 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => catalog.reload({ forceRefresh: true })}
+              onClick={() => {
+                setFullCatalog(null);
+                catalog.reload({ forceRefresh: true });
+                if (isSearching) void loadFullCatalog(catalog.typeFilter);
+              }}
               disabled={catalog.loading}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-50 transition-colors cursor-pointer"
             >
@@ -216,7 +267,13 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
             </div>
           ) : filtered.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500 dark:text-neutral-400">
-              当前分类或搜索条件下没有版本。
+              {loadingAll
+                ? '正在检索完整版本库…'
+                : loadAllError
+                  ? '完整版本库加载失败，请点击下方重试。'
+                  : isSearching
+                    ? `没有找到匹配「${search.trim()}」的版本。`
+                    : '当前分类下没有版本。'}
             </div>
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-neutral-800">
@@ -265,6 +322,27 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
               })}
             </ul>
           )}
+        </div>
+
+        <div className="px-5 py-2 border-t border-slate-100 dark:border-neutral-800 bg-slate-50/70 dark:bg-neutral-950/40 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-neutral-400">
+          <span>
+            {loadingAll
+              ? '正在加载完整版本列表…'
+              : isSearching
+                ? (hasFullCatalog ? `已检索全部 ${sourceItems.length} 个版本，匹配 ${filtered.length} 个` : '正在准备完整版本库用于搜索…')
+                : hasFullCatalog
+                  ? `已显示全部 ${sourceItems.length} 个版本`
+                  : `已显示 ${sourceItems.length} / ${catalog.total ?? sourceItems.length} 个版本`}
+          </span>
+          {loadAllError && !loadingAll ? (
+            <button type="button" onClick={() => void loadFullCatalog(catalog.typeFilter)} className="text-rose-600 dark:text-rose-400 font-semibold hover:underline cursor-pointer">
+              加载失败，点击重试
+            </button>
+          ) : !isSearching && !hasFullCatalog && !loadingAll ? (
+            <button type="button" onClick={() => void loadFullCatalog(catalog.typeFilter)} className="px-2.5 py-1 rounded-md bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-200 font-semibold hover:border-emerald-500/50 cursor-pointer">
+              加载全部
+            </button>
+          ) : null}
         </div>
 
         <div className="px-5 py-3 border-t border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950/60 flex items-center justify-between gap-3">

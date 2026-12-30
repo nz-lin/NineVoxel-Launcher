@@ -135,7 +135,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           title="游戏运行终端与崩溃诊断"
         >
           <Terminal className="w-3.5 h-3.5 text-slate-500 dark:text-neutral-400" />
-          <span>控制台</span>
+          <span>运行终端</span>
         </button>
 
         {/* Light / Dark Mode Toggle Button */}
