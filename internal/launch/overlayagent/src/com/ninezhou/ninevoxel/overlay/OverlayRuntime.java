@@ -52,9 +52,12 @@ final class OverlayRuntime {
     static final int PLATFORM_GLFW = 1;
     /** 呈现钩子来源：LWJGL3 SDLVideo.SDL_GL_SwapWindow（Minecraft 26.3+ 的 OpenGL 路径）。 */
     static final int PLATFORM_SDL = 2;
+    /** 帧末钩子：GameRenderer.render() 返回前，经 RenderPearl 公共 API 录制覆盖层（Minecraft 26.4+）。 */
+    static final int PLATFORM_RENDERPEARL = 3;
 
     private static final String MODERN_GLFW_BACKEND = "com.ninezhou.ninevoxel.overlay.ModernGlBackend";
     private static final String MODERN_SDL_BACKEND = "com.ninezhou.ninevoxel.overlay.SdlGlBackend";
+    private static final String RENDERPEARL_BACKEND = "com.ninezhou.ninevoxel.overlay.RenderPearlBackend";
     private static final String LEGACY_BACKEND = "com.ninezhou.ninevoxel.overlay.LegacyGlBackend";
 
     private static OverlayBackend backend;
@@ -193,17 +196,34 @@ final class OverlayRuntime {
     }
 
     /**
+     * Minecraft 26.4+ / RenderPearl 路径：由 {@code GameRenderer.render()} 末尾钩子调用。
+     * 窗口句柄通过 {@code Minecraft.getWindow().handle()} 反射取得，供 SDL 输入轮询与光标抓取使用。
+     */
+    static void onRenderPearlFrame() {
+        long window = resolveRenderPearlWindowHandle();
+        onFrame(window, PLATFORM_RENDERPEARL);
+    }
+
+    /**
      * 每个呈现帧调用一次（由 AgentHooks 转入）。
      *
      * @param window       窗口句柄（GLFW 或 SDL 窗口指针；LWJGL2 路径忽略）
      * @param platformKind 呈现钩子来源，取 {@link #PLATFORM_LEGACY} / {@link #PLATFORM_GLFW} /
-     *                     {@link #PLATFORM_SDL}
+     *                     {@link #PLATFORM_SDL} / {@link #PLATFORM_RENDERPEARL}
      */
     static void onFrame(long window, int platformKind) {
         if (disabled) {
             return;
         }
         try {
+            if (platformKind == PLATFORM_RENDERPEARL) {
+                if (window == 0L) {
+                    window = resolveRenderPearlWindowHandle();
+                }
+                if (window != 0L) {
+                    currentWindow = window;
+                }
+            }
             if (backend == null) {
                 platform = platformKind;
                 backend = createBackend(platformKind);
@@ -401,6 +421,8 @@ final class OverlayRuntime {
             className = MODERN_GLFW_BACKEND;
         } else if (platformKind == PLATFORM_SDL) {
             className = MODERN_SDL_BACKEND;
+        } else if (platformKind == PLATFORM_RENDERPEARL) {
+            className = RENDERPEARL_BACKEND;
         } else {
             className = LEGACY_BACKEND;
         }
@@ -409,7 +431,13 @@ final class OverlayRuntime {
     }
 
     private static void configurePlatformLabels() {
-        if (platform == PLATFORM_SDL) {
+        if (platform == PLATFORM_RENDERPEARL) {
+            platformTag = "LWJGL 3 · RenderPearl";
+            backendLabel = "RenderPearl 帧末 Hook";
+            hookLabel = "GameRenderer.render";
+            inputCheckOk = true;
+            inputCheckDesc = "已释放光标并过滤 SDL 输入事件，点击/按键不会穿透到游戏";
+        } else if (platform == PLATFORM_SDL) {
             platformTag = "LWJGL 3 · SDL3";
             backendLabel = "LWJGL3-SDL (SDL3)";
             hookLabel = "SDLVideo.SDL_GL_SwapWindow";
@@ -1313,6 +1341,9 @@ final class OverlayRuntime {
     }
 
     private static String platformLogName(int platformKind) {
+        if (platformKind == PLATFORM_RENDERPEARL) {
+            return "renderpearl-game-renderer";
+        }
         if (platformKind == PLATFORM_GLFW) {
             return "lwjgl3-glfw";
         }
@@ -1320,6 +1351,47 @@ final class OverlayRuntime {
             return "lwjgl3-sdl";
         }
         return "lwjgl2-display";
+    }
+
+    // ===== RenderPearl 窗口句柄解析 =====
+
+    private static java.lang.reflect.Method rpGetInstance;
+    private static java.lang.reflect.Method rpGetWindow;
+    private static java.lang.reflect.Method rpWindowHandle;
+
+    private static long resolveRenderPearlWindowHandle() {
+        try {
+            if (rpGetInstance == null) {
+                Class<?> mcClass = loadGameClass("net.minecraft.client.Minecraft");
+                Class<?> windowClass = loadGameClass("com.mojang.blaze3d.platform.Window");
+                rpGetInstance = mcClass.getMethod("getInstance");
+                rpGetWindow = mcClass.getMethod("getWindow");
+                rpWindowHandle = windowClass.getMethod("handle");
+            }
+            Object mc = rpGetInstance.invoke(null);
+            if (mc == null) {
+                return 0L;
+            }
+            Object window = rpGetWindow.invoke(mc);
+            if (window == null) {
+                return 0L;
+            }
+            return ((Long) rpWindowHandle.invoke(window)).longValue();
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    private static Class<?> loadGameClass(String name) throws ClassNotFoundException {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        if (loader != null) {
+            try {
+                return Class.forName(name, false, loader);
+            } catch (ClassNotFoundException ignored) {
+                // 回退到当前类加载器。
+            }
+        }
+        return Class.forName(name);
     }
 
     private static String rawProperty(String key) {
