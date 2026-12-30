@@ -2,8 +2,8 @@ package runtime
 
 import (
 	"context"
-	"time"
 	"testing"
+	"time"
 )
 
 // TestRunProbeSessionDoesNotEmitAggregateEmptyWarning 验证本机探测不再输出

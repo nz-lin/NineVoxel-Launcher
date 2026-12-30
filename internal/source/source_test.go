@@ -8,19 +8,19 @@ import (
 
 func TestLocateMappingMatrix(t *testing.T) {
 	cases := map[string]string{
-		"https://resources.download.minecraft.net/ab/abcdef0123456789abcdef0123456789abcdef01":                    "https://bmclapi2.bangbang93.com/assets/ab/abcdef0123456789abcdef0123456789abcdef01",
-		"https://libraries.minecraft.net/com/example/lib/1.0/lib-1.0.jar":                                           "https://bmclapi2.bangbang93.com/maven/com/example/lib/1.0/lib-1.0.jar",
+		"https://resources.download.minecraft.net/ab/abcdef0123456789abcdef0123456789abcdef01":                     "https://bmclapi2.bangbang93.com/assets/ab/abcdef0123456789abcdef0123456789abcdef01",
+		"https://libraries.minecraft.net/com/example/lib/1.0/lib-1.0.jar":                                          "https://bmclapi2.bangbang93.com/maven/com/example/lib/1.0/lib-1.0.jar",
 		"https://maven.minecraftforge.net/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-installer.jar": "https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-installer.jar",
-		"https://files.minecraftforge.net/maven/net/minecraftforge/forge/a.jar":                                      "https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/a.jar",
-		"https://maven.fabricmc.net/net/fabricmc/fabric-loader/a.jar":                                                "https://bmclapi2.bangbang93.com/maven/net/fabricmc/fabric-loader/a.jar",
-		"https://maven.neoforged.net/releases/net/neoforged/neoforge/a.jar":                                          "https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/a.jar",
-		"https://maven.quiltmc.org/repository/release/org/quiltmc/a.jar":                                             "https://bmclapi2.bangbang93.com/maven/org/quiltmc/a.jar",
-		"https://meta.fabricmc.net/v2/versions/loader/1.21.1":                                                       "https://bmclapi2.bangbang93.com/fabric-meta/v2/versions/loader/1.21.1",
-		"https://meta.quiltmc.org/v3/versions/loader":                                                               "https://bmclapi2.bangbang93.com/quilt-meta/v3/versions/loader",
-		"https://piston-meta.mojang.com/mc/game/version_manifest_v2.json":                                           "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json",
-		"https://piston-data.mojang.com/v1/objects/abc/client.jar":                                                  "https://bmclapi2.bangbang93.com/v1/objects/abc/client.jar",
-		"https://launcher.mojang.com/v1/objects/a.jar":                                                              "https://bmclapi2.bangbang93.com/v1/objects/a.jar",
-		"https://launchermeta.mojang.com/mc/game/version_manifest.json":                                             "https://bmclapi2.bangbang93.com/mc/game/version_manifest.json",
+		"https://files.minecraftforge.net/maven/net/minecraftforge/forge/a.jar":                                    "https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/a.jar",
+		"https://maven.fabricmc.net/net/fabricmc/fabric-loader/a.jar":                                              "https://bmclapi2.bangbang93.com/maven/net/fabricmc/fabric-loader/a.jar",
+		"https://maven.neoforged.net/releases/net/neoforged/neoforge/a.jar":                                        "https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/a.jar",
+		"https://maven.quiltmc.org/repository/release/org/quiltmc/a.jar":                                           "https://bmclapi2.bangbang93.com/maven/org/quiltmc/a.jar",
+		"https://meta.fabricmc.net/v2/versions/loader/1.21.1":                                                      "https://bmclapi2.bangbang93.com/fabric-meta/v2/versions/loader/1.21.1",
+		"https://meta.quiltmc.org/v3/versions/loader":                                                              "https://bmclapi2.bangbang93.com/quilt-meta/v3/versions/loader",
+		"https://piston-meta.mojang.com/mc/game/version_manifest_v2.json":                                          "https://bmclapi2.bangbang93.com/mc/game/version_manifest_v2.json",
+		"https://piston-data.mojang.com/v1/objects/abc/client.jar":                                                 "https://bmclapi2.bangbang93.com/v1/objects/abc/client.jar",
+		"https://launcher.mojang.com/v1/objects/a.jar":                                                             "https://bmclapi2.bangbang93.com/v1/objects/a.jar",
+		"https://launchermeta.mojang.com/mc/game/version_manifest.json":                                            "https://bmclapi2.bangbang93.com/mc/game/version_manifest.json",
 	}
 	for official, mirror := range cases {
 		got := Locate(official, ModeBMCLAPI)
