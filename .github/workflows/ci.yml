@@ -245,6 +245,9 @@ jobs:
     needs: check
     strategy:
       fail-fast: false
+      # macOS 托管 runner 容量紧张，并发两个 leg 曾因 "not acquired by Runner"
+      # 被平台直接取消；串行执行降低同时争抢的概率。
+      max-parallel: 1
       matrix:
         include:
           - arch: arm64
