@@ -72,10 +72,10 @@ type Location struct {
 }
 
 const (
-	bmclapiScheme      = "https"
-	bmclapiHost        = "bmclapi2.bangbang93.com"
-	bmclapiBase        = "https://" + bmclapiHost
-	defaultCooldown    = 2 * time.Minute
+	bmclapiScheme       = "https"
+	bmclapiHost         = "bmclapi2.bangbang93.com"
+	bmclapiBase         = "https://" + bmclapiHost
+	defaultCooldown     = 2 * time.Minute
 	defaultBMCLInterval = 100 * time.Millisecond
 )
 

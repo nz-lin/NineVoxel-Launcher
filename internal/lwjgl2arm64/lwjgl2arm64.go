@@ -158,6 +158,16 @@ func Enabled() bool {
 	return hostGOOS == "darwin"
 }
 
+// SetHostGOOSForTest 仅供测试注入宿主平台标识，返回恢复原值的函数。
+// 本包测试可直接读写 hostGOOS；跨包测试（如 internal/launch 的叠加层用例）
+// 必须经由本入口注入，使 darwin-only 的门控逻辑在任意平台的 CI 上都能被真实执行，
+// 而不是因 Enabled() 恒为 false 而空转通过。生产代码不得调用。
+func SetHostGOOSForTest(goos string) (restore func()) {
+	orig := hostGOOS
+	hostGOOS = goos
+	return func() { hostGOOS = orig }
+}
+
 func groupArtifact(coordinate string) string {
 	parts := strings.Split(coordinate, ":")
 	if len(parts) < 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {

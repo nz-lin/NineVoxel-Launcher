@@ -2,7 +2,8 @@
 #
 # 工程检查与桌面构建流水线：
 #   - Linux：gofmt、go vet、SQLite 门槛、Wails bindings、前端类型检查与生产构建；
-#   - Windows / macOS：全量 Go 测试 + 原生桌面二进制构建。
+#   - Windows：amd64 / arm64 双架构构建（amd64 附带全量 Go 测试）；
+#   - macOS：arm64 / amd64 双架构构建（arm64 附带全量 Go 测试，amd64 仅交叉出产物）。
 #
 # 版本锁定与仓库声明保持一致：
 #   - Go       -> go.mod 的 toolchain（go1.27.3）
@@ -10,8 +11,9 @@
 #   - pnpm     -> frontend/package.json packageManager（pnpm@10.33.0）
 #   - Wails    -> github.com/wailsapp/wails/v3 v3.0.0
 #
-# GitHub 托管 runner 不使用自建标签；macOS 使用 Apple Silicon runner，
-# Windows 使用 windows-latest，二者都与 GitLab CI 的目标产物一致。
+# GitHub 托管 runner 不使用自建标签；macOS 使用 Apple Silicon runner macos-15
+# （amd64 产物经 Apple clang 的多架构支持交叉编译），Windows 使用 windows-latest，
+# arm64 产物在 amd64 runner 上交叉编译（CGO_ENABLED=0，modernc SQLite 纯 Go）。
 
 name: CI
 
@@ -121,6 +123,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # 同桌面构建 job：交叉编译下 go install 会加 _GOOS_GOARCH 后缀，安装 CLI 前还原宿主目标。
+          unset GOOS GOARCH CGO_ENABLED ARCH
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
@@ -154,13 +158,23 @@ jobs:
           retention-days: 7
 
   desktop-windows:
-    name: Windows x64 构建
+    name: Windows ${{ matrix.arch }} 构建
     runs-on: windows-latest
     timeout-minutes: 30
     needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            native-test: true
+          - arch: arm64
+            # amd64 runner 无法执行 arm64 测试二进制，arm64 仅交叉构建出产物。
+            native-test: false
     env:
-      GOOS: windows
-      GOARCH: amd64
+      # 目标架构不在此处设置：job 级 GOARCH 会让 Taskfile 内的 go run/go mod tidy
+      # 以交叉目标编译并在宿主上执行（fork/exec 不兼容）。ARCH 仅经
+      # `wails3 task build ARCH=${{ matrix.arch }}` 传入，由 Taskfile 转成 GOARCH。
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v7
@@ -194,38 +208,57 @@ jobs:
       - name: 安装 Wails CLI
         shell: pwsh
         run: |
+          # go install 交叉编译（GOOS/GOARCH 与宿主不同）会把二进制命名为
+          # wails3_$GOOS_$GOARCH，导致后续找不到 wails3；安装 CLI 必须还原宿主目标。
+          Remove-Item Env:GOOS -ErrorAction SilentlyContinue
+          Remove-Item Env:GOARCH -ErrorAction SilentlyContinue
+          Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${env:WAILS_VERSION}"
           "$(go env GOPATH)\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Go 测试
+        if: matrix.native-test == true
         shell: pwsh
         run: go test ./... -count=1
 
       - name: Wails 构建
         shell: pwsh
-        run: wails3 task build GOOS=windows ARCH=amd64
+        run: wails3 task build GOOS=windows ARCH=${{ matrix.arch }}
 
       - name: 校验产物
         shell: pwsh
         run: |
-          if (-not (Test-Path "bin\ninevoxel-launcher.exe")) { throw "Windows 二进制产物不存在" }
+          if (-not (Test-Path "bin\ninevoxel-launcher.exe")) { throw "Windows ${{ matrix.arch }} 二进制产物不存在" }
           git diff --exit-code -- go.mod go.sum
 
       - uses: actions/upload-artifact@v7
         with:
-          name: windows-x64
+          name: windows-${{ matrix.arch }}
           path: bin/
           retention-days: 7
 
   desktop-macos:
-    name: macOS arm64 构建
-    runs-on: macos-14
+    name: macOS ${{ matrix.arch }} 构建
+    # macos-14 镜像已于 2026-11-02 退役（job 会被直接取消且无日志），改用 macos-15。
+    runs-on: macos-15
     timeout-minutes: 30
     needs: check
+    strategy:
+      fail-fast: false
+      # macOS 托管 runner 容量紧张，并发两个 leg 曾因 "not acquired by Runner"
+      # 被平台直接取消；串行执行降低同时争抢的概率。
+      max-parallel: 1
+      matrix:
+        include:
+          - arch: arm64
+            native-test: true
+          - arch: amd64
+            # amd64 产物在 arm64 runner 上经 Apple clang 交叉编译；
+            # 避免 Rosetta 跑 amd64 测试，仅构建产物。
+            native-test: false
     env:
-      GOOS: darwin
-      GOARCH: arm64
-      ARCH: arm64
+      # 同 Windows leg：GOARCH 由 Taskfile 从 ARCH CLI 变量转换，job 级不设，
+      # 避免 go run 等宿主侧命令产出交叉架构二进制。
       CGO_ENABLED: "1"
       MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
@@ -271,24 +304,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # 同桌面构建 job：交叉编译下 go install 会加 _GOOS_GOARCH 后缀，安装 CLI 前还原宿主目标。
+          unset GOOS GOARCH CGO_ENABLED ARCH
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
       - name: Go 测试
+        if: matrix.native-test == true
         run: go test ./... -count=1
 
       - name: Wails 构建
-        run: wails3 task build GOOS=darwin ARCH=arm64
+        run: wails3 task build GOOS=darwin ARCH=${{ matrix.arch }}
 
       - name: 校验产物
         shell: bash
         run: |
           set -euo pipefail
-          test -f bin/ninevoxel-launcher || { echo "macOS arm64 二进制产物不存在"; exit 1; }
+          test -f bin/ninevoxel-launcher || { echo "macOS ${{ matrix.arch }} 二进制产物不存在"; exit 1; }
           git diff --exit-code -- go.mod go.sum
 
       - uses: actions/upload-artifact@v7
         with:
-          name: macos-arm64
+          name: macos-${{ matrix.arch }}
           path: bin/
           retention-days: 7

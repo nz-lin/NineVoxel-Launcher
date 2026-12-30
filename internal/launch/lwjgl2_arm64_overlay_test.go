@@ -210,6 +210,11 @@ func buildLWJGL2Fixture(t *testing.T) (gameRoot, coreRoot string, merged *merged
 }
 
 func TestLWJGL2Arm64OverlayModesAndCoreImmutability(t *testing.T) {
+	// 叠加层仅在 darwin 上启用（lwjgl2arm64.Enabled 按宿主 GOOS 门控）。
+	// 注入 darwin 让本用例在 Windows/Linux CI 上也走真实分支：
+	// Mach-O 解析是纯文件字节解析，下载已有 mock，行为与 macOS 一致。
+	restoreHostOS := lwjgl2arm64.SetHostGOOSForTest("darwin")
+	t.Cleanup(restoreHostOS)
 	gameRoot, coreRoot, merged, libraries := buildLWJGL2Fixture(t)
 	dataRoot := overrideOverlayDataRoot(t)
 	fetchCalls := installFakeOverlayDownloader(t)
@@ -376,6 +381,10 @@ func TestLWJGL2Arm64OverlayModesAndCoreImmutability(t *testing.T) {
 }
 
 func TestLWJGL2Arm64OverlayIgnoresLWJGL3AndSHA1Mismatch(t *testing.T) {
+	// 与 ModesAndCoreImmutability 同理：注入 darwin，避免非 macOS 平台因
+	// Enabled() 恒 false 而空转通过（LWJGL3 排除与 SHA1 校验分支不被执行）。
+	restoreHostOS := lwjgl2arm64.SetHostGOOSForTest("darwin")
+	t.Cleanup(restoreHostOS)
 	dataRoot := overrideOverlayDataRoot(t)
 	installFakeOverlayDownloader(t)
 	overrideGlobalModeSetting(t, "auto")

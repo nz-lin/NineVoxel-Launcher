@@ -313,6 +313,15 @@ func writeProcessorFailureReport(plan ForgeInstallPlan, diagnostic ProcessorFail
 	}
 	name := fmt.Sprintf("processor-failure-%s-%02d.txt", time.Now().Format("20060102-150405.000"), diagnostic.Index)
 	absolute := filepath.Join(logsDir, name)
+	// 毫秒级时间戳在快速机器上可能同毫秒重复（同一处理器连续两次失败），
+	// 已存在时追加序号后缀，保证旧证据不被覆盖。
+	for sequence := 1; ; sequence++ {
+		if _, statErr := os.Stat(absolute); os.IsNotExist(statErr) {
+			break
+		}
+		name = fmt.Sprintf("processor-failure-%s-%02d-%d.txt", time.Now().Format("20060102-150405.000"), diagnostic.Index, sequence)
+		absolute = filepath.Join(logsDir, name)
+	}
 	if err := os.WriteFile(absolute, []byte(formatProcessorFailureReport(diagnostic)), 0o644); err != nil {
 		return ""
 	}

@@ -3,7 +3,6 @@ package launch
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/lwjgl2arm64"
@@ -82,7 +81,9 @@ func isLWJGL2Arm64OverlayMainJar(library libraryJSON) bool {
 // 只针对 natives 目录里带有 arm64 标记文件 `liblwjgl-macos-aarch64.dylib` 的旧版 LWJGL2 实例生效，
 // 不影响现代 LWJGL3 实例或其他平台。
 func legacyLWJGL2Arm64DYLDEnv(env []string, javaPath, nativesDir string) []string {
-	if runtime.GOOS != "darwin" || strings.TrimSpace(javaPath) == "" || strings.TrimSpace(nativesDir) == "" {
+	// 与 prepareLWJGL2Arm64Overlay 的启用门控保持一致，统一走 lwjgl2arm64.Enabled()
+	// 的可注入宿主平台判断，测试注入 darwin 时本分支也能在非 macOS 平台被真实执行。
+	if !lwjgl2arm64.Enabled() || strings.TrimSpace(javaPath) == "" || strings.TrimSpace(nativesDir) == "" {
 		return env
 	}
 	marker := filepath.Join(nativesDir, lwjgl2arm64.LegacyLWJGLNativesDirMarker)
