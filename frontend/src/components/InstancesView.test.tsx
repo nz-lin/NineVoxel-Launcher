@@ -211,6 +211,23 @@ describe('InstancesView 表格视图与批量管理', () => {
     expect(onOpenBatchCreateModal).toHaveBeenCalledOnce()
   })
 
+  it('长加载器版本号副标题可省略收缩，不把当前选用徽章挤出卡片', () => {
+    const longVer = makeInstance({
+      name: '1.7.10 Forge 工业',
+      mcVersion: '1.7.10',
+      loader: 'forge',
+      loaderVersion: '10.13.4.1614-1.7.10',
+    })
+    renderInstances({ instances: [longVer] })
+    const badge = screen.getByText('当前选用')
+    const leftGroup = badge.previousElementSibling as HTMLElement
+    expect(leftGroup.className).toContain('min-w-0')
+    expect(leftGroup.className).toContain('flex-1')
+    const versionSpan = screen.getByText(/forge 10\.13\.4\.1614-1\.7\.10/i)
+    expect(versionSpan.className).toContain('truncate')
+    expect(versionSpan.parentElement?.getAttribute('title')).toContain('10.13.4.1614-1.7.10')
+  })
+
   it('核心损坏实例的主按钮执行校验修复而不是直接重装下载', async () => {
     const damaged = makeInstance({ id: 'inst-bad', name: '损坏实例', installationState: 'damaged' })
     const { onRepairCore, onRetryInstall } = renderInstances({ instances: [damaged] })
