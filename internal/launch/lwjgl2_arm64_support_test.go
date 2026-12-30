@@ -3,6 +3,7 @@ package launch
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -80,6 +81,9 @@ func TestBuildLaunchPlanUsesArm64LWJGL2Jars(t *testing.T) {
 }
 
 func TestLegacyLWJGL2Arm64DYLDEnv(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("legacyLWJGL2Arm64DYLDEnv 仅在 macOS 注入 DYLD_LIBRARY_PATH")
+	}
 	home := t.TempDir()
 	binDir := filepath.Join(home, "jre", "bin")
 	serverDir := filepath.Join(home, "jre", "lib", "server")
