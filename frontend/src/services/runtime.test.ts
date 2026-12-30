@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createRuntimeService,
   normalizeRuntimeInstallProgress,
+  normalizeRuntimeList,
   toRuntimeInstallPhase,
   type RuntimeBindingsApi,
 } from './runtime'
@@ -122,9 +123,22 @@ describe('Runtime 安装进度归一化与取消', () => {
       UninstallRuntime: uninstall,
     }))
 
-    await expect(service.unregisterLocal('local-17')).resolves.toEqual({ items: [], selectedRuntimeId: '' })
+    await expect(service.unregisterLocal('local-17')).resolves.toEqual({
+      items: [],
+      selectedRuntimeId: '',
+      warnings: [],
+    })
     expect(unregister).toHaveBeenCalledExactlyOnceWith({ runtimeId: 'local-17' })
     expect(uninstall).not.toHaveBeenCalled()
+  })
+
+  it('normalizeRuntimeList 保留与 items 同口径的 warnings，缺失时归一化为空数组', () => {
+    expect(normalizeRuntimeList({
+      items: [],
+      selectedRuntimeId: '',
+      warnings: [{ code: 'RUNTIME_NOT_FOUND_001', message: '尚无可用 Java' }],
+    }).warnings).toEqual([{ code: 'RUNTIME_NOT_FOUND_001', message: '尚无可用 Java' }])
+    expect(normalizeRuntimeList({ items: [], selectedRuntimeId: '' }).warnings).toEqual([])
   })
 
   it('listVersions 归一化后端固定版本列表并去重', async () => {

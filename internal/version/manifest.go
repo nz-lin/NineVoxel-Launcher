@@ -117,6 +117,8 @@ var manifestAllowedHosts = map[string]bool{
 	"maven.quiltmc.org":                true,
 	"maven.minecraftforge.net":         true,
 	"maven.neoforged.net":              true,
+	"repo.legacyfabric.net":            true,
+	"repo.maven.apache.org":            true,
 }
 
 // DataRootProvider 由外部注入数据根解析函数，避免本包在编译期依赖 artifact 包。

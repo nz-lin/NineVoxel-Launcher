@@ -46,6 +46,20 @@ const (
 	JavaCustom JavaMode = "custom"
 )
 
+// LWJGL2Arm64Mode 表示旧版 LWJGL2 在 macOS arm64 下的原生库注入模式。
+type LWJGL2Arm64Mode string
+
+const (
+	// LWJGL2Arm64FollowGlobal 表示实例跟随全局设置（实例级默认）。
+	LWJGL2Arm64FollowGlobal LWJGL2Arm64Mode = "global"
+	// LWJGL2Arm64Auto 表示按目标 Java 架构与版本库声明自动注入（全局级默认）。
+	LWJGL2Arm64Auto LWJGL2Arm64Mode = "auto"
+	// LWJGL2Arm64ForceOn 表示强制注入（目标 Java 非 arm64 时拒绝启动）。
+	LWJGL2Arm64ForceOn LWJGL2Arm64Mode = "on"
+	// LWJGL2Arm64Off 表示强制关闭注入。
+	LWJGL2Arm64Off LWJGL2Arm64Mode = "off"
+)
+
 // 实例内存的允许范围。
 //
 // 下限 512 MB：低于此值现代 Minecraft 无法启动；上限 1 TiB：
@@ -70,6 +84,9 @@ func NormalizeModes(config *InstanceLaunchConfig) {
 	}
 	if config.JavaMode == "" {
 		config.JavaMode = JavaFollowGlobal
+	}
+	if config.LWJGL2Arm64Mode == "" {
+		config.LWJGL2Arm64Mode = LWJGL2Arm64FollowGlobal
 	}
 }
 
@@ -122,6 +139,12 @@ func ValidateModes(config *InstanceLaunchConfig) error {
 		config.CustomJavaRuntimeID = ""
 	default:
 		return errInvalidJavaMode
+	}
+
+	switch config.LWJGL2Arm64Mode {
+	case LWJGL2Arm64FollowGlobal, LWJGL2Arm64Auto, LWJGL2Arm64ForceOn, LWJGL2Arm64Off:
+	default:
+		return errInvalidLWJGL2Arm64Mode
 	}
 
 	return nil

@@ -1138,6 +1138,12 @@ func buildLaunchPlan(gameRoot, resourceRoot, versionID string, merged *mergedVer
 // 失败情形与 `buildLaunchPlan` 完全相同（classpath 为空 / 附加参数非法）。
 // 只读：不创建目录、不写文件、不解压。
 func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merged *mergedVersion, additionalJvmArgs, additionalGameArgs []string, identity AccountIdentity) (*LaunchPlan, *Error) {
+	return buildLaunchPlanInternal(gameRoot, resourceRoot, versionID, merged, additionalJvmArgs, additionalGameArgs, identity, nil)
+}
+
+// buildLaunchPlanInternal 是启动计划的内部构建实现；overlay 非空时按运行时叠加层
+// 分流替换主 jar 路径与 natives 目录，不改动入参 merged 与实例 core 目录。
+func buildLaunchPlanInternal(gameRoot, resourceRoot, versionID string, merged *mergedVersion, additionalJvmArgs, additionalGameArgs []string, identity AccountIdentity, overlay *lwjgl2Arm64OverlayContext) (*LaunchPlan, *Error) {
 	if merged == nil {
 		return nil, newInputError(ErrorCodeLaunchArgs, messageVersionJSONMissing)
 	}
@@ -1150,6 +1156,13 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 
 	warnings := make([]ArgumentWarning, 0, 6)
 	unresolved := make([]UnresolvedPlaceholder, 0, 4)
+
+	// 仅当本次启动启用了外部 Overlay 时才替换内存库视图（拷贝合并视图，不改入参或磁盘清单）。
+	if overlay != nil {
+		mergedCopy := *merged
+		mergedCopy.Libraries = applyLWJGL2Arm64LibraryOverride(merged.Libraries)
+		merged = &mergedCopy
+	}
 
 	// 1. classpath：普通版本以客户端 JAR 开头，再按 libraries 声明顺序追加已存在的库。
 	//
@@ -1210,7 +1223,11 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 		if relative == "" {
 			continue
 		}
-		absolute, resolveErr := resolveInside(resourceRoot, relative)
+		libraryRoot := resourceRoot
+		if overlay != nil && isLWJGL2Arm64OverlayMainJar(library) {
+			libraryRoot = overlay.RootDir
+		}
+		absolute, resolveErr := resolveInside(libraryRoot, relative)
 		if resolveErr != nil {
 			continue
 		}
@@ -1253,6 +1270,9 @@ func buildLaunchPlanWithIdentity(gameRoot, resourceRoot, versionID string, merge
 	// 常规目录更糟。因此默认给 `<游戏目录>/natives`：natives 是实例级派生产物，
 	// 与核心无关，安装时解压到这里（不创建、不解压）。
 	nativesDir := joinGamePath(gameRoot, dirNatives)
+	if overlay != nil {
+		nativesDir = overlay.NativesDir
+	}
 	needsNatives := false
 	for _, library := range merged.Libraries {
 		// 同样先按 rules 过滤：其他平台的 natives 库不该要求本平台具备。

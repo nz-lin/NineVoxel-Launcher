@@ -56,6 +56,10 @@ describe('normalizeSnapshot 启动设置字段', () => {
     expect(snapshot.launchResolutionWidth).toBe(1600)
     expect(snapshot.launchResolutionHeight).toBe(900)
     expect(snapshot.launchCloseOnLaunch).toBe(true)
+
+    expect(normalizeSnapshot(fullSnapshot({ launchLwjgl2Arm64Mode: 'off' }) as never).launchLwjgl2Arm64Mode).toBe('off')
+    expect(normalizeSnapshot(fullSnapshot({ launchLwjgl2Arm64Mode: 'on' }) as never).launchLwjgl2Arm64Mode).toBe('on')
+    expect(normalizeSnapshot(fullSnapshot({ launchLwjgl2Arm64Mode: 'bad' }) as never).launchLwjgl2Arm64Mode).toBe('auto')
   })
 
   it('旧后端缺少字段或值越界时落回保守默认值', () => {

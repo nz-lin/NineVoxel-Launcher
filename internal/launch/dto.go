@@ -762,6 +762,10 @@ type StartLaunchRequest struct {
 	// 前端指定任意目录作为版本声明来源）。
 	patchDirectory string
 
+	// lwjgl2Arm64Mode 是实例级 LWJGL2 ARM 适配模式（global/auto/on/off），
+	// 只在后端装配阶段由 instance.json 透传，不接受前端请求直接指定。
+	lwjgl2Arm64Mode string
+
 	// CoreDirectory 是该实例自己的核心目录（versions/loaders/libraries/assets）。
 	//
 	// 只在后端装配阶段填充：实例启动只读取自己的 core，不再读取数据根下的

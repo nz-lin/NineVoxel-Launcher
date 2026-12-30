@@ -24,6 +24,7 @@ func TestSchemaHasWhitelistedKeys(t *testing.T) {
 		KeyLaunchMinMemoryMb,
 		KeyLaunchAutoDownloadJava,
 		KeyLaunchJVMPreset,
+		KeyLaunchLWJGL2Arm64Mode,
 		KeyLaunchFullscreen,
 		KeyLaunchResolutionWidth,
 		KeyLaunchResolutionHeight,

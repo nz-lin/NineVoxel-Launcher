@@ -520,6 +520,7 @@ export const INITIAL_SETTINGS: LauncherSettings = {
   resolutionWidth: 1920,
   resolutionHeight: 1080,
   jvmPreset: 'aikar',
+  lwjgl2Arm64Mode: 'auto',
   enableDiscordRPC: true,
   closeOnLaunch: false,
   skipFileCheck: false

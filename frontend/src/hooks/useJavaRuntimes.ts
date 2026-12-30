@@ -142,6 +142,7 @@ export function useJavaRuntimes(): JavaRuntimesState {
     setLoading(true);
     setError(null);
     let probeErrorMessage: string | null = null;
+    let probeWarnings: RuntimeProbeWarning[] = [];
     try {
       if (refresh) {
         // 先刷新探测缓存。探测失败不影响列表：list() 仍能返回已安装项，
@@ -150,7 +151,11 @@ export function useJavaRuntimes(): JavaRuntimesState {
           const probe = await runtimeService.detect(true);
           if (cancelledRef.current) return false;
           setProbedAtMs(probe.probedAtMs);
-          setWarnings(probe.warnings);
+          // detect 只探测本机候选，其 warnings 只取候选级失败原因；
+          // 空态聚合提示由下方合并后的 list.warnings 统一给出。
+          probeWarnings = probe.warnings.filter(
+            (item) => item.code !== 'RUNTIME_NOT_FOUND_001',
+          );
         } catch (cause) {
           probeErrorMessage = errorMessage(cause);
         }
@@ -166,9 +171,12 @@ export function useJavaRuntimes(): JavaRuntimesState {
       if (!refresh) {
         // 首次进入只读缓存，探测时间未知，记录的是本次读取的时刻。
         setProbedAtMs(Date.now());
-        setWarnings([]);
-      } else if (probeErrorMessage) {
-        setError(`重新探测 Java 失败：${probeErrorMessage}`);
+        setWarnings(list.warnings ?? []);
+      } else {
+        setWarnings([...probeWarnings, ...(list.warnings ?? [])]);
+        if (probeErrorMessage) {
+          setError(`重新探测 Java 失败：${probeErrorMessage}`);
+        }
       }
       return probeErrorMessage === null;
     } catch (cause) {
@@ -193,6 +201,7 @@ export function useJavaRuntimes(): JavaRuntimesState {
       if (cancelledRef.current) return;
       setRuntimes(list.items.map(toDesignRuntime));
       setSelectedRuntimeId(list.selectedRuntimeId);
+      setWarnings(list.warnings ?? []);
     } catch (cause) {
       if (cancelledRef.current) return;
       const message = errorMessage(cause);
@@ -212,6 +221,7 @@ export function useJavaRuntimes(): JavaRuntimesState {
       if (cancelledRef.current) return;
       setRuntimes(list.items.map(toDesignRuntime));
       setSelectedRuntimeId(list.selectedRuntimeId);
+      setWarnings(list.warnings ?? []);
     } catch (cause) {
       if (cancelledRef.current) return;
       const message = errorMessage(cause);
@@ -232,6 +242,7 @@ export function useJavaRuntimes(): JavaRuntimesState {
       if (cancelledRef.current) return;
       setRuntimes(list.items.map(toDesignRuntime));
       setSelectedRuntimeId(list.selectedRuntimeId);
+      setWarnings(list.warnings ?? []);
     } catch (cause) {
       if (cancelledRef.current) return;
       const message = errorMessage(cause);

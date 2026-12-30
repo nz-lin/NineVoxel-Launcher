@@ -48,6 +48,8 @@ type InstanceLaunchConfig struct {
 	JavaMode            JavaMode
 	CustomJavaPath      string
 	CustomJavaRuntimeID string
+	// LWJGL2Arm64Mode 为实例级旧版 LWJGL2 ARM 适配模式；空或 global 表示跟随全局。
+	LWJGL2Arm64Mode LWJGL2Arm64Mode
 
 	Installed bool
 }
@@ -277,6 +279,7 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 		resolved.JavaPath = ""
 		resolved.patchDirectory = config.PatchDirectory
 		resolved.CoreDirectory = config.CoreDirectory
+		resolved.lwjgl2Arm64Mode = string(config.LWJGL2Arm64Mode)
 
 		// 内存：模式决定是否采用实例值。跟随全局时置 0，交给下面的全局回退。
 		if config.MemoryMode == MemoryCustom {

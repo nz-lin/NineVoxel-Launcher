@@ -51,6 +51,8 @@ export const SETTINGS_KEY = {
   launchAutoDownloadJava: 'launch.autoDownloadJava',
   /** 全局 JVM 预设：standard / aikar / zgc / shenandoah。 */
   launchJvmPreset: 'launch.jvmPreset',
+  /** 旧版 LWJGL2 ARM 原生适配：auto / on / off。 */
+  launchLwjgl2Arm64Mode: 'launch.lwjgl2Arm64Mode',
   /** 启动游戏时追加 --fullscreen。 */
   launchFullscreen: 'launch.fullscreen',
   /** 游戏窗口初始分辨率。 */
@@ -116,6 +118,8 @@ export interface SettingsSnapshot {
   launchAutoDownloadJava: boolean
   /** 全局 JVM 预设。 */
   launchJvmPreset: string
+  /** 旧版 LWJGL2 ARM 原生适配模式（auto / on / off）。 */
+  launchLwjgl2Arm64Mode: string
   /** 启动游戏时是否全屏。 */
   launchFullscreen: boolean
   /** 游戏窗口初始分辨率。 */
@@ -236,6 +240,10 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
       typeof rawRecord['launchAutoDownloadJava'] === 'boolean' ? (rawRecord['launchAutoDownloadJava'] as boolean) : false,
     launchJvmPreset:
       typeof rawRecord['launchJvmPreset'] === 'string' ? (rawRecord['launchJvmPreset'] as string) : 'standard',
+    launchLwjgl2Arm64Mode:
+      rawRecord['launchLwjgl2Arm64Mode'] === 'on' || rawRecord['launchLwjgl2Arm64Mode'] === 'off'
+        ? rawRecord['launchLwjgl2Arm64Mode']
+        : 'auto',
     launchFullscreen:
       typeof rawRecord['launchFullscreen'] === 'boolean' ? (rawRecord['launchFullscreen'] as boolean) : false,
     launchResolutionWidth: normalizeDimension(

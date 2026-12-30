@@ -142,6 +142,8 @@ export interface Instance {
   jvmArgs: string;
   /** Java 来源：`global` 跟随全局，`managed` 用运行时 id，`custom` 用路径。 */
   javaMode: 'global' | 'managed' | 'custom';
+  /** 旧版 LWJGL2 ARM 原生适配：`global` 跟随全局，`on` 强制开启，`off` 关闭。 */
+  lwjgl2Arm64Mode?: 'global' | 'on' | 'off';
   modsCount: number;
   /** 实例光影包数量（后端真实扫描，可能缺失于旧快照）。 */
   shaderCount?: number;
@@ -282,6 +284,7 @@ export interface LauncherSettings {
   resolutionWidth: number;
   resolutionHeight: number;
   jvmPreset: 'standard' | 'aikar' | 'zgc' | 'shenandoah';
+  lwjgl2Arm64Mode: 'auto' | 'on' | 'off';
   enableDiscordRPC: boolean;
   closeOnLaunch: boolean;
   /** 启动前跳过实例文件检查，直接尝试启动。 */

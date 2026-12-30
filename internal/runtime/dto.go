@@ -142,7 +142,7 @@ type RuntimeProbeResult struct {
 	ProbedAtMs int64 `json:"probedAtMs"`
 	// CacheHit 表示本次是否直接命中缓存（未重新执行探测）。
 	CacheHit bool `json:"cacheHit"`
-	// Warnings 为候选级失败原因与聚合提示。
+	// Warnings 为候选级失败原因；「没有任何可用 Java」的聚合提示由 RuntimeList 统一给出。
 	Warnings []RuntimeProbeWarning `json:"warnings"`
 }
 
@@ -183,6 +183,9 @@ type RuntimeList struct {
 	SelectedRuntimeID string `json:"selectedRuntimeId,omitempty"`
 	// Requirement 为该列表对应的需求快照；P3-08 不绑定版本，恒为 nil。
 	Requirement *RuntimeRequirement `json:"requirement,omitempty"`
+	// Warnings 为与当前合并后列表同口径的整体提示（例如合并后仍没有任何可用 Java）。
+	// 必须与 Items 同一份结果计算，调用方不得从本机探测结果另拼空态提示。
+	Warnings []RuntimeProbeWarning `json:"warnings"`
 }
 
 // InstallRuntimeRequest 是安装官方 Runtime 的请求（冻结清单 §2.3）。

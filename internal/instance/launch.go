@@ -43,7 +43,17 @@ type LaunchConfig struct {
 	JavaMode            launch.JavaMode
 	CustomJavaPath      string
 	CustomJavaRuntimeID string
+	LWJGL2Arm64Mode     launch.LWJGL2Arm64Mode
 	Installed           bool
+}
+
+func normalizeLWJGL2Arm64InstanceMode(mode launch.LWJGL2Arm64Mode) launch.LWJGL2Arm64Mode {
+	switch mode {
+	case launch.LWJGL2Arm64FollowGlobal, launch.LWJGL2Arm64Auto, launch.LWJGL2Arm64ForceOn, launch.LWJGL2Arm64Off:
+		return mode
+	default:
+		return launch.LWJGL2Arm64FollowGlobal
+	}
 }
 
 // ResolveLaunchConfig reads instance.json as the source of truth and returns
@@ -274,6 +284,7 @@ func resolveLaunchConfig(instanceID string, mode launchConfigMode) (LaunchConfig
 		JavaMode:            javaMode,
 		CustomJavaPath:      manifest.CustomJavaPath,
 		CustomJavaRuntimeID: manifest.CustomJavaRuntimeID,
+		LWJGL2Arm64Mode:     normalizeLWJGL2Arm64InstanceMode(manifest.LWJGL2Arm64Mode),
 		Installed:           installed,
 	}, nil
 }

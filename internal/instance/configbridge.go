@@ -23,6 +23,7 @@ func applyModes(config *Config) error {
 		JavaMode:            config.JavaMode,
 		CustomJavaPath:      config.CustomJavaPath,
 		CustomJavaRuntimeID: config.CustomJavaRuntimeID,
+		LWJGL2Arm64Mode:     config.LWJGL2Arm64Mode,
 	}
 	launch.NormalizeModes(&view)
 	if err := launch.ValidateModes(&view); err != nil {
@@ -36,6 +37,7 @@ func applyModes(config *Config) error {
 	config.JavaMode = view.JavaMode
 	config.CustomJavaPath = view.CustomJavaPath
 	config.CustomJavaRuntimeID = view.CustomJavaRuntimeID
+	config.LWJGL2Arm64Mode = view.LWJGL2Arm64Mode
 	return nil
 }
 
@@ -51,5 +53,6 @@ func (c Config) toLaunchConfig() launch.InstanceLaunchConfig {
 		JavaMode:            c.JavaMode,
 		CustomJavaPath:      c.CustomJavaPath,
 		CustomJavaRuntimeID: c.CustomJavaRuntimeID,
+		LWJGL2Arm64Mode:     c.LWJGL2Arm64Mode,
 	}
 }

@@ -15,6 +15,8 @@ var (
 	errInvalidJVMMode = errors.New("实例 JVM 参数模式无效")
 	// errInvalidJavaMode 表示 Java 模式取值未知。
 	errInvalidJavaMode = errors.New("实例 Java 模式无效")
+	// errInvalidLWJGL2Arm64Mode 表示旧版 LWJGL2 ARM 适配模式取值未知。
+	errInvalidLWJGL2Arm64Mode = errors.New("实例 LWJGL2 ARM 原生适配模式无效")
 	// errMissingRuntimeID 表示选择 managed 模式但未指定运行时。
 	errMissingRuntimeID = errors.New("选择使用启动器管理的 Java 时，必须指定运行时")
 	// errMissingJavaPath 表示选择 custom 模式但未指定路径。

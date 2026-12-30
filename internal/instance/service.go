@@ -54,6 +54,9 @@ type Config struct {
 	JavaMode            launch.JavaMode `json:"javaMode"`
 	CustomJavaPath      string          `json:"customJavaPath"`
 	CustomJavaRuntimeID string          `json:"customJavaRuntimeId"`
+
+	// LWJGL2Arm64Mode 为实例级旧版 LWJGL2 ARM 适配开关；空或 global 表示跟随全局设置。
+	LWJGL2Arm64Mode launch.LWJGL2Arm64Mode `json:"lwjgl2Arm64Mode"`
 }
 
 type Instance struct {

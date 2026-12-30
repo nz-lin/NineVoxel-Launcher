@@ -1023,18 +1023,14 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 		return nil, identityErr
 	}
 
-	var plan *LaunchPlan
-	var planErr *Error
-	// AccountIdentity 全部字段为字符串，可直接与零值比较；
-	// 若将来加入切片/映射字段，这里必须改成显式判断（见 identity.go）。
-	if identity == (AccountIdentity{}) {
-		// 未选账号：沿用 P2 的离线占位身份（兼容旧调用）。
-		plan, planErr = buildLaunchPlan(root, resourceRoot, versionID, outcome.merged,
-			req.AdditionalJvmArgs, req.AdditionalGameArgs)
-	} else {
-		plan, planErr = buildLaunchPlanWithIdentity(root, resourceRoot, versionID, outcome.merged,
-			req.AdditionalJvmArgs, req.AdditionalGameArgs, identity)
+	overlay, overlayErr := prepareLWJGL2Arm64Overlay(context.Background(), req.lwjgl2Arm64Mode, javaPath, outcome.merged.Libraries)
+	if overlayErr != nil {
+		return nil, overlayErr
 	}
+
+	// AccountIdentity 为零值时与未选账号的旧行为一致（buildLaunchPlan 同样传零值 identity）。
+	plan, planErr := buildLaunchPlanInternal(root, resourceRoot, versionID, outcome.merged,
+		req.AdditionalJvmArgs, req.AdditionalGameArgs, identity, overlay)
 	if planErr != nil {
 		return nil, planErr
 	}

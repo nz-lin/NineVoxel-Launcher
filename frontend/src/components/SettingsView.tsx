@@ -792,6 +792,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               ))}
             </div>
           </div>
+
+          {/* Legacy LWJGL2 ARM 原生适配 */}
+          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-neutral-800">
+            <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block">
+              旧版 LWJGL2 ARM 原生适配
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'auto' as const, name: '自动', desc: '按目标 Java 架构' },
+                { id: 'on' as const, name: '强制开启', desc: '非 arm64 Java 拒绝启动' },
+                { id: 'off' as const, name: '关闭', desc: '使用官方 LWJGL2' },
+              ].map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => handleSave({ ...localSettings, lwjgl2Arm64Mode: mode.id })}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                    localSettings.lwjgl2Arm64Mode === mode.id
+                      ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold'
+                      : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'
+                  }`}
+                >
+                  <div className="text-xs font-bold">{mode.name}</div>
+                  <div className="text-[10px] text-slate-500 dark:text-neutral-500 mt-1">{mode.desc}</div>
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-neutral-500">
+              为 1.12.2 及更早版本替换带 arm64 原生库的 LWJGL2 与 JInput（仅在 macOS 上注入）。文件存放在独立目录，不修改实例 core 文件。
+            </p>
+          </div>
         </div>
 
         {/* Section 4: Download Sources */}

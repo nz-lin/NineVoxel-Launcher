@@ -297,6 +297,7 @@ func instanceToLaunchConfig(config instance.LaunchConfig) launch.InstanceLaunchC
 		JavaMode:            config.JavaMode,
 		CustomJavaPath:      config.CustomJavaPath,
 		CustomJavaRuntimeID: config.CustomJavaRuntimeID,
+		LWJGL2Arm64Mode:     config.LWJGL2Arm64Mode,
 		Installed:           config.Installed,
 	}
 }
