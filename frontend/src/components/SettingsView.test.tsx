@@ -36,6 +36,7 @@ function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSet
     enableDiscordRPC: false,
     closeOnLaunch: false,
     skipFileCheck: false,
+    inGameOverlay: true,
     ...overrides,
   }
 }

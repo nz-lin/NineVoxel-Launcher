@@ -159,6 +159,12 @@ const (
 	// 因为旧形态会重新引入命令行长度上限与令牌外泄。
 	messageLauncherPartUnavailable = "无法准备启动引导器（临时目录不可写），请检查系统临时目录的权限。"
 
+	// messageOverlayAgentUnavailable 表示覆盖层 Agent Jar 无法落地（临时目录不可写）。
+	//
+	// 覆盖层是附加能力：不生成这条提示以外的降级路径，保持与引导器一致的处理方式，
+	// 避免「静默少注入一个参数」导致的排查困难。
+	messageOverlayAgentUnavailable = "无法准备游戏内覆盖层组件（临时目录不可写），请检查系统临时目录的权限。"
+
 	// messageLauncherPartScriptInvalid 表示启动脚本里有无法按行协议传递的内容。
 	//
 	// 行协议以换行分隔参数，值里一旦含换行就无法区分「一个参数」与「两个参数」；
@@ -318,9 +324,26 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 	if partErr != nil {
 		return nil, partErr
 	}
+	// 覆盖层 Agent Jar 同样落地到临时目录，随引导器一起清理；
+	// 设置里关闭覆盖层时完全不落地、不注入。
+	var overlayJarPath string
+	var cleanupOverlay func()
+	if inGameOverlayEnabled() {
+		var overlayErr *Error
+		overlayJarPath, cleanupOverlay, overlayErr = prepareOverlayAgent()
+		if overlayErr != nil {
+			if cleanupPart != nil {
+				cleanupPart()
+			}
+			return nil, overlayErr
+		}
+	}
 	releasePart := func() {
 		if cleanupPart != nil {
 			cleanupPart()
+		}
+		if cleanupOverlay != nil {
+			cleanupOverlay()
 		}
 	}
 
@@ -329,6 +352,7 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 		releasePart()
 		return nil, argsErr
 	}
+	args = injectOverlayAgentArguments(args, overlayJarPath)
 
 	script, scriptErr := buildPlanLaunchScript(plan)
 	if scriptErr != nil {

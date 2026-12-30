@@ -31,6 +31,7 @@ func TestSchemaHasWhitelistedKeys(t *testing.T) {
 		KeyLaunchResolutionHeight,
 		KeyLaunchCloseOnLaunch,
 		KeyLaunchSkipFileCheck,
+		KeyLaunchInGameOverlay,
 	}
 
 	schemas := AllSchemas()

@@ -299,6 +299,13 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
             </span>
           </label>
 
+          <label className="flex items-center gap-2.5 text-slate-700 dark:text-neutral-300 cursor-pointer">
+            <input type="checkbox" checked={settings.inGameOverlay} disabled={unsupported.has('inGameOverlay')} onChange={(e) => onSave({ ...settings, inGameOverlay: e.target.checked })} className="accent-emerald-500" />
+            <span title="启动游戏时注入覆盖层，进入游戏后按 Shift+Tab 打开面板；目前仅支持 OpenGL 呈现，暂不适配 26.4+">
+              启用游戏内覆盖层（Shift+Tab 面板）{unsupported.has('inGameOverlay') && <em className="ml-1 not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}
+            </span>
+          </label>
+
           <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-700 dark:text-neutral-300">
             <span className="font-semibold">游戏窗口分辨率</span>
             <label className="flex items-center gap-1.5">

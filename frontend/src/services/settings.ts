@@ -65,6 +65,8 @@ export const SETTINGS_KEY = {
   launchCloseOnLaunch: 'launch.closeOnLaunch',
   /** 启动前跳过实例文件检查。 */
   launchSkipFileCheck: 'launch.skipFileCheck',
+  /** 是否启用游戏内覆盖层（Shift+Tab 面板）。 */
+  launchInGameOverlay: 'launch.inGameOverlay',
 } as const
 
 /** 设置项 key 的联合类型。 */
@@ -134,6 +136,8 @@ export interface SettingsSnapshot {
   launchCloseOnLaunch: boolean
   /** 启动前是否跳过实例文件检查。 */
   launchSkipFileCheck: boolean
+  /** 是否启用游戏内覆盖层。 */
+  launchInGameOverlay: boolean
   /** 最近一次写入时间（UTC Unix 毫秒）；从未写入为 0。 */
   updatedAtMs: number
   /** 是否处于持久化模式。 */
@@ -273,6 +277,8 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
       typeof rawRecord['launchCloseOnLaunch'] === 'boolean' ? (rawRecord['launchCloseOnLaunch'] as boolean) : false,
     launchSkipFileCheck:
       typeof rawRecord['launchSkipFileCheck'] === 'boolean' ? (rawRecord['launchSkipFileCheck'] as boolean) : false,
+    launchInGameOverlay:
+      typeof rawRecord['launchInGameOverlay'] === 'boolean' ? (rawRecord['launchInGameOverlay'] as boolean) : true,
     updatedAtMs: typeof raw.updatedAtMs === 'number' && raw.updatedAtMs > 0 ? raw.updatedAtMs : 0,
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : false,
     storageKind: typeof raw.storageKind === 'string' ? raw.storageKind : 'memory',

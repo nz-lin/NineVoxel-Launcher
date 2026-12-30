@@ -524,7 +524,8 @@ export const INITIAL_SETTINGS: LauncherSettings = {
   lwjgl2Arm64Mode: 'auto',
   enableDiscordRPC: true,
   closeOnLaunch: false,
-  skipFileCheck: false
+  skipFileCheck: false,
+  inGameOverlay: true
 };
 
 export const SAMPLE_LOGS: LogEntry[] = [

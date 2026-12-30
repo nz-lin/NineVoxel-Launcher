@@ -102,6 +102,12 @@ const (
 	// KeyLaunchSkipFileCheck 表示启动前跳过当前实例的完整性检查，直接尝试启动。
 	// 默认关闭：默认只查文件存在/大小并自动补全，异常退出后的完整哈希校验不受影响。
 	KeyLaunchSkipFileCheck = "launch.skipFileCheck"
+
+	// KeyLaunchInGameOverlay 表示是否启用游戏内覆盖层（Shift+Tab 面板）。
+	//
+	// 开启时启动进程会追加 -javaagent 注入覆盖层 Agent；默认开启。
+	// 目前只适配 OpenGL 呈现路径，暂不适配默认 Vulkan 的 26.4+。
+	KeyLaunchInGameOverlay = "launch.inGameOverlay"
 )
 
 // 各设置项的合法取值。
@@ -377,6 +383,12 @@ var schemaDefinitions = []Schema{
 		Kind:        KindBool,
 		Default:     false,
 		Description: "启动前跳过当前实例的文件检查并直接启动；默认关闭。",
+	},
+	{
+		Key:         KeyLaunchInGameOverlay,
+		Kind:        KindBool,
+		Default:     true,
+		Description: "启用游戏内覆盖层（Shift+Tab 面板）；关闭后启动游戏不注入覆盖层 Agent。",
 	},
 }
 

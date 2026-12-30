@@ -294,4 +294,6 @@ export interface LauncherSettings {
   closeOnLaunch: boolean;
   /** 启动前跳过实例文件检查，直接尝试启动。 */
   skipFileCheck: boolean;
+  /** 是否启用游戏内覆盖层（Shift+Tab 面板）。 */
+  inGameOverlay: boolean;
 }

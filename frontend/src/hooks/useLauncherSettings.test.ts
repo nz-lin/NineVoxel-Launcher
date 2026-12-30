@@ -25,6 +25,7 @@ function buildSnapshot(overrides: Record<string, unknown> = {}) {
     launchResolutionWidth: 854,
     launchResolutionHeight: 480,
     launchCloseOnLaunch: false,
+    launchInGameOverlay: true,
     updatedAtMs: 100,
     enabled: true,
     storageKind: 'sqlite',
@@ -63,6 +64,7 @@ describe('useLauncherSettings 持久化字段', () => {
       launchResolutionWidth: 1600,
       launchResolutionHeight: 900,
       launchCloseOnLaunch: true,
+      launchInGameOverlay: false,
     })
     const { result } = renderHook(() => useLauncherSettings())
     await waitFor(() => expect(result.current.loaded).toBe(true))
@@ -74,6 +76,7 @@ describe('useLauncherSettings 持久化字段', () => {
     expect(result.current.settings.resolutionWidth).toBe(1600)
     expect(result.current.settings.resolutionHeight).toBe(900)
     expect(result.current.settings.closeOnLaunch).toBe(true)
+    expect(result.current.settings.inGameOverlay).toBe(false)
   })
 
   it('下载源三态回显并写入持久化字段，已移除的 Java 镜像偏好不再存在', async () => {
@@ -101,6 +104,7 @@ describe('useLauncherSettings 持久化字段', () => {
       resolutionWidth: 1920,
       resolutionHeight: 1080,
       closeOnLaunch: true,
+      inGameOverlay: false,
       settingsNavMode: 'sidebar',
       // 以下字段尚未开放：只应更新本地状态，不得发给后端伪装成已保存。
       enableDiscordRPC: true,
@@ -119,6 +123,7 @@ describe('useLauncherSettings 持久化字段', () => {
       ['launch.resolutionWidth', 1920],
       ['launch.resolutionHeight', 1080],
       ['launch.closeOnLaunch', true],
+      ['launch.inGameOverlay', false],
       ['appearance.settingsNavMode', 'sidebar'],
     ]))
     expect(calls.some(([key]) => key === 'launch.enableDiscordRPC' || key === 'launch.instancesDirectory')).toBe(false)

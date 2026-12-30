@@ -113,6 +113,9 @@ type SettingsSnapshot struct {
 	// LaunchSkipFileCheck 对应 `launch.skipFileCheck`：启动前跳过文件检查。
 	LaunchSkipFileCheck bool `json:"launchSkipFileCheck"`
 
+	// LaunchInGameOverlay 对应 `launch.inGameOverlay`：是否启用游戏内覆盖层。
+	LaunchInGameOverlay bool `json:"launchInGameOverlay"`
+
 	// UpdatedAtMs 为最近一次写入时间（UTC Unix 毫秒）；从未写入时为 0。
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 
@@ -307,6 +310,7 @@ func (s *Service) buildSnapshotLocked() SettingsSnapshot {
 		LaunchResolutionHeight: intValue(s.snapshot, KeyLaunchResolutionHeight, 480),
 		LaunchCloseOnLaunch:    boolValue(s.snapshot, KeyLaunchCloseOnLaunch, false),
 		LaunchSkipFileCheck:    boolValue(s.snapshot, KeyLaunchSkipFileCheck, false),
+		LaunchInGameOverlay:    boolValue(s.snapshot, KeyLaunchInGameOverlay, true),
 		Enabled:                s.enabled,
 		PathKind:               s.pathStatus,
 		InitErrorCode:          s.initErr,
@@ -426,6 +430,7 @@ func SnapshotOrDefault() SettingsSnapshot {
 		LaunchResolutionHeight: 480,
 		LaunchCloseOnLaunch:    false,
 		LaunchSkipFileCheck:    false,
+		LaunchInGameOverlay:    true,
 		Enabled:                false,
 		StorageKind:            StorageKindMemory,
 		PathKind:               PathKindUnavailable,

@@ -140,6 +140,9 @@ type SnapshotDTO struct {
 	// LaunchSkipFileCheck 对应 `launch.skipFileCheck`：启动前跳过文件检查。
 	LaunchSkipFileCheck bool `json:"launchSkipFileCheck"`
 
+	// LaunchInGameOverlay 对应 `launch.inGameOverlay`：是否启用游戏内覆盖层。
+	LaunchInGameOverlay bool `json:"launchInGameOverlay"`
+
 	// UpdatedAtMs 为最近一次写入时间（UTC Unix 毫秒）；从未写入时为 0。
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 
@@ -221,6 +224,7 @@ func toDTO(source SettingsSnapshot) SnapshotDTO {
 		LaunchResolutionHeight: source.LaunchResolutionHeight,
 		LaunchCloseOnLaunch:    source.LaunchCloseOnLaunch,
 		LaunchSkipFileCheck:    source.LaunchSkipFileCheck,
+		LaunchInGameOverlay:    source.LaunchInGameOverlay,
 		UpdatedAtMs:            source.UpdatedAtMs,
 		Enabled:                source.Enabled,
 		StorageKind:            source.StorageKind,
