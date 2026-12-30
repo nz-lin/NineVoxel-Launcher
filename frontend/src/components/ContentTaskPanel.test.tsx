@@ -10,7 +10,7 @@ const runningTask: ContentTask = {
 }
 
 const failedTask: ContentTask = {
-  taskId: 't-failed', instanceId: 'inst-a', projectId: 'IRIS', kind: 'shader',
+  taskId: 't-failed', instanceId: 'inst-a', projectId: 'IRIS', projectTitle: 'Iris Shaders', kind: 'shader',
   phase: 'verifying', current: 2, total: 2, status: 'failed', error: 'SHA-512 校验失败',
   attempt: 1, createdAtMs: 3, updatedAtMs: 4,
 }
@@ -22,6 +22,9 @@ describe('ContentTaskPanel', () => {
     render(<ContentTaskPanel tasks={[runningTask, failedTask]} onCancel={onCancel} onRetry={onRetry} />)
 
     expect(screen.getByText('下载文件 1/2')).toBeTruthy()
+    // 有项目标题时显示标题而不是项目 ID；无标题的任务回退显示项目 ID。
+    expect(screen.getByText('Iris Shaders')).toBeTruthy()
+    expect(screen.getByText('SODIUM')).toBeTruthy()
     expect(screen.getByText('SHA-512 校验失败')).toBeTruthy()
     expect(taskStatusLabel({ ...runningTask, status: 'cancelled' })).toBe('已取消')
 

@@ -46,7 +46,13 @@ export const ContentTaskPanel: React.FC<ContentTaskPanelProps> = ({ tasks, onCan
           <div key={task.taskId} className="p-3 rounded-xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 text-xs">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <span className="font-semibold text-slate-800 dark:text-neutral-200">{task.projectId}</span>
+                {/* 优先显示后端解析的项目标题；解析前或失败时回退到项目 ID。 */}
+                <span
+                  className="font-semibold text-slate-800 dark:text-neutral-200"
+                  title={task.projectTitle ? task.projectId : undefined}
+                >
+                  {task.projectTitle?.trim() || task.projectId}
+                </span>
                 <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-neutral-400">{taskStatusLabel(task)}</span>
                 {task.status === 'failed' && task.error && (
                   <span className="ml-2 text-rose-600 dark:text-rose-400">{task.error}</span>

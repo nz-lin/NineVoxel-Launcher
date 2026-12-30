@@ -123,6 +123,8 @@ export interface ContentTask {
   taskId: string
   instanceId: string
   projectId: string
+  /** Modrinth 项目标题（后端解析成功后填充）；缺失时界面回退显示 projectId。 */
+  projectTitle?: string
   kind: ContentKind
   versionId?: string
   phase: ContentTaskPhase | string

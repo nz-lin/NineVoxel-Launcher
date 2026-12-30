@@ -113,23 +113,24 @@ func validatePrimaryFile(file modrinthFile) error {
 	return nil
 }
 
-// fetchProjectType 重新获取项目详情并校验 project_type 与请求类别一致。
-// 安装接口不能只相信前端传入的 kind。
-func (s *Service) fetchProjectType(ctx context.Context, kind, projectID string) error {
+// fetchProjectInfo 重新获取项目详情，校验 project_type 与请求类别一致，
+// 并返回项目标题（仅用于界面展示任务名称）。安装接口不能只相信前端传入的 kind。
+func (s *Service) fetchProjectInfo(ctx context.Context, kind, projectID string) (string, error) {
 	var project struct {
 		ID          string `json:"id"`
 		ProjectType string `json:"project_type"`
+		Title       string `json:"title"`
 	}
 	if err := s.apiGet(ctx, "/project/"+url.PathEscape(projectID), nil, &project); err != nil {
-		return err
+		return "", err
 	}
 	if strings.TrimSpace(project.ProjectType) == "" {
-		return errors.New("项目类型缺失，无法校验安装类别")
+		return "", errors.New("项目类型缺失，无法校验安装类别")
 	}
 	if !strings.EqualFold(project.ProjectType, kind) {
-		return fmt.Errorf("项目类型为 %s，与请求的内容类别 %s 不一致，已拒绝安装", project.ProjectType, kind)
+		return "", fmt.Errorf("项目类型为 %s，与请求的内容类别 %s 不一致，已拒绝安装", project.ProjectType, kind)
 	}
-	return nil
+	return strings.TrimSpace(project.Title), nil
 }
 
 // validateVersionForInstall 校验版本是否兼容当前实例、属于指定项目，并有可下载且
@@ -243,6 +244,8 @@ type dependencyNode struct {
 	// pinned 表示该节点由依赖显式指定了版本；root 表示安装请求的根项目。
 	pinned bool
 	root   bool
+	// title 是项目的 Modrinth 标题，仅用于界面展示任务名称。
+	title string
 }
 
 func newDependencyGraph() *dependencyGraph {
@@ -272,7 +275,7 @@ func (s *Service) resolveGraphNode(ctx context.Context, g *dependencyGraph, kind
 			projectID = version.ProjectID
 		}
 	} else {
-		if err := s.fetchProjectType(ctx, kind, projectID); err != nil {
+		if _, err := s.fetchProjectInfo(ctx, kind, projectID); err != nil {
 			return nil, err
 		}
 		versions, listErr := s.listVersionsFor(ctx, kind, ref, projectID)
@@ -295,7 +298,8 @@ func (s *Service) resolveGraphNode(ctx context.Context, g *dependencyGraph, kind
 	if err := validateVersionForInstall(kind, ref, version); err != nil {
 		return nil, fmt.Errorf("版本校验失败（%s）：%w", projectID, err)
 	}
-	if err := s.fetchProjectType(ctx, kind, projectID); err != nil {
+	title, err := s.fetchProjectInfo(ctx, kind, projectID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -317,7 +321,7 @@ func (s *Service) resolveGraphNode(ctx context.Context, g *dependencyGraph, kind
 	}
 	g.visiting[projectID] = true
 	g.stack = append(g.stack, projectID)
-	node := &dependencyNode{version: version, required: required, depType: "required", pinned: pinnedVersionID != ""}
+	node := &dependencyNode{version: version, required: required, depType: "required", pinned: pinnedVersionID != "", title: title}
 
 	for _, dependency := range version.Dependencies {
 		depType := strings.ToLower(strings.TrimSpace(dependency.DependencyType))
@@ -415,6 +419,7 @@ func (s *Service) buildDependencyPlan(ctx context.Context, paths instancePaths, 
 		plan.Conflict = g.conflict
 		return plan, nil, index, fmt.Errorf("依赖版本冲突：%s", g.conflict[0].Reason)
 	}
+	plan.RootTitle = root.title
 
 	existingByProject := map[string]indexedFile{}
 	for _, record := range index.Files {

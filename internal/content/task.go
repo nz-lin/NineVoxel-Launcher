@@ -283,6 +283,12 @@ func (s *Service) executeInstallTask(ctx context.Context, taskID string, paths i
 	if err != nil {
 		return InstallResult{}, err
 	}
+	// 解析成功后记录项目标题，供任务面板显示可读名称而不是 Modrinth 项目 ID。
+	if plan.RootTitle != "" {
+		s.updateTask(taskID, func(task *ContentTask) {
+			task.ProjectTitle = plan.RootTitle
+		})
+	}
 	total := len(planned)
 	report(PhaseCheckingDependencies, 0, total)
 	if err := ctx.Err(); err != nil {

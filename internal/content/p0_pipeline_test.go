@@ -84,7 +84,11 @@ func TestDependencyPlanClassifiesReplaceKeepOptionalAndEmbedded(t *testing.T) {
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/project/ROOT", "/project/DEP":
-			writeJSONBody(t, w, map[string]any{"id": strings.TrimPrefix(r.URL.Path, "/project/"), "project_type": "mod"})
+			title := "Dep Mod"
+			if strings.HasSuffix(r.URL.Path, "/ROOT") {
+				title = "Root Mod"
+			}
+			writeJSONBody(t, w, map[string]any{"id": strings.TrimPrefix(r.URL.Path, "/project/"), "project_type": "mod", "title": title})
 		case "/project/ROOT/version":
 			writeJSONBody(t, w, []modrinthVersion{{
 				ID: "V_ROOT", ProjectID: "ROOT", Name: "Root Mod 2.0.0", VersionNumber: "2.0.0",
@@ -141,6 +145,10 @@ func TestDependencyPlanClassifiesReplaceKeepOptionalAndEmbedded(t *testing.T) {
 	}
 	if len(result.Files) != 2 {
 		t.Fatalf("应安装 2 个文件，实际 %+v", result.Files)
+	}
+	tasks := fx.service.ListContentTasks()
+	if len(tasks) != 1 || tasks[0].ProjectTitle != "Root Mod" {
+		t.Fatalf("任务应记录根项目标题 Root Mod，实际 %+v", tasks)
 	}
 	if _, err := os.Stat(filepath.Join(fx.gameDir, "mods", "dep-1.jar")); !os.IsNotExist(err) {
 		t.Fatalf("旧版本应被替换移走: %v", err)

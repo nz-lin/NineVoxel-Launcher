@@ -114,6 +114,7 @@ function normalizeTask(raw: RawContentTask): ContentTask {
     taskId: raw.taskId,
     instanceId: raw.instanceId,
     projectId: raw.projectId,
+    projectTitle: raw.projectTitle,
     kind: raw.kind as ContentKind,
     versionId: raw.versionId,
     phase: raw.phase as ContentTask['phase'],

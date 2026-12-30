@@ -189,24 +189,28 @@ type DependencyPlan struct {
 	Replace  []DependencyItem     `json:"replace"`
 	Optional []DependencyItem     `json:"optional"`
 	Conflict []DependencyConflict `json:"conflict,omitempty"`
+	// RootTitle 是根项目标题，仅供后端任务展示使用，不序列化给前端。
+	RootTitle string `json:"-"`
 }
 
 // ContentTask 是可观察、可取消、可重试的内容安装任务。
 type ContentTask struct {
-	TaskID      string         `json:"taskId"`
-	InstanceID  string         `json:"instanceId"`
-	ProjectID   string         `json:"projectId"`
-	Kind        string         `json:"kind"`
-	VersionID   string         `json:"versionId,omitempty"`
-	Phase       string         `json:"phase"`
-	Current     int            `json:"current"`
-	Total       int            `json:"total"`
-	Status      string         `json:"status"`
-	Error       string         `json:"error,omitempty"`
-	Result      *InstallResult `json:"result,omitempty"`
-	Attempt     int            `json:"attempt"`
-	CreatedAtMs int64          `json:"createdAtMs"`
-	UpdatedAtMs int64          `json:"updatedAtMs"`
+	TaskID     string `json:"taskId"`
+	InstanceID string `json:"instanceId"`
+	ProjectID  string `json:"projectId"`
+	// ProjectTitle 是 Modrinth 项目标题，仅用于界面展示；解析成功后写入。
+	ProjectTitle string         `json:"projectTitle,omitempty"`
+	Kind         string         `json:"kind"`
+	VersionID    string         `json:"versionId,omitempty"`
+	Phase        string         `json:"phase"`
+	Current      int            `json:"current"`
+	Total        int            `json:"total"`
+	Status       string         `json:"status"`
+	Error        string         `json:"error,omitempty"`
+	Result       *InstallResult `json:"result,omitempty"`
+	Attempt      int            `json:"attempt"`
+	CreatedAtMs  int64          `json:"createdAtMs"`
+	UpdatedAtMs  int64          `json:"updatedAtMs"`
 	// Sequence 是同一任务事件/快照的单调序号：每次状态变化递增。
 	// 前端据此忽略迟到的旧事件或旧快照，避免 queued 覆盖 running/终态。
 	Sequence int64          `json:"sequence"`
