@@ -18,6 +18,7 @@ func TestSchemaHasWhitelistedKeys(t *testing.T) {
 		KeyWindowHeight,
 		KeyWindowMaximized,
 		KeyUpdateChannel,
+		KeyAppearanceSettingsNavMode,
 		KeyDownloadSourceMode,
 		KeyLaunchJavaPath,
 		KeyLaunchMaxMemoryMb,
@@ -54,6 +55,7 @@ func TestDefaultsMatchFrozenValues(t *testing.T) {
 	}{
 		{KeyAppearanceTheme, ThemeSystem},
 		{KeyAppearanceLanguage, LocaleZhHans},
+		{KeyAppearanceSettingsNavMode, SettingsNavTabs},
 		{KeyWindowWidth, 1120},
 		{KeyWindowHeight, 760},
 		{KeyWindowMaximized, false},

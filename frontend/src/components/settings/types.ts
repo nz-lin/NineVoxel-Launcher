@@ -1,0 +1,25 @@
+import type { LauncherSettings } from '../../types/launcher';
+
+/** 全局设置内部 5 个子菜单的标识与顺序。 */
+export type SettingsSectionId = 'launch' | 'java' | 'download' | 'appearance' | 'storage';
+
+export interface SettingsSectionItem {
+  id: SettingsSectionId;
+  label: string;
+  desc: string;
+}
+
+export const SETTINGS_SECTIONS: readonly SettingsSectionItem[] = [
+  { id: 'launch', label: '运行与启动', desc: '内存与 JVM、窗口与启动选项' },
+  { id: 'java', label: 'Java 环境', desc: 'Java 运行时管理与自动下载' },
+  { id: 'download', label: '下载源', desc: 'Minecraft 文件与元数据来源' },
+  { id: 'appearance', label: '界面外观', desc: '主题与设置页导航布局' },
+  { id: 'storage', label: '存储与维护', desc: '游戏数据目录与核心维护' },
+];
+
+export interface SettingsSectionBaseProps {
+  settings: LauncherSettings;
+  onSave: (next: LauncherSettings) => void;
+  saving: boolean;
+  unsupported: Set<string>;
+}

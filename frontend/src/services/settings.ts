@@ -2,6 +2,7 @@ import { WailsService } from '../../bindings/example.com/ninevoxel/launcher/inte
 import type { SnapshotDTO, UpdateDTO } from '../../bindings/example.com/ninevoxel/launcher/internal/settings'
 import { toAppError } from './errors'
 import type { AppError } from '../types/app'
+import type { SettingsNavMode } from '../types/launcher'
 
 /**
  * 设置服务的绑定封装层。
@@ -21,6 +22,8 @@ export const SETTINGS_KEY = {
   theme: 'appearance.theme',
   /** 界面语言，取值 zh-Hans / zh-Hant / en。 */
   language: 'appearance.language',
+  /** 全局设置页内导航布局：tabs 顶部页签（默认）/ sidebar 左侧二级子菜单。 */
+  settingsNavMode: 'appearance.settingsNavMode',
   /** 窗口宽度（像素）。 */
   windowWidth: 'window.width',
   /** 窗口高度（像素）。 */
@@ -90,6 +93,8 @@ export interface SettingsSnapshot {
   theme: string
   /** 语言。 */
   language: string
+  /** 全局设置页内导航布局（tabs / sidebar）。 */
+  settingsNavMode: SettingsNavMode
   /** 窗口宽度（像素）。 */
   windowWidth: number
   /** 窗口高度（像素）。 */
@@ -211,6 +216,8 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
   return {
     theme: isThemeValue(raw.theme) ? raw.theme : 'system',
     language: isLanguageValue(raw.language) ? raw.language : 'zh-Hans',
+    // 旧后端或未刷新绑定目录时没有该字段：回退默认顶部页签，不作为契约错误中断。
+    settingsNavMode: rawRecord['settingsNavMode'] === 'sidebar' ? 'sidebar' : 'tabs',
     windowWidth: normalizeDimension(raw.windowWidth, WINDOW_LIMITS.minWidth, WINDOW_LIMITS.maxWidth, 1120),
     windowHeight: normalizeDimension(raw.windowHeight, WINDOW_LIMITS.minHeight, WINDOW_LIMITS.maxHeight, 760),
     windowMaximized: typeof raw.windowMaximized === 'boolean' ? raw.windowMaximized : false,

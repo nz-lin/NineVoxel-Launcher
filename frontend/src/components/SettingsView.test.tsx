@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { LauncherSettings } from '../types/launcher'
 
@@ -7,11 +7,18 @@ vi.mock('../services/instance', () => ({
   subscribeCoreRebuildProgress: vi.fn(() => () => {}),
 }))
 
+const { mockListVersions } = vi.hoisted(() => ({ mockListVersions: vi.fn() }))
+vi.mock('../services/runtime', () => ({
+  runtimeService: { listVersions: mockListVersions },
+}))
+
 import { SettingsView } from './SettingsView'
+import type { JavaRuntimePanelProps } from './JavaRuntimePanel'
 
 /** 构造完整设置项（新开放字段均有值）。 */
 function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSettings {
   return {
+    settingsNavMode: 'tabs',
     downloadSource: 'official',
     javaPath: '',
     maxMemoryMb: 8192,
@@ -33,7 +40,11 @@ function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSet
   }
 }
 
-function renderSettings(onUpdate = vi.fn(), unsupportedFields: string[] = ['enableDiscordRPC', 'instancesDirectory']) {
+function renderSettings(
+  onUpdate = vi.fn(),
+  unsupportedFields: string[] = ['enableDiscordRPC', 'instancesDirectory'],
+  extraProps: Partial<React.ComponentProps<typeof SettingsView>> = {},
+) {
   render(
     <SettingsView
       settings={settingsFixture()}
@@ -43,14 +54,44 @@ function renderSettings(onUpdate = vi.fn(), unsupportedFields: string[] = ['enab
       onOpenJavaManager={vi.fn()}
       onOpenFolder={vi.fn()}
       totalMemoryMb={16384}
+      {...extraProps}
     />,
   )
   return onUpdate
 }
 
+function openSection(label: string) {
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${label}`) }))
+}
+
+function buildJavaPanelProps(overrides: Partial<JavaRuntimePanelProps> = {}): JavaRuntimePanelProps {
+  return {
+    runtimes: [],
+    onDownloadRuntime: vi.fn(),
+    onDeleteRuntime: vi.fn(),
+    onOpenFolder: vi.fn(),
+    ...overrides,
+  }
+}
+
 describe('SettingsView 真实能力与未持久化提示', () => {
-  it('下载源为单一三态选择（自动 / 官方 / BMCLAPI），并写回新设置', () => {
+  it('一级页面标题为全局设置，默认展示顶部页签且只渲染当前分类', () => {
+    renderSettings()
+    expect(screen.getByRole('heading', { level: 1, name: /全局设置/ })).toBeTruthy()
+    const tablist = screen.getByRole('tablist', { name: '全局设置分类' })
+    expect(tablist.getAttribute('aria-orientation')).toBeNull()
+    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
+    expect(tabs).toEqual(['运行与启动', 'Java 环境', '下载源', '界面外观', '存储与维护'])
+    expect(screen.getByRole('tab', { name: '运行与启动' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByText('内存与 JVM')).toBeTruthy()
+    expect(screen.getByText('启动选项')).toBeTruthy()
+    expect(screen.queryByRole('radio', { name: /BMCLAPI 优先/ })).toBeNull()
+  })
+
+  it('下载源独立成子菜单：三态选择（自动 / 官方 / BMCLAPI）并写回新设置', () => {
     const onUpdate = renderSettings()
+    expect(screen.queryByRole('radio', { name: /仅官方源/ })).toBeNull()
+    openSection('下载源')
     const auto = screen.getByRole('radio', { name: /自动选择（推荐）/ }) as HTMLInputElement
     const official = screen.getByRole('radio', { name: /仅官方源/ }) as HTMLInputElement
     const bmclapi = screen.getByRole('radio', { name: /BMCLAPI 优先/ }) as HTMLInputElement
@@ -67,12 +108,13 @@ describe('SettingsView 真实能力与未持久化提示', () => {
 
   it('已开放的持久化字段可编辑，未开放字段禁用并标注尚未支持', () => {
     const onUpdate = renderSettings()
-
+    openSection('Java 环境')
     const autoDownload = screen.getByRole('checkbox', { name: /缺少所需 Java 版本时自动下载/ })
     expect((autoDownload as HTMLInputElement).disabled).toBe(false)
     fireEvent.click(autoDownload)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ autoDownloadJava: true }))
 
+    openSection('运行与启动')
     const fullscreen = screen.getByRole('checkbox', { name: /自动全屏模式/ })
     expect((fullscreen as HTMLInputElement).disabled).toBe(false)
 
@@ -83,6 +125,7 @@ describe('SettingsView 真实能力与未持久化提示', () => {
     expect((discord as HTMLInputElement).disabled).toBe(true)
     expect(discord.closest('label')?.textContent).toContain('尚未支持')
 
+    openSection('存储与维护')
     expect(screen.queryByRole('button', { name: /打开 instances 文件夹/ })).toBeNull()
     expect(screen.getByText(/文件夹位置暂不支持更改/)).toBeTruthy()
     expect(screen.getByText('更改会自动保存；暂不可用的选项会标明。')).toBeTruthy()
@@ -137,5 +180,38 @@ describe('SettingsView 真实能力与未持久化提示', () => {
     expect(onUpdate).not.toHaveBeenCalled()
     expect(input.value).toBe('2048')
     expect(screen.getByRole('alert').textContent).toContain('8192')
+  })
+
+  it('界面外观里可切换左侧二级菜单并持久化，切换后停留在界面外观可随时切回', () => {
+    const onUpdate = renderSettings()
+    openSection('界面外观')
+    expect((screen.getByRole('radio', { name: '顶部页签' }) as HTMLButtonElement).getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('radio', { name: '左侧二级菜单' }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ settingsNavMode: 'sidebar' }))
+    expect(screen.getByRole('tablist', { name: '全局设置分类' }).getAttribute('aria-orientation')).toBe('vertical')
+    expect(screen.getByRole('tab', { name: /^界面外观/ }).getAttribute('aria-selected')).toBe('true')
+
+    fireEvent.click(screen.getByRole('radio', { name: '顶部页签' }))
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ settingsNavMode: 'tabs' }))
+    expect(screen.getByRole('tablist', { name: '全局设置分类' }).getAttribute('aria-orientation')).toBeNull()
+  })
+
+  it('持久化 settingsNavMode=sidebar 的快照会直接以左侧二级菜单渲染', () => {
+    renderSettings(vi.fn(), [], { settings: settingsFixture({ settingsNavMode: 'sidebar' }) })
+    expect(screen.getByRole('tablist', { name: '全局设置分类' }).getAttribute('aria-orientation')).toBe('vertical')
+  })
+
+  it('Java 环境传入 javaManager 时内嵌完整管理器，子弹窗 Esc 只关子弹窗不关页面面板', async () => {
+    mockListVersions.mockResolvedValue([25, 21, 17, 16, 8])
+    renderSettings(vi.fn(), [], { javaManager: buildJavaPanelProps() })
+    openSection('Java 环境')
+    expect(screen.getByText('Java 运行时管理')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: '绑定本地 Java' }))
+    expect(await screen.findByRole('dialog', { name: '绑定本地 Java' })).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '绑定本地 Java' })).toBeNull())
+    expect(screen.getByText('Java 运行时管理')).toBeTruthy()
   })
 })

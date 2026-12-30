@@ -9,6 +9,7 @@ let snapshot: Record<string, unknown>
 function buildSnapshot(overrides: Record<string, unknown> = {}) {
   return {
     theme: 'dark',
+    settingsNavMode: 'tabs',
     language: 'zh-Hans',
     windowWidth: 1280,
     windowHeight: 800,
@@ -100,6 +101,7 @@ describe('useLauncherSettings 持久化字段', () => {
       resolutionWidth: 1920,
       resolutionHeight: 1080,
       closeOnLaunch: true,
+      settingsNavMode: 'sidebar',
       // 以下字段尚未开放：只应更新本地状态，不得发给后端伪装成已保存。
       enableDiscordRPC: true,
       instancesDirectory: 'D:/fake/instances',
@@ -117,6 +119,7 @@ describe('useLauncherSettings 持久化字段', () => {
       ['launch.resolutionWidth', 1920],
       ['launch.resolutionHeight', 1080],
       ['launch.closeOnLaunch', true],
+      ['appearance.settingsNavMode', 'sidebar'],
     ]))
     expect(calls.some(([key]) => key === 'launch.enableDiscordRPC' || key === 'launch.instancesDirectory')).toBe(false)
   })
