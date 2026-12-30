@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 
@@ -35,7 +36,11 @@ func captureFinalCommand(t *testing.T, config InstanceLaunchConfig) ([]string, s
 		capturedName = name
 		capturedArgs = append([]string{}, args...)
 		// 真实可执行文件仅用于让 StartGameProcess 完成管道/脚本交接；参数来自被测链路。
-		return exec.Command("ping.exe", "-n", "5", "127.0.0.1")
+		// ping.exe 只在 Windows 存在，非 Windows 用 sleep 保证占位进程真实可执行。
+		if goruntime.GOOS == "windows" {
+			return exec.Command("ping.exe", "-n", "5", "127.0.0.1")
+		}
+		return exec.Command("sleep", "5")
 	}
 	t.Cleanup(func() { newOSCommand = oldCommand })
 

@@ -41,8 +41,8 @@ func TestRegisterMultipleLocalRuntimesCoexist(t *testing.T) {
 	path17 := writeFakeJavaFile(t, root, "jdk17")
 	path21 := writeFakeJavaFile(t, root, "jdk21")
 	stubLocalJavaProbe(t, map[string]JavaVersionInfo{
-		filepath.Clean(path17): {MajorVersion: 17, FullVersion: "17.0.9", Vendor: VendorAdoptium, Arch: ArchX64, Bitness: Bitness64},
-		filepath.Clean(path21): {MajorVersion: 21, FullVersion: "21.0.5", Vendor: VendorAdoptium, Arch: ArchX64, Bitness: Bitness64},
+		filepath.Clean(path17): {MajorVersion: 17, FullVersion: "17.0.9", Vendor: VendorAdoptium, Arch: currentArch(), Bitness: Bitness64},
+		filepath.Clean(path21): {MajorVersion: 21, FullVersion: "21.0.5", Vendor: VendorAdoptium, Arch: currentArch(), Bitness: Bitness64},
 	})
 
 	id17, addErr := registerLocalRuntime(path17)
@@ -124,7 +124,7 @@ func TestReplacingLocalJavaAtSamePathKeepsSelection(t *testing.T) {
 	root := t.TempDir()
 	path := writeFakeJavaFile(t, root, "jdk")
 	infos := map[string]JavaVersionInfo{
-		filepath.Clean(path): {MajorVersion: 17, FullVersion: "17.0.9", Vendor: VendorAdoptium, Arch: ArchX64, Bitness: Bitness64},
+		filepath.Clean(path): {MajorVersion: 17, FullVersion: "17.0.9", Vendor: VendorAdoptium, Arch: currentArch(), Bitness: Bitness64},
 	}
 	stubLocalJavaProbe(t, infos)
 	previousID, addErr := registerLocalRuntime(path)
@@ -160,7 +160,7 @@ func TestMigrateLegacyJavaPathImportsOnce(t *testing.T) {
 	root := t.TempDir()
 	path := writeFakeJavaFile(t, root, "legacy-jdk")
 	stubLocalJavaProbe(t, map[string]JavaVersionInfo{
-		filepath.Clean(path): {MajorVersion: 17, FullVersion: "17.0.9", Vendor: VendorAdoptium, Arch: ArchX64, Bitness: Bitness64},
+		filepath.Clean(path): {MajorVersion: 17, FullVersion: "17.0.9", Vendor: VendorAdoptium, Arch: currentArch(), Bitness: Bitness64},
 	})
 	if saveErr := saveRuntime(context.Background(), runtimeRow{
 		ID: "legacy-local", Kind: SourceLocal, MajorVersion: 17, Selected: true,
