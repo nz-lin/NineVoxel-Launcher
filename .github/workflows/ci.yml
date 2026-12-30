@@ -11,8 +11,8 @@
 #   - pnpm     -> frontend/package.json packageManager（pnpm@10.33.0）
 #   - Wails    -> github.com/wailsapp/wails/v3 v3.0.0
 #
-# GitHub 托管 runner 不使用自建标签；macOS 使用 Apple Silicon runner（amd64 产物
-# 经 Apple clang 的多架构支持交叉编译），Windows 使用 windows-latest，
+# GitHub 托管 runner 不使用自建标签；macOS 使用 Apple Silicon runner macos-15
+# （amd64 产物经 Apple clang 的多架构支持交叉编译），Windows 使用 windows-latest，
 # arm64 产物在 amd64 runner 上交叉编译（CGO_ENABLED=0，modernc SQLite 纯 Go）。
 
 name: CI
@@ -123,6 +123,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # 同桌面构建 job：交叉编译下 go install 会加 _GOOS_GOARCH 后缀，安装 CLI 前还原宿主目标。
+          unset GOOS GOARCH CGO_ENABLED ARCH
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
@@ -205,6 +207,11 @@ jobs:
       - name: 安装 Wails CLI
         shell: pwsh
         run: |
+          # go install 交叉编译（GOOS/GOARCH 与宿主不同）会把二进制命名为
+          # wails3_$GOOS_$GOARCH，导致后续找不到 wails3；安装 CLI 必须还原宿主目标。
+          Remove-Item Env:GOOS -ErrorAction SilentlyContinue
+          Remove-Item Env:GOARCH -ErrorAction SilentlyContinue
+          Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${env:WAILS_VERSION}"
           "$(go env GOPATH)\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
@@ -231,7 +238,8 @@ jobs:
 
   desktop-macos:
     name: macOS ${{ matrix.arch }} 构建
-    runs-on: macos-14
+    # macos-14 镜像已于 2026-11-02 退役（job 会被直接取消且无日志），改用 macos-15。
+    runs-on: macos-15
     timeout-minutes: 30
     needs: check
     strategy:
@@ -293,6 +301,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # 同桌面构建 job：交叉编译下 go install 会加 _GOOS_GOARCH 后缀，安装 CLI 前还原宿主目标。
+          unset GOOS GOARCH CGO_ENABLED ARCH
           go install "github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}"
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
 
