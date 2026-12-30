@@ -172,8 +172,9 @@ jobs:
             # amd64 runner 无法执行 arm64 测试二进制，arm64 仅交叉构建出产物。
             native-test: false
     env:
-      GOOS: windows
-      GOARCH: ${{ matrix.arch }}
+      # 目标架构不在此处设置：job 级 GOARCH 会让 Taskfile 内的 go run/go mod tidy
+      # 以交叉目标编译并在宿主上执行（fork/exec 不兼容）。ARCH 仅经
+      # `wails3 task build ARCH=${{ matrix.arch }}` 传入，由 Taskfile 转成 GOARCH。
       CGO_ENABLED: "0"
     steps:
       - uses: actions/checkout@v7
@@ -253,9 +254,8 @@ jobs:
             # 避免 Rosetta 跑 amd64 测试，仅构建产物。
             native-test: false
     env:
-      GOOS: darwin
-      GOARCH: ${{ matrix.arch }}
-      ARCH: ${{ matrix.arch }}
+      # 同 Windows leg：GOARCH 由 Taskfile 从 ARCH CLI 变量转换，job 级不设，
+      # 避免 go run 等宿主侧命令产出交叉架构二进制。
       CGO_ENABLED: "1"
       MACOSX_DEPLOYMENT_TARGET: "12.0"
     steps:
