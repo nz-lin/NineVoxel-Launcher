@@ -32,6 +32,7 @@ func TestSchemaHasWhitelistedKeys(t *testing.T) {
 		KeyLaunchCloseOnLaunch,
 		KeyLaunchSkipFileCheck,
 		KeyLaunchInGameOverlay,
+		KeyLaunchInGameOverlayHotkey,
 	}
 
 	schemas := AllSchemas()
@@ -443,5 +444,27 @@ func TestValidateChangeAcceptsLaunchMaxMemoryMb(t *testing.T) {
 	// 非数值类型必须拒绝：前端传入的 any 可能被伪造。
 	if err := ValidateChange(KeyLaunchMaxMemoryMb, "8192"); err == nil {
 		t.Fatal("字符串应被拒绝")
+	}
+}
+
+// TestOverlayHotkeyValidation 验证覆盖层快捷键的格式约束。
+func TestOverlayHotkeyValidation(t *testing.T) {
+	valid := []string{"Shift+Tab", "Ctrl+O", "Ctrl+Alt+O", "Alt+F4", "Ctrl+Shift+]", "Ctrl+Alt+Shift+O"}
+	for _, chord := range valid {
+		if !IsValidOverlayHotkey(chord) {
+			t.Errorf("期望合法快捷键 %q", chord)
+		}
+	}
+	invalid := []string{"", "Tab", "F12", "Shift+", "Shift+Escape", "Shift+Tab+", "Shift+Ctrl+O", "Ctrl+Delete", "Shift+Tab "}
+	for _, chord := range invalid {
+		if IsValidOverlayHotkey(chord) {
+			t.Errorf("期望非法快捷键 %q", chord)
+		}
+	}
+	if err := ValidateChange(KeyLaunchInGameOverlayHotkey, "Ctrl+Shift+O"); err != nil {
+		t.Fatalf("合法快捷键写入校验失败: %v", err)
+	}
+	if err := ValidateChange(KeyLaunchInGameOverlayHotkey, "F12"); err == nil {
+		t.Fatal("缺少修饰键的快捷键应被拒绝")
 	}
 }

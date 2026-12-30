@@ -143,6 +143,9 @@ type SnapshotDTO struct {
 	// LaunchInGameOverlay 对应 `launch.inGameOverlay`：是否启用游戏内覆盖层。
 	LaunchInGameOverlay bool `json:"launchInGameOverlay"`
 
+	// LaunchInGameOverlayHotkey 对应 `launch.inGameOverlayHotkey`：覆盖层快捷键。
+	LaunchInGameOverlayHotkey string `json:"launchInGameOverlayHotkey"`
+
 	// UpdatedAtMs 为最近一次写入时间（UTC Unix 毫秒）；从未写入时为 0。
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 
@@ -205,31 +208,32 @@ func (w *WailsService) Update(req UpdateDTO) (SnapshotDTO, error) {
 // 纯字段映射，不做加工：内部结构已保证类型与取值合法。
 func toDTO(source SettingsSnapshot) SnapshotDTO {
 	return SnapshotDTO{
-		Theme:                  source.Theme,
-		Language:               source.Language,
-		SettingsNavMode:        source.SettingsNavMode,
-		WindowWidth:            source.WindowWidth,
-		WindowHeight:           source.WindowHeight,
-		WindowMaximized:        source.WindowMaximized,
-		UpdateChannel:          source.UpdateChannel,
-		DownloadSourceMode:     source.DownloadSourceMode,
-		LaunchJavaPath:         source.LaunchJavaPath,
-		LaunchMaxMemoryMb:      source.LaunchMaxMemoryMb,
-		LaunchMinMemoryMb:      source.LaunchMinMemoryMb,
-		LaunchAutoDownloadJava: source.LaunchAutoDownloadJava,
-		LaunchJVMPreset:        source.LaunchJVMPreset,
-		LaunchLWJGL2Arm64Mode:  source.LaunchLWJGL2Arm64Mode,
-		LaunchFullscreen:       source.LaunchFullscreen,
-		LaunchResolutionWidth:  source.LaunchResolutionWidth,
-		LaunchResolutionHeight: source.LaunchResolutionHeight,
-		LaunchCloseOnLaunch:    source.LaunchCloseOnLaunch,
-		LaunchSkipFileCheck:    source.LaunchSkipFileCheck,
-		LaunchInGameOverlay:    source.LaunchInGameOverlay,
-		UpdatedAtMs:            source.UpdatedAtMs,
-		Enabled:                source.Enabled,
-		StorageKind:            source.StorageKind,
-		PathKind:               source.PathKind,
-		InitErrorCode:          source.InitErrorCode,
+		Theme:                     source.Theme,
+		Language:                  source.Language,
+		SettingsNavMode:           source.SettingsNavMode,
+		WindowWidth:               source.WindowWidth,
+		WindowHeight:              source.WindowHeight,
+		WindowMaximized:           source.WindowMaximized,
+		UpdateChannel:             source.UpdateChannel,
+		DownloadSourceMode:        source.DownloadSourceMode,
+		LaunchJavaPath:            source.LaunchJavaPath,
+		LaunchMaxMemoryMb:         source.LaunchMaxMemoryMb,
+		LaunchMinMemoryMb:         source.LaunchMinMemoryMb,
+		LaunchAutoDownloadJava:    source.LaunchAutoDownloadJava,
+		LaunchJVMPreset:           source.LaunchJVMPreset,
+		LaunchLWJGL2Arm64Mode:     source.LaunchLWJGL2Arm64Mode,
+		LaunchFullscreen:          source.LaunchFullscreen,
+		LaunchResolutionWidth:     source.LaunchResolutionWidth,
+		LaunchResolutionHeight:    source.LaunchResolutionHeight,
+		LaunchCloseOnLaunch:       source.LaunchCloseOnLaunch,
+		LaunchSkipFileCheck:       source.LaunchSkipFileCheck,
+		LaunchInGameOverlay:       source.LaunchInGameOverlay,
+		LaunchInGameOverlayHotkey: source.LaunchInGameOverlayHotkey,
+		UpdatedAtMs:               source.UpdatedAtMs,
+		Enabled:                   source.Enabled,
+		StorageKind:               source.StorageKind,
+		PathKind:                  source.PathKind,
+		InitErrorCode:             source.InitErrorCode,
 	}
 }
 

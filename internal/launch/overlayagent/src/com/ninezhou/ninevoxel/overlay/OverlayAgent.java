@@ -5,16 +5,17 @@
 // 主类运行前加载，对原版、Fabric、Forge、NeoForge 一视同仁。
 //
 // 边界声明（当前阶段）：
-//   - 仅覆盖使用 OpenGL 后端、经 LWJGL2 Display.swapBuffers 或 LWJGL3 GLFW.glfwSwapBuffers
-//     呈现的版本（即 26.4 之前默认 OpenGL 的 Minecraft Java）。26.4+ 默认 Vulkan 的版本
-//     不会触发这两个呈现点，覆盖层静默不显示，但绝不干扰游戏；
+//   - 仅覆盖使用 OpenGL 后端、经 LWJGL2 Display.swapBuffers、LWJGL3 GLFW.glfwSwapBuffers
+//     （26.2 及更早的默认 OpenGL 路径）或 LWJGL3 SDL SDL_GL_SwapWindow（26.3 起改用 SDL3
+//     的 OpenGL 路径）呈现的版本。26.4+ 默认 Vulkan 的版本不经过这些呈现点，覆盖层静默
+//     不显示，但绝不干扰游戏；
 //   - 任何异常都在钩子内吞掉并降级，绝不让覆盖层把游戏带崩。
 package com.ninezhou.ninevoxel.overlay;
 
 import java.lang.instrument.Instrumentation;
 
 /**
- * Agent 入口：注册类转换器，改写 LWJGL 的两个呈现方法。
+ * Agent 入口：注册类转换器，改写 LWJGL 的呈现方法入口。
  */
 public final class OverlayAgent {
 

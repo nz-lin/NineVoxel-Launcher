@@ -24,16 +24,27 @@ interface OverlayBackend {
     /**
      * 返回当前帧缓冲尺寸 {宽, 高}；不可用时返回 null。
      *
-     * @param window GLFW 窗口句柄（LWJGL2 后端忽略）
+     * @param window 窗口句柄（GLFW 或 SDL；LWJGL2 后端忽略）
      */
     int[] framebufferSize(long window) throws Throwable;
 
     /**
-     * 返回 {@link #BIT_SHIFT} / {@link #BIT_TAB} 的组合按键状态。
+     * 返回 {@link #BIT_SHIFT} / {@link #BIT_TAB} 的组合按键状态（Esc 仍由这里读取）。
      *
-     * @param window GLFW 窗口句柄（LWJGL2 后端忽略）
+     * @param window 窗口句柄（GLFW 或 SDL；LWJGL2 后端忽略）
      */
     int pollKeys(long window) throws Throwable;
+
+    /**
+     * 查询单个按键是否按下；keyToken 为 OverlayHotkey 规范化的主键或修饰键
+     * （Shift / Ctrl / Alt / Tab / Space / Enter / A-Z / 0-9 / F1-F12 / 常见符号）。
+     */
+    boolean isKeyDown(long window, String keyToken);
+
+    /**
+     * 当前 GPU 名称（glGetString(GL_RENDERER)），供诊断页展示；未知时返回 "未知"。
+     */
+    String gpu();
 
     /**
      * 返回鼠标状态数组 {x, y, buttons}：x/y 为帧缓冲像素坐标（左上角原点），

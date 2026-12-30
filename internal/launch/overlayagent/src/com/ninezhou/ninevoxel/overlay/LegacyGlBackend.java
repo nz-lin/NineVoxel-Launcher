@@ -48,6 +48,7 @@ final class LegacyGlBackend implements OverlayBackend {
     private int texture;
     private boolean savedGrabbed;
     private String glVersion = "OpenGL";
+    private String glRenderer = "未知";
 
     private final IntBuffer viewportScratch =
             ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asIntBuffer();
@@ -60,6 +61,10 @@ final class LegacyGlBackend implements OverlayBackend {
         String version = GL11.glGetString(GL_VERSION);
         if (version != null && !version.isEmpty()) {
             glVersion = version;
+        }
+        String renderer = GL11.glGetString(GL11.GL_RENDERER);
+        if (renderer != null && !renderer.isEmpty()) {
+            glRenderer = renderer;
         }
         texture = GL11.glGenTextures();
         GL11.glBindTexture(GL_TEXTURE_2D, texture);
@@ -93,6 +98,71 @@ final class LegacyGlBackend implements OverlayBackend {
             // Display 尚未创建时退回 null，由运行时跳过本帧。
         }
         return null;
+    }
+
+    @Override
+    public boolean isKeyDown(long window, String keyToken) {
+        try {
+            if ("Shift".equals(keyToken)) {
+                return Keyboard.isKeyDown(GL_KEY_LSHIFT) || Keyboard.isKeyDown(GL_KEY_RSHIFT);
+            }
+            if ("Ctrl".equals(keyToken)) {
+                return Keyboard.isKeyDown(29) || Keyboard.isKeyDown(157);
+            }
+            if ("Alt".equals(keyToken)) {
+                return Keyboard.isKeyDown(56) || Keyboard.isKeyDown(184);
+            }
+            int code = lwjgl2KeyCode(keyToken);
+            return code >= 0 && Keyboard.isKeyDown(code);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static int lwjgl2KeyCode(String token) {
+        if (token == null || token.isEmpty()) {
+            return -1;
+        }
+        if (token.length() == 1) {
+            char c = token.charAt(0);
+            if (c >= 'A' && c <= 'Z') {
+                return 30 + (c - 'A');
+            }
+            if (c >= '1' && c <= '9') {
+                return 1 + (c - '1');
+            }
+            if (c == '0') {
+                return 11;
+            }
+            switch (c) {
+                case '-': return 12;
+                case '=': return 13;
+                case '[': return 26;
+                case ']': return 27;
+                case '\\': return 43;
+                case ';': return 39;
+                case '\'': return 40;
+                case '`': return 41;
+                case ',': return 51;
+                case '.': return 52;
+                case '/': return 53;
+                default: return -1;
+            }
+        }
+        if ("Tab".equals(token)) return GL_KEY_TAB;
+        if ("Space".equals(token)) return 57;
+        if ("Enter".equals(token)) return 28;
+        if (token.length() >= 2 && token.charAt(0) == 'F') {
+            try {
+                int number = Integer.parseInt(token.substring(1));
+                if (number >= 1 && number <= 12) {
+                    return 58 + (number - 1);
+                }
+            } catch (NumberFormatException ignored) {
+                return -1;
+            }
+        }
+        return -1;
     }
 
     @Override
@@ -234,6 +304,11 @@ final class LegacyGlBackend implements OverlayBackend {
 
     private static FloatBuffer allocateFloats(int count) {
         return ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
+    }
+
+    @Override
+    public String gpu() {
+        return glRenderer;
     }
 
     @Override

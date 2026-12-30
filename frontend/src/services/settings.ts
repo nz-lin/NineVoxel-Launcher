@@ -16,6 +16,51 @@ import type { SettingsNavMode } from '../types/launcher'
  * `bindings/**` 是生成目录（见 `.gitignore`），不手工修改。
  */
 
+/** 游戏内覆盖层默认快捷键。 */
+export const DEFAULT_OVERLAY_HOTKEY = 'Shift+Tab'
+
+/** 覆盖层快捷键支持的主键（与 Go 侧 IsValidOverlayHotkey 保持一致）。 */
+const OVERLAY_HOTKEY_NAMED_KEYS = new Set([
+  'Tab',
+  'Space',
+  'Enter',
+  'F1',
+  'F2',
+  'F3',
+  'F4',
+  'F5',
+  'F6',
+  'F7',
+  'F8',
+  'F9',
+  'F10',
+  'F11',
+  'F12',
+])
+
+/**
+ * 校验覆盖层快捷键是否合法（与后端校验规则一致）。
+ *
+ * 规范格式：Ctrl、Alt、Shift 按顺序出现（可省略但至少一个），最后是主键。
+ */
+export function isValidOverlayHotkey(value: string): boolean {
+  if (!value || /[\s]/.test(value)) return false
+  const parts = value.split('+')
+  if (parts.length < 2) return false
+  let modIndex = 0
+  for (const mod of parts.slice(0, -1)) {
+    if (mod === 'Ctrl' && modIndex === 0) modIndex = 1
+    else if (mod === 'Alt' && modIndex <= 1) modIndex = 2
+    else if (mod === 'Shift' && modIndex <= 2) modIndex = 3
+    else return false
+  }
+  const key = parts[parts.length - 1]
+  if (key.length === 1) {
+    return /^[A-Z0-9`\-=\[\];',./\\]$/.test(key)
+  }
+  return OVERLAY_HOTKEY_NAMED_KEYS.has(key)
+}
+
 /** 设置项 key 常量，与 Go 侧 `internal/settings/schema.go` 逐字一致。 */
 export const SETTINGS_KEY = {
   /** 界面主题，取值 light / dark / system。 */
@@ -67,6 +112,8 @@ export const SETTINGS_KEY = {
   launchSkipFileCheck: 'launch.skipFileCheck',
   /** 是否启用游戏内覆盖层（Shift+Tab 面板）。 */
   launchInGameOverlay: 'launch.inGameOverlay',
+  /** 打开 / 收起游戏内覆盖层的快捷键。 */
+  launchInGameOverlayHotkey: 'launch.inGameOverlayHotkey',
 } as const
 
 /** 设置项 key 的联合类型。 */
@@ -138,6 +185,8 @@ export interface SettingsSnapshot {
   launchSkipFileCheck: boolean
   /** 是否启用游戏内覆盖层。 */
   launchInGameOverlay: boolean
+  /** 打开 / 收起游戏内覆盖层的快捷键。 */
+  launchInGameOverlayHotkey: string
   /** 最近一次写入时间（UTC Unix 毫秒）；从未写入为 0。 */
   updatedAtMs: number
   /** 是否处于持久化模式。 */
@@ -279,6 +328,11 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
       typeof rawRecord['launchSkipFileCheck'] === 'boolean' ? (rawRecord['launchSkipFileCheck'] as boolean) : false,
     launchInGameOverlay:
       typeof rawRecord['launchInGameOverlay'] === 'boolean' ? (rawRecord['launchInGameOverlay'] as boolean) : true,
+    launchInGameOverlayHotkey:
+      typeof rawRecord['launchInGameOverlayHotkey'] === 'string' &&
+      isValidOverlayHotkey(rawRecord['launchInGameOverlayHotkey'] as string)
+        ? (rawRecord['launchInGameOverlayHotkey'] as string)
+        : DEFAULT_OVERLAY_HOTKEY,
     updatedAtMs: typeof raw.updatedAtMs === 'number' && raw.updatedAtMs > 0 ? raw.updatedAtMs : 0,
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : false,
     storageKind: typeof raw.storageKind === 'string' ? raw.storageKind : 'memory',

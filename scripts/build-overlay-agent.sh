@@ -7,7 +7,8 @@
 # 依赖（脚本会自动从 Maven Central 下载到临时目录）：
 #   - org.ow2.asm:asm（字节码改写，打包后内嵌进 Agent Jar）
 #   - org.lwjgl.lwjgl:lwjgl 2.9.3（仅编译期 API 引用，传统固定管线后端）
-#   - org.lwjgl:lwjgl / lwjgl-opengl / lwjgl-glfw 3.3.3（仅编译期 API 引用，现代后端）
+#   - org.lwjgl:lwjgl / lwjgl-opengl / lwjgl-glfw 3.3.3（仅编译期 API 引用，GLFW 现代后端）
+#   - org.lwjgl:lwjgl-sdl 3.4.3（仅编译期 API 引用，SDL3 现代后端，对应 Minecraft 26.3+）
 #
 # 字节码目标：Java 8（class 版本 52.0），因为 1.12.2 及更早实例仍运行在 Java 8 上。
 set -euo pipefail
@@ -31,23 +32,28 @@ fetch() {
     fi
 }
 
-fetch "https://repo1.maven.org/maven2/org/ow2/asm/asm/9.7.1/asm-9.7.1.jar" "${libs}/asm-9.7.1.jar"
-fetch "https://repo1.maven.org/maven2/org/ow2/asm/asm-commons/9.7.1/asm-commons-9.7.1.jar" "${libs}/asm-commons-9.7.1.jar"
-fetch "https://repo1.maven.org/maven2/org/ow2/asm/asm-tree/9.7.1/asm-tree-9.7.1.jar" "${libs}/asm-tree-9.7.1.jar"
+fetch "https://repo1.maven.org/maven2/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar" "${libs}/asm-9.9.1.jar"
+fetch "https://repo1.maven.org/maven2/org/ow2/asm/asm-commons/9.9.1/asm-commons-9.9.1.jar" "${libs}/asm-commons-9.9.1.jar"
+fetch "https://repo1.maven.org/maven2/org/ow2/asm/asm-tree/9.9.1/asm-tree-9.9.1.jar" "${libs}/asm-tree-9.9.1.jar"
 fetch "https://repo1.maven.org/maven2/org/lwjgl/lwjgl/lwjgl/2.9.3/lwjgl-2.9.3.jar" "${libs}/lwjgl2-2.9.3.jar"
 fetch "https://repo1.maven.org/maven2/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar" "${libs}/lwjgl3-3.3.3.jar"
 fetch "https://repo1.maven.org/maven2/org/lwjgl/lwjgl-opengl/3.3.3/lwjgl-opengl-3.3.3.jar" "${libs}/lwjgl-opengl-3.3.3.jar"
 fetch "https://repo1.maven.org/maven2/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3.jar" "${libs}/lwjgl-glfw-3.3.3.jar"
+fetch "https://repo1.maven.org/maven2/org/lwjgl/lwjgl-sdl/3.4.3/lwjgl-sdl-3.4.3.jar" "${libs}/lwjgl-sdl-3.4.3.jar"
 
 # 1) 生成字体图集（PNG + 度量表）到资源目录。
+# 字体图集依赖系统字体，跨平台重新生成会得到不同的字形度量/位图；未改动字体工具时
+# 可用 SKIP_FONT_ATLAS=1 复用已提交的图集，避免把无关的字体差异带进产物。
 resources="${source_root}/resources/com/ninezhou/ninevoxel/overlay"
-mkdir -p "${resources}"
-java "${source_root}/tools/FontAtlasGen.java" "${resources}"
+if [ "${SKIP_FONT_ATLAS:-0}" != "1" ] || [ ! -f "${resources}/font.png" ] || [ ! -f "${resources}/font.txt" ]; then
+    mkdir -p "${resources}"
+    java "${source_root}/tools/FontAtlasGen.java" "${resources}" "${source_root}/src"
+fi
 
 # 2) 编译 Agent（Java 8 字节码）。
 # LWJGL2 与 LWJGL3 共用 org.lwjgl.opengl.GL11/GL20 包名但签名不同，
 # 不能放在同一 classpath 下编译；共享类与现代后端起编，传统后端单独用 LWJGL2 编译。
-modern_classpath="${libs}/asm-9.7.1.jar:${libs}/lwjgl3-3.3.3.jar:${libs}/lwjgl-opengl-3.3.3.jar:${libs}/lwjgl-glfw-3.3.3.jar"
+modern_classpath="${libs}/asm-9.9.1.jar:${libs}/lwjgl3-3.3.3.jar:${libs}/lwjgl-opengl-3.3.3.jar:${libs}/lwjgl-glfw-3.3.3.jar:${libs}/lwjgl-sdl-3.4.3.jar"
 sources=()
 while IFS= read -r source_file; do
     sources+=("${source_file}")
@@ -67,10 +73,10 @@ final_classes="${work_dir}/final-classes"
 mkdir -p "${asm_classes}" "${final_classes}"
 (
     cd "${asm_classes}"
-    jar xf "${libs}/asm-9.7.1.jar" org/objectweb/asm
+    jar xf "${libs}/asm-9.9.1.jar" org/objectweb/asm
 )
-relocate_cp="${libs}/asm-9.7.1.jar:${libs}/asm-commons-9.7.1.jar:${libs}/asm-tree-9.7.1.jar"
-relocate_cp="${relocate_cp}:${libs}/lwjgl2-2.9.3.jar:${libs}/lwjgl3-3.3.3.jar:${libs}/lwjgl-opengl-3.3.3.jar:${libs}/lwjgl-glfw-3.3.3.jar"
+relocate_cp="${libs}/asm-9.9.1.jar:${libs}/asm-commons-9.9.1.jar:${libs}/asm-tree-9.9.1.jar"
+relocate_cp="${relocate_cp}:${libs}/lwjgl2-2.9.3.jar:${libs}/lwjgl3-3.3.3.jar:${libs}/lwjgl-opengl-3.3.3.jar:${libs}/lwjgl-glfw-3.3.3.jar:${libs}/lwjgl-sdl-3.4.3.jar"
 javac --release 17 -encoding UTF-8 -cp "${relocate_cp}" -d "${work_dir}/tools" "${source_root}/tools/RelocateAsm.java"
 java -cp "${work_dir}/tools:${relocate_cp}" RelocateAsm "${classes}" "${asm_classes}" "${final_classes}"
 

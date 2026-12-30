@@ -66,6 +66,38 @@ final class VertexBatch {
     }
 
     /**
+     * 追加一个纯色三角形（用于面积图填充）。
+     */
+    void triangle(float x1, float y1, float x2, float y2, float x3, float y3,
+                  float r, float g, float b, float a, float whiteU, float whiteV) {
+        vertex(x1, y1, whiteU, whiteV, r, g, b, a);
+        vertex(x2, y2, whiteU, whiteV, r, g, b, a);
+        vertex(x3, y3, whiteU, whiteV, r, g, b, a);
+    }
+
+    /**
+     * 追加一条带线宽的纯色线段（用于折线图与网格虚线）。
+     */
+    void line(float x1, float y1, float x2, float y2, float thickness,
+              float r, float g, float b, float a, float whiteU, float whiteV) {
+        float dx = x2 - x1;
+        float dy = y2 - y1;
+        float length = (float) Math.sqrt(dx * dx + dy * dy);
+        if (length < 0.0001f) {
+            return;
+        }
+        float half = Math.max(0.5f, thickness * 0.5f);
+        float nx = -dy / length * half;
+        float ny = dx / length * half;
+        vertex(x1 + nx, y1 + ny, whiteU, whiteV, r, g, b, a);
+        vertex(x2 + nx, y2 + ny, whiteU, whiteV, r, g, b, a);
+        vertex(x2 - nx, y2 - ny, whiteU, whiteV, r, g, b, a);
+        vertex(x1 + nx, y1 + ny, whiteU, whiteV, r, g, b, a);
+        vertex(x2 - nx, y2 - ny, whiteU, whiteV, r, g, b, a);
+        vertex(x1 - nx, y1 - ny, whiteU, whiteV, r, g, b, a);
+    }
+
+    /**
      * 追加一个带图集纹理的矩形。
      */
     void texturedRect(float x, float y, float width, float height,

@@ -26,6 +26,7 @@ function buildSnapshot(overrides: Record<string, unknown> = {}) {
     launchResolutionHeight: 480,
     launchCloseOnLaunch: false,
     launchInGameOverlay: true,
+    launchInGameOverlayHotkey: 'Shift+Tab',
     updatedAtMs: 100,
     enabled: true,
     storageKind: 'sqlite',

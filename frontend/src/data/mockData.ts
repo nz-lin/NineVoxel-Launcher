@@ -525,7 +525,8 @@ export const INITIAL_SETTINGS: LauncherSettings = {
   enableDiscordRPC: true,
   closeOnLaunch: false,
   skipFileCheck: false,
-  inGameOverlay: true
+  inGameOverlay: true,
+  inGameOverlayHotkey: 'Shift+Tab'
 };
 
 export const SAMPLE_LOGS: LogEntry[] = [

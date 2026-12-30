@@ -12,6 +12,7 @@
 package database
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -71,8 +72,12 @@ type migration struct {
 	// description 为迁移说明，取文件首行注释或文件名，用于写入 schema_migrations。
 	description string
 
-	// checksum 为迁移文件内容的 SHA-256（十六进制小写）。
+	// checksum 为迁移文件内容规范化为 LF 换行后的 SHA-256（十六进制小写）。
 	checksum string
+
+	// legacyWindowsChecksum 为旧版 Windows 构建按 CRLF 原始字节计算并写入
+	// schema_migrations 的校验值。仅在核对历史记录时兜底接受，新记录一律写 checksum。
+	legacyWindowsChecksum string
 
 	// statements 为按分号切分后的 SQL 语句列表。
 	statements []string
@@ -229,13 +234,19 @@ func loadMigrations() ([]migration, error) {
 		if err != nil {
 			return nil, fmt.Errorf("database: 读取迁移文件 %s 失败: %w", entry.Name(), err)
 		}
+		// 迁移文件经 go:embed 直接内嵌工作区字节；Windows 检出/编辑器写入的 CRLF 与仓库
+		// 的 LF 是同一份 SQL，却会算出不同 SHA-256。统一规范化后再计算校验值，
+		// 避免同一版本在不同平台/检出方式下触发 DB_MIGRATION_001。
+		normalized := normalizeLineEndings(content)
+		crlf := bytes.ReplaceAll(normalized, []byte("\n"), []byte("\r\n"))
 
 		result = append(result, migration{
-			version:     version,
-			fileName:    entry.Name(),
-			description: extractDescription(content, entry.Name()),
-			checksum:    computeChecksum(content),
-			statements:  splitStatements(content),
+			version:               version,
+			fileName:              entry.Name(),
+			description:           extractDescription(normalized, entry.Name()),
+			checksum:              computeChecksum(normalized),
+			legacyWindowsChecksum: computeChecksum(crlf),
+			statements:            splitStatements(normalized),
 		})
 	}
 
@@ -301,6 +312,16 @@ func extractDescription(content []byte, fallback string) string {
 		return string(runes[:maxDescriptionRunes]) + "…"
 	}
 	return combined
+}
+
+// normalizeLineEndings 把 CRLF 统一成 LF，消除跨平台检出差异对 SQL 内容的影响。
+//
+// 只规范化换行符，不动其他任何字节；真正的 SQL/注释改动仍会改变校验值。
+func normalizeLineEndings(content []byte) []byte {
+	if bytes.IndexByte(content, '\r') < 0 {
+		return content
+	}
+	return bytes.ReplaceAll(content, []byte("\r\n"), []byte("\n"))
 }
 
 // computeChecksum 计算迁移文件内容的 SHA-256 校验值。
@@ -410,7 +431,9 @@ func verifyAppliedChecksums(migrations []migration, applied map[int64]appliedMig
 				MigrationErrorCode, version, record.description)
 		}
 
-		if current.checksum != record.checksum {
+		// 兼容旧版 Windows 构建按 CRLF 字节写入的历史记录：规范化后的内容与那条记录
+		// 只差换行符时可放行；任何其他改动两种校验值都对不上，仍然报错且不自动修复。
+		if current.checksum != record.checksum && current.legacyWindowsChecksum != record.checksum {
 			return fmt.Errorf("database: %s：%s（%s）%s，期望 %s 实际 %s",
 				MigrationErrorCode, checksumMismatchMessage, current.fileName, "", record.checksum, current.checksum)
 		}

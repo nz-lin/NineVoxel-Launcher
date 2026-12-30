@@ -82,6 +82,7 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     closeOnLaunch: snapshot.launchCloseOnLaunch,
     skipFileCheck: snapshot.launchSkipFileCheck,
     inGameOverlay: snapshot.launchInGameOverlay,
+    inGameOverlayHotkey: snapshot.launchInGameOverlayHotkey,
   };
 }
 
@@ -146,6 +147,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     closeOnLaunch: boolean;
     skipFileCheck: boolean;
     inGameOverlay: boolean;
+    inGameOverlayHotkey: string;
   } | null>(null);
   // 串行化写入：设置项连续变化时按顺序落盘，避免后发先至覆盖。
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -181,6 +183,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
           closeOnLaunch: snapshot.launchCloseOnLaunch,
           skipFileCheck: snapshot.launchSkipFileCheck,
           inGameOverlay: snapshot.launchInGameOverlay,
+          inGameOverlayHotkey: snapshot.launchInGameOverlayHotkey,
         };
       } catch {
         // 读取失败时保留初始值，界面不提示「已保存」；错误由调用方的
@@ -293,6 +296,11 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         await updateSingleSetting(SETTINGS_KEY.launchInGameOverlay, next.inGameOverlay)
       })
     }
+    if (previous === null || previous.inGameOverlayHotkey !== next.inGameOverlayHotkey) {
+      tasks.push(async () => {
+        await updateSingleSetting(SETTINGS_KEY.launchInGameOverlayHotkey, next.inGameOverlayHotkey)
+      })
+    }
 
     if (tasks.length === 0) {
       return true;
@@ -321,6 +329,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         closeOnLaunch: next.closeOnLaunch,
         skipFileCheck: next.skipFileCheck,
         inGameOverlay: next.inGameOverlay,
+        inGameOverlayHotkey: next.inGameOverlayHotkey,
       };
       // 写入确实成功才打时间戳；界面据此提示「已自动保存」，
       // 失败时不会走到这里（异常被下面的 catch 接住）。

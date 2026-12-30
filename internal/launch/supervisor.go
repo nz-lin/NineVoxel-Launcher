@@ -1058,6 +1058,10 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 	// 主版本用于「命令行超长时能否改用 @argfile」的判断（见 argfile.go）。
 	plan.JavaExecutablePath = javaPath
 	plan.JavaMajorVersion = javaResult.MajorVersion
+	plan.OverlayInstanceID = strings.TrimSpace(req.InstanceID)
+	plan.OverlayVersionID = versionID
+	plan.OverlayAccountName = identity.Username
+	plan.OverlayAccountType = identity.UserType
 	applyLoaderCompatibilityArguments(plan, resourceRoot, javaResult.MajorVersion)
 
 	return plan, nil

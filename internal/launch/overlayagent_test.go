@@ -41,6 +41,16 @@ func TestPrepareOverlayAgentWritesUsableJar(t *testing.T) {
 	for _, want := range []string{
 		"META-INF/MANIFEST.MF",
 		"com/ninezhou/ninevoxel/overlay/OverlayAgent.class",
+		"com/ninezhou/ninevoxel/overlay/SdlInputFilter.class",
+		"com/ninezhou/ninevoxel/overlay/OverlayHotkey.class",
+		"com/ninezhou/ninevoxel/overlay/OverlayUi.class",
+		"com/ninezhou/ninevoxel/overlay/OverlayRuntime.class",
+		"com/ninezhou/ninevoxel/overlay/OverlayConfig.class",
+		"com/ninezhou/ninevoxel/overlay/MinecraftAccess.class",
+		"com/ninezhou/ninevoxel/overlay/AbstractModernGlBackend.class",
+		"com/ninezhou/ninevoxel/overlay/ModernGlBackend.class",
+		"com/ninezhou/ninevoxel/overlay/SdlGlBackend.class",
+		"com/ninezhou/ninevoxel/overlay/LegacyGlBackend.class",
 		"com/ninezhou/ninevoxel/overlay/asm/ClassReader.class",
 		"com/ninezhou/ninevoxel/overlay/font.txt",
 		"com/ninezhou/ninevoxel/overlay/font.png",
@@ -76,41 +86,59 @@ func TestPrepareOverlayAgentWritesUsableJar(t *testing.T) {
 	}
 }
 
-// TestInjectOverlayAgentArgumentsOrder 验证 -javaagent 与版本属性插入在入口类之前，
+// TestInjectOverlayAgentArgumentsOrder 验证 -javaagent 与覆盖层属性插入在入口类之前，
 // 入口类仍是最后一个参数，且不破坏原有 -cp 结构。
 func TestInjectOverlayAgentArgumentsOrder(t *testing.T) {
+	oldString := launchSettingString
+	t.Cleanup(func() { launchSettingString = oldString })
+	launchSettingString = func(key, fallback string) string {
+		if key == settings.KeyLaunchInGameOverlayHotkey {
+			return "Ctrl+Shift+O"
+		}
+		return fallback
+	}
+	oldConfigResolver := overlayConfigPathResolver
+	t.Cleanup(func() { overlayConfigPathResolver = oldConfigResolver })
+	overlayConfigPathResolver = func() string { return `C:\data\overlay-settings.properties` }
 	args := []string{"-Xmx2G", "-cp", "a:b", launcherPartMainClass}
 	jarPath := "/tmp/overlay/ninevoxel-overlay-agent.jar"
+	plan := &LaunchPlan{
+		OverlayInstanceID:  "inst-1",
+		OverlayVersionID:   "26.3",
+		OverlayAccountName: "Steve 玩家",
+		OverlayAccountType: "msa",
+	}
 
-	injected := injectOverlayAgentArguments(args, jarPath)
-	if len(injected) != len(args)+2 {
+	injected := injectOverlayAgentArguments(args, jarPath, plan)
+	if len(injected) != len(args)+8 {
 		t.Fatalf("注入后参数数量不符: %v", injected)
 	}
 	if injected[len(injected)-1] != launcherPartMainClass {
 		t.Fatalf("入口类应是最后一个参数: %v", injected)
 	}
 	wantAgent := "-javaagent:" + jarPath
-	foundAgent := false
-	foundVersion := false
-	for index, arg := range injected {
-		if arg == wantAgent {
-			foundAgent = true
-		}
-		if arg == overlayAgentVersionArg {
-			foundVersion = true
-		}
-		if index > len(injected)-3 && arg != wantAgent && arg != overlayAgentVersionArg && arg != launcherPartMainClass {
-			t.Fatalf("入口类前出现了非 JVM 选项: %v", injected)
+	want := map[string]bool{
+		wantAgent:              true,
+		overlayAgentVersionArg: false,
+		"-Dninevoxel.overlay.hotkey=Ctrl%2BShift%2BO":          false,
+		"-Dninevoxel.overlay.config=C%3A%5Cdata%5Coverlay-settings.properties": false,
+		"-Dninevoxel.overlay.instanceId=inst-1":                false,
+		"-Dninevoxel.overlay.versionId=26.3":                   false,
+		"-Dninevoxel.overlay.account=Steve+%E7%8E%A9%E5%AE%B6": false,
+		"-Dninevoxel.overlay.accountType=msa":                  false,
+	}
+	for _, arg := range injected {
+		if _, ok := want[arg]; ok {
+			want[arg] = true
 		}
 	}
-	if !foundAgent {
-		t.Fatalf("缺少 %q: %v", wantAgent, injected)
+	for option, found := range want {
+		if !found {
+			t.Fatalf("缺少 %q: %v", option, injected)
+		}
 	}
-	if !foundVersion {
-		t.Fatalf("缺少 %q: %v", overlayAgentVersionArg, injected)
-	}
-	// 入口类之前的倒数第三项仍是原 -cp 值。
-	if injected[len(injected)-4] != "a:b" {
+	// 入口类之前的倒数第十项仍是原 -cp 值。
+	if injected[len(injected)-10] != "a:b" {
 		t.Fatalf("-cp 值不应被移动: %v", injected)
 	}
 }
@@ -118,7 +146,7 @@ func TestInjectOverlayAgentArgumentsOrder(t *testing.T) {
 // TestInjectOverlayAgentArgumentsEmptyJarKeepsArgs 验证 jar 路径为空时原样返回。
 func TestInjectOverlayAgentArgumentsEmptyJarKeepsArgs(t *testing.T) {
 	args := []string{"-Xmx2G", "-cp", "a:b", launcherPartMainClass}
-	injected := injectOverlayAgentArguments(args, "")
+	injected := injectOverlayAgentArguments(args, "", nil)
 	if len(injected) != len(args) {
 		t.Fatalf("空 jar 路径不应修改参数: %v", injected)
 	}

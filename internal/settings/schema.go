@@ -108,7 +108,15 @@ const (
 	// 开启时启动进程会追加 -javaagent 注入覆盖层 Agent；默认开启。
 	// 目前只适配 OpenGL 呈现路径，暂不适配默认 Vulkan 的 26.4+。
 	KeyLaunchInGameOverlay = "launch.inGameOverlay"
+
+	// KeyLaunchInGameOverlayHotkey 表示打开 / 收起游戏内覆盖层的快捷键。
+	//
+	// 形如 Shift+Tab / Ctrl+Alt+O；由启动器设置页采集并通过 JVM 属性传给覆盖层 Agent。
+	KeyLaunchInGameOverlayHotkey = "launch.inGameOverlayHotkey"
 )
+
+// DefaultInGameOverlayHotkey 是游戏内覆盖层快捷键的默认值。
+const DefaultInGameOverlayHotkey = "Shift+Tab"
 
 // 各设置项的合法取值。
 const (
@@ -200,6 +208,12 @@ const (
 	// 与 KindString 的区别：不受 allowed 列表约束；空串是合法值，表示「未设置」。
 	// 长度受 maxPathLen 约束，避免超长内容写进设置表。
 	KindPath
+
+	// KindHotkey 表示快捷键组合字符串（例如 Shift+Tab、Ctrl+Alt+O）。
+	//
+	// 至少包含一个修饰键（Ctrl / Alt / Shift）和一个主键；取值校验由
+	// IsValidOverlayHotkey 完成，不限制为固定列表。
+	KindHotkey
 )
 
 // String 返回类型的中文说明，便于错误信息可读。
@@ -213,6 +227,8 @@ func (k SettingKind) String() string {
 		return "布尔值"
 	case KindPath:
 		return "路径"
+	case KindHotkey:
+		return "快捷键"
 	default:
 		return "未知类型"
 	}
@@ -390,6 +406,12 @@ var schemaDefinitions = []Schema{
 		Default:     true,
 		Description: "启用游戏内覆盖层（Shift+Tab 面板）；关闭后启动游戏不注入覆盖层 Agent。",
 	},
+	{
+		Key:         KeyLaunchInGameOverlayHotkey,
+		Kind:        KindHotkey,
+		Default:     DefaultInGameOverlayHotkey,
+		Description: "打开 / 收起游戏内覆盖层的快捷键（至少一个修饰键 + 一个主键）；由启动器设置页修改。",
+	},
 }
 
 // SchemaByKey 返回指定 key 的契约定义。
@@ -545,8 +567,76 @@ func ValidateChange(key string, value any) error {
 		}
 		return nil
 
+	case KindHotkey:
+		text, ok := value.(string)
+		if !ok {
+			return ValidationError{
+				Key:    key,
+				Reason: fmt.Sprintf(messageTypeMismatch, definition.Kind.String(), value),
+			}
+		}
+		if !IsValidOverlayHotkey(text) {
+			return ValidationError{
+				Key:    key,
+				Reason: "快捷键格式无效：需至少一个修饰键（Ctrl / Alt / Shift）加一个主键",
+			}
+		}
+		return nil
+
 	default:
 		return ValidationError{Key: key, Reason: "设置项类型定义无效"}
+	}
+}
+
+// IsValidOverlayHotkey 判断覆盖层快捷键字符串是否合法。
+//
+// 规范格式：修饰键按 Ctrl、Alt、Shift 顺序排列（可省略，但至少一个），
+// 最后是主键，例如 Shift+Tab、Ctrl+Alt+O、F9 不允许（缺少修饰键）。
+// 主键允许 A-Z、0-9、F1-F12、Tab / Space / Enter 及常见符号键；
+// 不允许 Esc（固定用于关闭面板 / 弹窗）。
+func IsValidOverlayHotkey(text string) bool {
+	if text == "" || strings.ContainsAny(text, " \t\r\n") {
+		return false
+	}
+	parts := strings.Split(text, "+")
+	if len(parts) < 2 {
+		return false
+	}
+	mods := parts[:len(parts)-1]
+	modIndex := 0
+	for _, mod := range mods {
+		switch mod {
+		case "Ctrl":
+			if modIndex != 0 {
+				return false
+			}
+			modIndex = 1
+		case "Alt":
+			if modIndex > 1 {
+				return false
+			}
+			modIndex = 2
+		case "Shift":
+			if modIndex > 2 {
+				return false
+			}
+			modIndex = 3
+		default:
+			return false
+		}
+	}
+	key := parts[len(parts)-1]
+	if len(key) == 1 {
+		c := key[0]
+		return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			strings.ContainsRune("`-=[];',./\\", rune(c))
+	}
+	switch key {
+	case "Tab", "Space", "Enter",
+		"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12":
+		return true
+	default:
+		return false
 	}
 }
 

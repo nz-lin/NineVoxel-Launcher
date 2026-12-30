@@ -352,7 +352,7 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 		releasePart()
 		return nil, argsErr
 	}
-	args = injectOverlayAgentArguments(args, overlayJarPath)
+	args = injectOverlayAgentArguments(args, overlayJarPath, plan)
 
 	script, scriptErr := buildPlanLaunchScript(plan)
 	if scriptErr != nil {

@@ -7,11 +7,17 @@
 | 路径 | 作用 |
 | --- | --- |
 | `src/com/ninezhou/ninevoxel/overlay/OverlayAgent.java` | Agent 入口（`premain`），注册类转换器 |
-| `OverlayTransformer.java` | ASM 改写：在 `glfwSwapBuffers(J)V` / `Display.swapBuffers()V` 入口插入 `AgentHooks` 调用；包装 LWJGL2 `Mouse.next/getDX/getDY` 与 `Keyboard.next` 做输入过滤 |
-| `AgentHooks.java` | 静态钩子，异常全部吞掉，转入 `OverlayRuntime.onFrame` |
-| `OverlayRuntime.java` | 每帧驱动：Shift+Tab 开关、FPS/运行时长统计、失败自禁用 |
-| `OverlayUi.java` | 面板与就绪提示条的布局和文案 |
-| `ModernGlBackend.java` | LWJGL3（Minecraft 1.13–26.3）后端：GLSL `#version 150 core` + VAO/VBO |
+| `OverlayTransformer.java` | ASM 改写：在 `GLFW.glfwSwapBuffers(J)V`（GLFW）、`SDLVideo.SDL_GL_SwapWindow(J)Z`（SDL3）、`Display.swapBuffers()V`（LWJGL2）入口插入 `AgentHooks` 调用；包装 LWJGL2 `Mouse.next/getDX/getDY` 与 `Keyboard.next` 做输入过滤 |
+| `AgentHooks.java` | 静态钩子（`onGlfwSwapBuffers` / `onSdlSwapWindow` / `onLegacySwapBuffers`），异常全部吞掉，转入 `OverlayRuntime.onFrame` |
+| `OverlayRuntime.java` | 每帧驱动：热键开关、帧时间/FPS/1% Low 采样、堆内存与 GC 统计、实例信息与日志/截图/崩溃报告读取、快捷操作 |
+| `OverlayHotkey.java` | 快捷键解析与校验（`Shift+Tab`、`Ctrl+Alt+O` 等），由启动器设置传入 |
+| `OverlayUi.java` | 四页签面板（会话概览 / 性能状态 / 覆盖设置 / 关于与诊断）、性能 HUD 与游戏信息 HUD、收起提示、日志/崩溃报告弹窗 |
+| `MinecraftAccess.java` | 纯反射读取当前玩家/世界状态（游戏模式、坐标、维度、朝向、生命/饥饿/经验），解析失败每 3 秒重试，异常全部吞掉 |
+| `OverlayConfig.java` | 覆盖层界面设置持久化：读写数据根下的 `overlay-settings.properties`，原子替换，损坏字段回退默认值 |
+| `SdlInputFilter.java` | 26.3（SDL3）输入屏蔽：覆盖层打开时丢弃键盘、文本与鼠标 SDL 事件 |
+| `AbstractModernGlBackend.java` | LWJGL3 公共绘制：GLSL `#version 150 core` + VAO/VBO |
+| `ModernGlBackend.java` | LWJGL3/GLFW 窗口后端（Minecraft 1.13–26.2）：窗口尺寸、按键/鼠标轮询、光标模式走 GLFW |
+| `SdlGlBackend.java` | LWJGL3/SDL3 窗口后端（Minecraft 26.3+ 的 OpenGL 路径）：同上的输入/窗口操作走 `org.lwjgl.sdl.*` |
 | `LegacyGlBackend.java` | LWJGL2（≤1.12.2）后端：固定管线 `glOrtho` + 客户端顶点数组 |
 | `FontAtlas.java` | 运行时从 Jar 内资源加载字体图集（不在游戏进程里创建 AWT 字体） |
 | `VertexBatch.java` / `OverlayBackend.java` | 顶点批次与后端接口 |
@@ -29,27 +35,33 @@ bash scripts/build-overlay-agent.sh
 
 脚本需要本机有 JDK（`javac`/`java`/`jar`，支持 `--release 8`）和 `curl`。依赖的 ASM 与 LWJGL 编译期 Jar 会自动从 Maven Central 下载到临时目录，不进入仓库。
 
-注意：LWJGL2 与 LWJGL3 共用 `org.lwjgl.opengl.GL11` 等类名但方法签名不同，脚本按两轮 `javac` 分别编译现代后端与传统后端，不能合并成一个 classpath。
+注意：LWJGL2 与 LWJGL3 共用 `org.lwjgl.opengl.GL11` 等类名但方法签名不同，脚本按两轮 `javac` 分别编译现代后端与传统后端，不能合并成一个 classpath。现代后端中 GLFW 与 SDL 两个窗口后端分别编译：`ModernGlBackend` 只引用 `org.lwjgl.glfw.*`，`SdlGlBackend` 只引用 `org.lwjgl.sdl.*`（编译期用 `lwjgl-sdl 3.4.3`），运行时按实际触发的呈现钩子反射实例化对应后端——Minecraft 26.3 的库清单里已经没有 `lwjgl-glfw`，不能在任何公共路径上链接 GLFW 的类。
+
+字体图集（`font.png`/`font.txt`）由系统字体生成，在不同平台重新生成会得到不同的度量与位图。`tools/FontAtlasGen.java` 预置 ASCII 与 GB2312 一级常用汉字（3755 字），并扫描源码目录中的全部 `.java` 字符，修改界面文案后不能再用 `SKIP_FONT_ATLAS=1`，需要正常执行脚本重新生成图集；只改逻辑、不新增字符时才可复用图集。图集为 2048×2048，行高按实际可见字形收紧，支持中英文界面文案与常见中文实例名/玩家名。
 
 脚本还会用 `tools/RelocateAsm.java` 把内嵌 ASM 从 `org.objectweb.asm` 重定位到 `com.ninezhou.ninevoxel.overlay.asm`：游戏 classpath 上常带旧版 ASM（如 Forge 1.7.10 的 `asm-all-5.0.3`），且系统类加载器先搜游戏 classpath、再搜 Agent Jar，不重定位时 Agent 会链接到旧版 ASM，表现为 `transform failed ... IllegalArgumentException`。
 
 ## Go 侧接入
 
-- `internal/launch/overlayagent.go`：`go:embed` 内嵌 Jar；`prepareOverlayAgent` 每次启动落一份到临时目录；`injectOverlayAgentArguments` 在入口类之前插入 `-javaagent:<jar>` 与 `-Dninevoxel.overlay.version=<launcherVersion>`。
+- `internal/launch/overlayagent.go`：`go:embed` 内嵌 Jar；`prepareOverlayAgent` 每次启动落一份到临时目录；`injectOverlayAgentArguments` 在入口类之前插入 `-javaagent:<jar>` 与 `-Dninevoxel.overlay.version=<launcherVersion>`、`hotkey`、`instanceId`、`versionId`、`account`、`accountType`（值均做 URL 编码）。
+- 是否注入与快捷键由设置项 `launch.inGameOverlay`、`launch.inGameOverlayHotkey` 控制（默认开启、`Shift+Tab`）；在启动器「设置 → 运行与启动 → 游戏内覆盖」卡片中修改。
 - `internal/launch/process.go` 的 `StartGameProcess`：与引导器一起落地、一起清理，是唯一注入点。
 
 ## 操作方式
 
-- 进入游戏后顶部出现 6 秒就绪提示；
-- `Shift+Tab` 打开/关闭覆盖层面板，打开时按 `Esc` 或点击右上角「关闭覆盖层」也可关闭；
-- 打开覆盖层时释放鼠标抓取并显示系统光标，左侧「游戏会话 / 状态 / 关于」可点击切换，点击不会穿透到游戏；
+- 进入游戏后常驻两个 HUD（可在「覆盖设置」页独立开关）：性能 HUD（默认左上，FPS/帧时间/1% Low/内存/时长）与游戏信息 HUD（默认下中，游戏模式/坐标/维度/朝向，可选生命/饥饿/经验；坐标与 F3 调试屏一致保留小数，未进入世界时整个 HUD 隐藏，徽标与性能 HUD 同为 `NV`）；并显示短暂的就绪提示；
+- 两个 HUD 均支持 8 个锚点（左上/上/右上/左/右/左下/下/右下）；选择同一锚点时自动排布：顶部组向下竖排、底部组向上竖排、左/右中点向右/左横排，顺序固定为性能 HUD → 游戏信息 HUD；
+- 默认 `Shift+Tab`（可在启动器设置中修改）打开/关闭覆盖层面板，打开时按 `Esc` 或点击右上角「收起」也可关闭；
+- 面板含「会话概览 / 性能状态 / 覆盖设置 / 关于与诊断」四个页签；覆盖设置页可配置两个 HUD 及只读展示当前快捷键，快捷键修改需回到启动器设置；
+- 打开覆盖层时释放鼠标抓取并显示系统光标，点击不会穿透到游戏；26.3（SDL3）通过重定向 `SDLEventHandler` 的 `SDL_PollEvent` 丢弃键盘与鼠标输入事件，LWJGL2 通过过滤 `Mouse/Keyboard.next()` 实现；GLFW（1.13–26.2）路径尚未实现事件屏蔽；
+- 日志与崩溃报告以弹窗分页展示，不依赖滚轮事件；快捷操作：截图目录、实时日志、崩溃报告、重载资源包（提示 F3+T）、复制最新日志、打开游戏目录；
 - LWJGL2 路径通过包装 `Mouse.next()/getDX()/getDY()` 与 `Keyboard.next()` 吞掉游戏输入事件；鼠标增量归零，避免视角跟动。
 
 ## 已知边界
 
-- 暂不适配 Minecraft 26.4+：这些版本默认走 Vulkan 呈现，不调用 `glfwSwapBuffers`，钩子不触发时覆盖层静默不显示，不影响游戏启动。
-- 仅支持 OpenGL 呈现路径；若某个版本/加载器把呈现点绕开了上述方法，覆盖层不会显示。
+- 仅支持 OpenGL 呈现路径：Minecraft 1.13–26.2 经 `GLFW.glfwSwapBuffers` 呈现，26.3+ 的 OpenGL 后端改经 `SDLVideo.SDL_GL_SwapWindow`（窗口系统从 GLFW 换成 SDL3）；26.4+ 默认 Vulkan 呈现，不经过这些钩子，覆盖层静默不显示，不影响游戏启动。若某个版本/加载器绕开了上述呈现点，同样不会显示。
 - 字体图集依赖 `java.desktop`（`javax.imageio`）。若精简 JRE 缺少该模块，覆盖层会打印 `font atlas unavailable` 并自禁用，不影响游戏。
-- 当前为实验分支：所有启动都会注入，尚未提供设置开关。
-- 输入屏蔽目前只完整覆盖 LWJGL2 路径（≤1.12.2）；LWJGL3（1.13+）路径目前只切换光标可见并支持面板点击，尚未拦截 GLFW 回调，点击仍可能同时传到游戏。
+- 启动器设置中的「游戏内覆盖」提供启用开关与快捷键修改；两个 HUD 的开关/位置/字段、面板透明度与缩放会在修改时立即写入数据根下的 `overlay-settings.properties`（路径由启动器通过 `-Dninevoxel.overlay.config` 传入），下次启动游戏自动恢复；未传入路径时退回用户主目录 `.ninevoxel-launcher/overlay-settings.properties`。
+- 输入屏蔽：LWJGL2（≤1.12.2）通过过滤 `Mouse/Keyboard.next()`；SDL3（26.3+）通过把 `SDLEventHandler` 的 `SDL_PollEvent` 调用重定向到 `SdlInputFilter`，覆盖层打开时丢弃键盘/文本/鼠标事件；GLFW（1.13–26.2）尚未拦截输入回调，点击仍可能同时传到游戏。
+- Minecraft 26.3 类文件为 Java 25（class 版本 69），内嵌 ASM 必须是 9.9.1 或更高版本，否则转换 `SDLEventHandler` 会报 `Unsupported class file major version 69`。
 - 改写仅发生在内存中的类字节码上，不改动磁盘上的游戏 Jar。

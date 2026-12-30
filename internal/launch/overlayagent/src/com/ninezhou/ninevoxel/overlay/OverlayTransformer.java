@@ -10,15 +10,19 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 
 /**
- * 字节码转换器：只在两个 LWJGL 呈现方法入口插入一条静态调用。
+ * 字节码转换器：只在 LWJGL 呈现方法入口插入一条静态调用。
  *
  * <p>目标与语义：
  * <ul>
- *   <li>{@code org.lwjgl.glfw.GLFW.glfwSwapBuffers(long)}（LWJGL3，Minecraft 1.13+ 直到
- *       26.3 的 OpenGL 后端）：入口插入 {@code AgentHooks.onGlfwSwapBuffers(window)}；</li>
+ *   <li>{@code org.lwjgl.glfw.GLFW.glfwSwapBuffers(long)}（LWJGL3/GLFW，Minecraft 1.13 到
+ *       26.2 的 OpenGL 后端）：入口插入 {@code AgentHooks.onGlfwSwapBuffers(window)}；</li>
+ *   <li>{@code org.lwjgl.sdl.SDLVideo.SDL_GL_SwapWindow(long)}（LWJGL3/SDL3，Minecraft 26.3+
+ *       的 OpenGL 后端）：入口插入 {@code AgentHooks.onSdlSwapWindow(window)}；</li>
  *   <li>{@code org.lwjgl.opengl.Display.swapBuffers()}（LWJGL2，1.12.2 及更早）：入口插入
  *       {@code AgentHooks.onLegacySwapBuffers()}。</li>
  * </ul>
+ * 26.3 的版本库清单已不包含 lwjgl-glfw、也没有任何类引用 GLFW，因此必须单独挂 SDL 呈现点；
+ * 未加载的类不会进入本转换器，挂了也不会有副作用。</p>
  *
  * <p>为什么用 {@code COMPUTE_MAXS} 而不是 {@code COMPUTE_FRAMES}：插入点位于方法最开头，
  * 且注入代码净栈深为零（long 参数入栈再被 invokestatic 弹出）、局部变量表不变，原有
@@ -34,14 +38,25 @@ final class OverlayTransformer implements ClassFileTransformer {
                             ProtectionDomain protectionDomain, byte[] classfileBuffer) {
         try {
             if ("org/lwjgl/glfw/GLFW".equals(className)) {
-                byte[] patched = injectHook(classfileBuffer, "glfwSwapBuffers", "(J)V", true);
+                byte[] patched = injectHook(classfileBuffer, "glfwSwapBuffers", "(J)V", true,
+                        "onGlfwSwapBuffers");
                 if (patched != null) {
                     System.err.println("[ninevoxel-overlay] hooked org.lwjgl.glfw.GLFW.glfwSwapBuffers");
                 }
                 return patched;
             }
+            if ("org/lwjgl/sdl/SDLVideo".equals(className)) {
+                // 26.3 起窗口与呈现改用 SDL3：OpenGL 后端每帧调用 SDL_GL_SwapWindow(long)Z。
+                byte[] patched = injectHook(classfileBuffer, "SDL_GL_SwapWindow", "(J)Z", true,
+                        "onSdlSwapWindow");
+                if (patched != null) {
+                    System.err.println("[ninevoxel-overlay] hooked org.lwjgl.sdl.SDLVideo.SDL_GL_SwapWindow");
+                }
+                return patched;
+            }
             if ("org/lwjgl/opengl/Display".equals(className)) {
-                byte[] patched = injectHook(classfileBuffer, "swapBuffers", "()V", false);
+                byte[] patched = injectHook(classfileBuffer, "swapBuffers", "()V", false,
+                        "onLegacySwapBuffers");
                 if (patched != null) {
                     System.err.println("[ninevoxel-overlay] hooked org.lwjgl.opengl.Display.swapBuffers");
                 }
@@ -74,6 +89,18 @@ final class OverlayTransformer implements ClassFileTransformer {
                 }
                 return any ? patched : null;
             }
+            if ("com/mojang/blaze3d/platform/SDLEventHandler".equals(className)) {
+                // 26.3 的键盘/鼠标事件统一从 SDLEvents.SDL_PollEvent 取出；重定向到
+                // SdlInputFilter，覆盖层打开时丢弃输入事件，阻止点击/按键穿透到游戏。
+                byte[] patched = redirectStaticCall(classfileBuffer,
+                        "org/lwjgl/sdl/SDLEvents", "SDL_PollEvent", "(Lorg/lwjgl/sdl/SDL_Event;)Z",
+                        "com/ninezhou/ninevoxel/overlay/SdlInputFilter", "pollEvent",
+                        "(Lorg/lwjgl/sdl/SDL_Event;)Z");
+                if (patched != null) {
+                    System.err.println("[ninevoxel-overlay] hooked com.mojang.blaze3d.platform.SDLEventHandler.pollEvents input filter");
+                }
+                return patched;
+            }
             if ("org/lwjgl/input/Keyboard".equals(className)) {
                 byte[] patched = wrapStatic(classfileBuffer, className, "next", "()Z",
                         "filterNext", "(Z)Z", Opcodes.IRETURN);
@@ -96,11 +123,12 @@ final class OverlayTransformer implements ClassFileTransformer {
      * @param original     原始类字节码
      * @param methodName   目标方法名
      * @param methodDesc   目标方法描述符
-     * @param passWindow   是否把第一个 long 参数（GLFW 窗口句柄）传给钩子
+     * @param passWindow   是否把第一个 long 参数（窗口句柄）传给钩子
+     * @param hookName     AgentHooks 中的静态钩子方法名（入参为 (J)V 或 ()V）
      * @return 修改后的字节码；未找到目标方法时返回 null
      */
     private static byte[] injectHook(byte[] original, final String methodName, final String methodDesc,
-                                     final boolean passWindow) {
+                                     final boolean passWindow, final String hookName) {
         final boolean[] found = new boolean[1];
         ClassReader reader = new ClassReader(original);
         ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
@@ -119,10 +147,47 @@ final class OverlayTransformer implements ClassFileTransformer {
                         found[0] = true;
                         if (passWindow) {
                             visitVarInsn(Opcodes.LLOAD, 0);
-                            visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "onGlfwSwapBuffers", "(J)V", false);
+                            visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, hookName, "(J)V", false);
                         } else {
-                            visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "onLegacySwapBuffers", "()V", false);
+                            visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, hookName, "()V", false);
                         }
+                    }
+                };
+            }
+        };
+        reader.accept(visitor, 0);
+        return found[0] ? writer.toByteArray() : null;
+    }
+
+    /**
+     * 把类中对某个静态方法的调用重定向到另一个同签名的静态方法。
+     *
+     * <p>不改变方法结构、不插入分支，也不需要重新计算 StackMapTable；仅在发现至少一处
+     * 匹配调用时返回新字节码，否则返回 null 让调用方视为未命中。</p>
+     */
+    private static byte[] redirectStaticCall(byte[] original, final String oldOwner,
+                                             final String oldName, final String oldDesc,
+                                             final String newOwner, final String newName,
+                                             final String newDesc) {
+        final boolean[] found = new boolean[1];
+        ClassReader reader = new ClassReader(original);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String desc, String signature,
+                                             String[] exceptions) {
+                MethodVisitor base = super.visitMethod(access, name, desc, signature, exceptions);
+                return new MethodVisitor(Opcodes.ASM9, base) {
+                    @Override
+                    public void visitMethodInsn(int opcode, String owner, String mName, String mDesc,
+                                                boolean isInterface) {
+                        if (opcode == Opcodes.INVOKESTATIC && oldOwner.equals(owner)
+                                && oldName.equals(mName) && oldDesc.equals(mDesc)) {
+                            found[0] = true;
+                            super.visitMethodInsn(opcode, newOwner, newName, newDesc, false);
+                            return;
+                        }
+                        super.visitMethodInsn(opcode, owner, mName, mDesc, isInterface);
                     }
                 };
             }

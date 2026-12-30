@@ -12,13 +12,28 @@ public final class AgentHooks {
     }
 
     /**
-     * LWJGL3 路径：{@code GLFW.glfwSwapBuffers(long window)} 入口调用。
+     * LWJGL3 / GLFW 路径：{@code GLFW.glfwSwapBuffers(long window)} 入口调用
+     * （Minecraft 1.13 到 26.2 的默认路径）。
      *
      * @param window GLFW 窗口句柄
      */
     public static void onGlfwSwapBuffers(long window) {
         try {
-            OverlayRuntime.onFrame(window, true);
+            OverlayRuntime.onFrame(window, OverlayRuntime.PLATFORM_GLFW);
+        } catch (Throwable ignored) {
+            // 覆盖层失败不能影响游戏帧循环。
+        }
+    }
+
+    /**
+     * LWJGL3 / SDL 路径：{@code SDLVideo.SDL_GL_SwapWindow(long window)} 入口调用
+     * （Minecraft 26.3+ 的 OpenGL 呈现路径）。
+     *
+     * @param window SDL 窗口指针
+     */
+    public static void onSdlSwapWindow(long window) {
+        try {
+            OverlayRuntime.onFrame(window, OverlayRuntime.PLATFORM_SDL);
         } catch (Throwable ignored) {
             // 覆盖层失败不能影响游戏帧循环。
         }
@@ -29,7 +44,7 @@ public final class AgentHooks {
      */
     public static void onLegacySwapBuffers() {
         try {
-            OverlayRuntime.onFrame(0L, false);
+            OverlayRuntime.onFrame(0L, OverlayRuntime.PLATFORM_LEGACY);
         } catch (Throwable ignored) {
             // 覆盖层失败不能影响游戏帧循环。
         }

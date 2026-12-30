@@ -1,9 +1,48 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Cpu, Monitor } from 'lucide-react';
+import { Cpu, Gamepad2, Monitor } from 'lucide-react';
+import { DEFAULT_OVERLAY_HOTKEY, isValidOverlayHotkey } from '../../services/settings';
 import type { SettingsSectionBaseProps } from './types';
 
 const MIN_MEMORY_MB = 2048;
 const FALLBACK_MAX_MEMORY_MB = 8192;
+
+/** 把 KeyboardEvent.code 映射成后端认的快捷键主键 token；不支持返回 null。 */
+function hotkeyTokenFromCode(code: string): string | null {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^F([1-9]|1[0-2])$/.test(code)) return code;
+  const named: Record<string, string> = {
+    Tab: 'Tab',
+    Space: 'Space',
+    Enter: 'Enter',
+    Backquote: '`',
+    Minus: '-',
+    Equal: '=',
+    BracketLeft: '[',
+    BracketRight: ']',
+    Semicolon: ';',
+    Quote: "'",
+    Comma: ',',
+    Period: '.',
+    Slash: '/',
+    Backslash: '\\',
+  };
+  return named[code] ?? null;
+}
+
+/** 把 Shift+Tab 这类快捷键渲染成一组键帽。 */
+const HotkeyKeys: React.FC<{ hotkey: string }> = ({ hotkey }) => (
+  <span className="inline-flex flex-wrap items-center gap-1">
+    {hotkey.split('+').map((part, index) => (
+      <React.Fragment key={`${part}-${index}`}>
+        {index > 0 && <span className="text-[10px] text-slate-400 dark:text-neutral-500">+</span>}
+        <kbd className="min-w-6 text-center px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-700 font-mono text-[11px] text-slate-800 dark:text-neutral-100 shadow-xs">
+          {part === 'Space' ? 'Space' : part}
+        </kbd>
+      </React.Fragment>
+    ))}
+  </span>
+);
 
 /** 物理内存向下取整到整 GB 作为滑块上限，避免滑到顶超过真实可用内存。 */
 function resolveMemoryCeilingMb(physicalMb?: number): number {
@@ -51,6 +90,56 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
     height: String(settings.resolutionHeight),
   });
   const [resolutionError, setResolutionError] = useState('');
+  const [listeningHotkey, setListeningHotkey] = useState(false);
+  const [hotkeyError, setHotkeyError] = useState('');
+
+  useEffect(() => {
+    if (!listeningHotkey) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        setListeningHotkey(false);
+        setHotkeyError('');
+        return;
+      }
+      // 纯修饰键按下时继续等待主键，不报错也不结束监听。
+      if (['Control', 'Alt', 'Shift', 'Meta'].includes(event.key)) return;
+      if (event.metaKey) {
+        setHotkeyError('不支持 Win / Command 键，请使用 Ctrl / Alt / Shift');
+        return;
+      }
+      const token = hotkeyTokenFromCode(event.code);
+      if (!token) {
+        setHotkeyError('不支持该按键，请换一个键位（支持字母、数字、F1-F12 及常见符号）');
+        return;
+      }
+      if (!event.ctrlKey && !event.altKey && !event.shiftKey) {
+        setHotkeyError('请至少使用一个修饰键（Ctrl / Alt / Shift）');
+        return;
+      }
+      const parts: string[] = [];
+      if (event.ctrlKey) parts.push('Ctrl');
+      if (event.altKey) parts.push('Alt');
+      if (event.shiftKey) parts.push('Shift');
+      parts.push(token);
+      const chord = parts.join('+');
+      if (!isValidOverlayHotkey(chord)) {
+        setHotkeyError('该组合键不可用，请换一个键位');
+        return;
+      }
+      setListeningHotkey(false);
+      setHotkeyError('');
+      void onSave({ ...settings, inGameOverlayHotkey: chord });
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [listeningHotkey, onSave, settings]);
+
+  useEffect(() => {
+    setListeningHotkey(false);
+    setHotkeyError('');
+  }, [settings.inGameOverlayHotkey]);
 
   useEffect(() => () => {
     if (memoryKeySaveTimerRef.current !== null) window.clearTimeout(memoryKeySaveTimerRef.current);
@@ -299,13 +388,6 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
             </span>
           </label>
 
-          <label className="flex items-center gap-2.5 text-slate-700 dark:text-neutral-300 cursor-pointer">
-            <input type="checkbox" checked={settings.inGameOverlay} disabled={unsupported.has('inGameOverlay')} onChange={(e) => onSave({ ...settings, inGameOverlay: e.target.checked })} className="accent-emerald-500" />
-            <span title="启动游戏时注入覆盖层，进入游戏后按 Shift+Tab 打开面板；目前仅支持 OpenGL 呈现，暂不适配 26.4+">
-              启用游戏内覆盖层（Shift+Tab 面板）{unsupported.has('inGameOverlay') && <em className="ml-1 not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}
-            </span>
-          </label>
-
           <div className="sm:col-span-2 flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-700 dark:text-neutral-300">
             <span className="font-semibold">游戏窗口分辨率</span>
             <label className="flex items-center gap-1.5">
@@ -324,6 +406,91 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
             <span>启用 Discord Rich Presence 状态同步{unsupported.has('enableDiscordRPC') && <em className="ml-1 not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}</span>
           </label>
         </div>
+      </div>
+
+      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+        <div className="flex items-center gap-2.5">
+          <Gamepad2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">游戏内覆盖</h2>
+            <p className="text-[11px] text-slate-500 dark:text-neutral-400">启动时注入覆盖层，并集中设置面板开关与快捷键</p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-800 dark:text-neutral-100 flex items-center gap-2">
+              启用游戏内覆盖层
+              {unsupported.has('inGameOverlay') && <em className="not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+              启动游戏时注入覆盖层 Agent，按快捷键打开面板；目前仅支持 OpenGL 呈现，暂不适配 26.4+。
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-label="启用游戏内覆盖层"
+            aria-checked={settings.inGameOverlay}
+            disabled={unsupported.has('inGameOverlay')}
+            onClick={() => onSave({ ...settings, inGameOverlay: !settings.inGameOverlay })}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+              settings.inGameOverlay
+                ? 'bg-emerald-500/85 border-emerald-400/60'
+                : 'bg-slate-200 dark:bg-neutral-800 border-slate-300 dark:border-neutral-700'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                settings.inGameOverlay ? 'translate-x-[22px]' : 'translate-x-[3px]'
+              }`}
+            />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-neutral-800">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-slate-800 dark:text-neutral-100">打开 / 收起快捷键</div>
+            <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
+              点击「修改快捷键」后按下新组合键，至少包含一个 Ctrl / Alt / Shift；Esc 取消。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <HotkeyKeys hotkey={settings.inGameOverlayHotkey} />
+            <button
+              type="button"
+              onClick={() => {
+                setHotkeyError('');
+                setListeningHotkey(true);
+              }}
+              aria-pressed={listeningHotkey}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                listeningHotkey
+                  ? 'bg-emerald-500/15 border-emerald-500/60 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/30'
+                  : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-300 dark:border-neutral-700 text-slate-700 dark:text-neutral-200 hover:border-emerald-500/60 hover:text-emerald-700 dark:hover:text-emerald-300'
+              }`}
+            >
+              {listeningHotkey ? '请按下新的快捷键…' : '修改快捷键'}
+            </button>
+            {settings.inGameOverlayHotkey !== DEFAULT_OVERLAY_HOTKEY && !listeningHotkey && (
+              <button
+                type="button"
+                onClick={() => {
+                  setHotkeyError('');
+                  void onSave({ ...settings, inGameOverlayHotkey: DEFAULT_OVERLAY_HOTKEY });
+                }}
+                className="px-2 py-1.5 rounded-lg text-[11px] text-slate-500 dark:text-neutral-400 hover:text-emerald-700 dark:hover:text-emerald-300 cursor-pointer"
+              >
+                恢复默认
+              </button>
+            )}
+          </div>
+        </div>
+        {hotkeyError && (
+          <p role="alert" className="text-[11px] text-rose-600 dark:text-rose-400">
+            {hotkeyError}
+          </p>
+        )}
       </div>
     </div>
   );

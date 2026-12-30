@@ -37,6 +37,7 @@ function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSet
     closeOnLaunch: false,
     skipFileCheck: false,
     inGameOverlay: true,
+    inGameOverlayHotkey: 'Shift+Tab',
     ...overrides,
   }
 }

@@ -147,6 +147,43 @@ func TestLoadMigrationsParsesEmbeddedFile(t *testing.T) {
 	}
 }
 
+// TestMigrationChecksumIgnoresLineEndingStyle 验证 CRLF 与 LF 的同一份 SQL 得到相同校验值。
+//
+// 迁移文件经 go:embed 内嵌工作区字节，Windows 检出为 CRLF、其他平台为 LF；
+// 校验值若随换行风格变化，同一版本在不同平台构建会误报 DB_MIGRATION_001。
+func TestMigrationChecksumIgnoresLineEndingStyle(t *testing.T) {
+	lf := []byte("-- 说明\nCREATE TABLE a (id INTEGER);\n")
+	crlf := []byte("-- 说明\r\nCREATE TABLE a (id INTEGER);\r\n")
+	got := computeChecksum(normalizeLineEndings(crlf))
+	want := computeChecksum(normalizeLineEndings(lf))
+	if got != want {
+		t.Fatalf("CRLF 与 LF 规范化后的 checksum 应一致：crlf=%s lf=%s", got, want)
+	}
+}
+
+// TestVerifyAcceptsLegacyWindowsChecksum 验证旧版 Windows 构建写入的 CRLF 校验值可通过，
+// 而真实内容篡改仍被拒绝。
+func TestVerifyAcceptsLegacyWindowsChecksum(t *testing.T) {
+	migrations, err := loadMigrations()
+	if err != nil {
+		t.Fatalf("加载内嵌迁移失败: %v", err)
+	}
+
+	applied := make(map[int64]appliedMigration, len(migrations))
+	for _, item := range migrations {
+		applied[item.version] = appliedMigration{checksum: item.legacyWindowsChecksum}
+	}
+	if err := verifyAppliedChecksums(migrations, applied); err != nil {
+		t.Fatalf("历史 CRLF 校验值应被接受: %v", err)
+	}
+
+	first := migrations[0]
+	applied[first.version] = appliedMigration{checksum: "tampered"}
+	if err := verifyAppliedChecksums(migrations, applied); err == nil {
+		t.Fatal("真实内容篡改时仍应返回 checksum 不一致")
+	}
+}
+
 // TestSplitStatementsStripsComments 验证语句切分能剥离注释与空行。
 //
 // 迁移文件里的中文注释不参与执行：若被当作 SQL 传入会直接报语法错误。

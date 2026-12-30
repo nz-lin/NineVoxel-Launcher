@@ -495,6 +495,12 @@ type LaunchPlan struct {
 	// 0 表示未知，按「不支持」处理，宁可报错也不赌。
 	// 仅供进程层内部使用，绝不进入任何前端 DTO。
 	JavaMajorVersion int `json:"-"`
+
+	// 以下字段仅供进程层组装覆盖层 Agent 的 JVM 属性，不进入前端 DTO，也不含凭证。
+	OverlayInstanceID  string `json:"-"`
+	OverlayVersionID   string `json:"-"`
+	OverlayAccountName string `json:"-"`
+	OverlayAccountType string `json:"-"`
 }
 
 // LegacyAppletWindowSpec 是由内嵌 Java 引导器创建的旧版窗口尺寸。
