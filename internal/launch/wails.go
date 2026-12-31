@@ -21,83 +21,34 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"sync"
 
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// 服务与装配相关的包级状态。
+// LaunchService 是 Minecraft 本地启动子系统的 Wails 服务壳。
 //
-// 与 P1-04 设置服务相同的两种衔接需求：
-//   - 服务在 `Options()` 阶段构造（此时应用实例还不存在）；
-//   - 对话框需要应用实例（`app.Dialog`）。
-//
-// 因此用一个包级变量保存应用实例，供 `PickJavaExecutable` 使用；
-// 未绑定时该变量为 nil，方法走降级分支而不是 panic。
-var (
-	// sharedApp 为应用实例，由 internal/app 的启动钩子绑定。
-	sharedApp *application.App
-
-	// sharedAppMu 保护 sharedApp：绑定发生在启动阶段，读取发生在服务调用时。
-	sharedAppMu sync.RWMutex
-
-	// launchLogger 是 component=launch 的日志实例，惰性初始化。
-	launchLoggerOnce sync.Once
-	launchLogger     *logging.Logger
-)
-
-// LaunchService 是 Minecraft 本地启动子系统的 Wails 服务。
-//
-// 对外只暴露卡面授权的两个方法；其余辅助能力（归一化、校验、解析）
-// 都是包级函数或未导出方法，不会被映射成前端绑定。
-type LaunchService struct{}
-
-// newLaunchService 创建服务实例。
-//
-// 无内部状态：日志与对话框都通过包级衔接变量获取，
-// 因此服务可以在 `Options()` 阶段安全构造。
-func newLaunchService() *LaunchService {
-	return &LaunchService{}
-}
-
-// NewWailsService 创建并注册 LaunchService。
-//
-// 返回值可直接加入 `application.Options.Services`；
-// 由 `internal/app` 的 `RegisterLaunchService` 追加到服务列表。
-func NewWailsService() application.Service {
-	return application.NewService(&LaunchService{})
-}
-
-// BindAppToLaunchService 把应用实例绑定给 launch 包，供对话框与日志使用。
-//
-// 必须在 `application.New` 之后调用（由 internal/app 的启动钩子驱动）；
-// 参数 wailsApp 为 nil 时视为解绑，`PickJavaExecutable` 会走降级分支。
-func BindAppToLaunchService(wailsApp *application.App) {
-	sharedAppMu.Lock()
-	sharedApp = wailsApp
-	sharedAppMu.Unlock()
+// 只持有模块实例引用；全部状态与业务逻辑在 Module（见 service.go）。
+// 导出方法集合与改造前一致，前端绑定路径不变。
+type LaunchService struct {
+	module *Module
 }
 
 // appInstance 返回当前绑定的应用实例，未绑定时为 nil。
 //
 // 统一读取路径保证所有调用点都持有读锁。
-func appInstance() *application.App {
-	sharedAppMu.RLock()
-	defer sharedAppMu.RUnlock()
-	return sharedApp
+func (s *Module) appInstance() *application.App {
+	s.sharedAppMu.RLock()
+	defer s.sharedAppMu.RUnlock()
+	return s.sharedApp
 }
 
 // logger 返回 component=launch 的日志实例。
 //
-// 惰性初始化并复用 `logging.Default`（P1-05 交付的进程级写入器），
-// 因此不需要在装配阶段额外构造，也不会出现两个日志文件句柄。
+// 直接复用进程级 logging.Default，按组件标签构造（无状态），不再需要 once 缓存。
 func logger() *logging.Logger {
-	launchLoggerOnce.Do(func() {
-		launchLogger = logging.Default.WithComponent("launch")
-	})
-	return launchLogger
+	return logging.Default.WithComponent("launch")
 }
 
 // ValidateJavaPath 接收用户提供的 Java 路径并完成三层校验。
@@ -111,11 +62,11 @@ func logger() *logging.Logger {
 // `attributes` 只放非敏感键（可执行文件名、主版本号、错误码），
 // **不放完整路径、不放输出全文**。
 func (s *LaunchService) ValidateJavaPath(req ValidateJavaRequest) (JavaValidationResult, error) {
-	result := validateJavaPath(req.JavaPath)
+	result := s.module.validateJavaPath(req.JavaPath)
 
 	// D-16：把本次校验结果记入缓存，供 `PreviewLaunchPlan` 复用。
 	// 预览禁止再执行 `java -version` 探针，只能取这份「最近一次校验」的结论。
-	rememberJavaValidation(result)
+	s.module.rememberJavaValidation(result)
 
 	if result.Valid {
 		logger().Info("Java 路径校验通过", logging.Fields{
@@ -157,7 +108,7 @@ func (s *LaunchService) ValidateJavaPath(req ValidateJavaRequest) (JavaValidatio
 //
 // 对话框必须 `AttachToWindow(主窗口)`：避免非模态窗口抢焦点。
 func (s *LaunchService) PickJavaExecutable() (PickJavaResult, error) {
-	wailsApp := appInstance()
+	wailsApp := s.module.appInstance()
 	if wailsApp == nil {
 		// 优雅降级：没有应用实例时不能调用 Dialog，否则会空指针。
 		// 返回明确错误码让前端提示「请手动填写」，而不是崩溃或静默。
@@ -310,7 +261,7 @@ func (s *LaunchService) CheckGameDirectory(req GameDirectoryRequest) (GameDirect
 // 对话框配置按决策记录 C-8 / Q-4：允许选目录、不允许选文件，
 // 即 `CanChooseDirectories: true` 且 `CanChooseFiles: false`。
 func (s *LaunchService) PickGameDirectory() (PickGameDirectoryResult, error) {
-	wailsApp := appInstance()
+	wailsApp := s.module.appInstance()
 	if wailsApp == nil {
 		logger().Warn("目录选择对话框不可用：应用实例未就绪", logging.Fields{
 			Event:     "launch.gamedir.picker.unavailable",
@@ -495,7 +446,7 @@ func countVersionsByStatus(versions []VersionSummary, status string) int {
 func (s *LaunchService) PreviewLaunchPlan(req LaunchPlanPreviewRequest) (LaunchPlanPreview, error) {
 	// 复用 P2-09 的编排函数：它内部走的仍是 P2-04 的 buildLaunchPlan，
 	// 与启动路径共用同一份构建逻辑（不另起一套「预览专用」参数拼装）。
-	preview := previewLaunchPlanForUser(req.GameDirectory, req.VersionID, req.AdditionalJvmArgs, req.AdditionalGameArgs)
+	preview := s.module.previewLaunchPlanForUser(req.GameDirectory, req.VersionID, req.AdditionalJvmArgs, req.AdditionalGameArgs)
 
 	// 本方法**不启动进程、不写文件**：预览是纯只读计算（D-16），
 	// 日志只记录「已生成预览，warnings 数 N」这类计数，绝不记录路径或参数内容。
@@ -561,7 +512,7 @@ func (s *LaunchService) PreviewLaunchPlan(req LaunchPlanPreviewRequest) (LaunchP
 //
 // 日志行已由通道在采集时脱敏（`RedactForDisplay`），本方法不再二次处理。
 func (s *LaunchService) GetGameLog(req GameLogQueryRequest) (GameLogQueryResult, error) {
-	snapshot, queryErr := queryGameLog(req.LaunchID, req.BeforeMs, req.BeforeSeq, req.Limit)
+	snapshot, queryErr := s.module.queryGameLog(req.LaunchID, req.BeforeMs, req.BeforeSeq, req.Limit)
 
 	result := GameLogQueryResult{
 		// 初始化为空切片而不是 nil：JSON 序列化为 `[]` 而不是 `null`。
@@ -611,7 +562,7 @@ func (s *LaunchService) GetGameLog(req GameLogQueryRequest) (GameLogQueryResult,
 // 目录不可用或读取失败时在结果里返回稳定错误码，不返回 error。
 func (s *LaunchService) ListGameLogHistory() (GameLogHistoryResult, error) {
 	result := GameLogHistoryResult{Files: []GameLogHistoryFile{}}
-	files, err := listGameLogHistory()
+	files, err := s.module.listGameLogHistory()
 	if err != nil {
 		result.ErrorCode = ErrorCodeLaunchLog
 		result.ErrorMessage = messageGameLogDirUnavailable
@@ -636,7 +587,7 @@ func (s *LaunchService) ListGameLogHistory() (GameLogHistoryResult, error) {
 // 参数 req.Name 必须是 ListGameLogHistory 返回的文件名；其它形态一律拒绝。
 // 读取失败与实时日志一致：返回带稳定错误码的结果而不是 error。
 func (s *LaunchService) ReadGameLogHistory(req GameLogHistoryReadRequest) (GameLogQueryResult, error) {
-	snapshot, readErr := readGameLogHistoryPage(req.Name, req.BeforeSeq, req.Limit)
+	snapshot, readErr := s.module.readGameLogHistoryPage(req.Name, req.BeforeSeq, req.Limit)
 
 	result := GameLogQueryResult{
 		Lines: []GameLogLineResult{},
@@ -694,7 +645,7 @@ func (s *LaunchService) OpenGameLogFolder() error {
 //
 // 日志：只记版本 id 与状态，**不记录命令行、不记录路径**。
 func (s *LaunchService) StartLaunch(req StartLaunchRequest) (LaunchAcceptedResult, error) {
-	accepted, launchErr := StartLaunchProcess(req)
+	accepted, launchErr := s.module.StartLaunchProcess(req)
 	if launchErr != nil {
 		attributes := map[string]string{
 			"versionId": req.VersionID,
@@ -744,7 +695,7 @@ func (s *LaunchService) StartLaunch(req StartLaunchRequest) (LaunchAcceptedResul
 // 注意：本方法返回的是**停止中**的快照，不是「已退出」——UI 点击 ≠ 进程已退出
 // （D-6 的 `stopping` 状态就是为此存在）。
 func (s *LaunchService) StopLaunch(req StopLaunchRequest) (LaunchStatusResult, error) {
-	snapshot, launchErr := StopLaunchProcess(req)
+	snapshot, launchErr := s.module.StopLaunchProcess(req)
 	if launchErr != nil {
 		logger().Warn("停止请求被拒绝", logging.Fields{
 			Event:     "launch.stop.rejected",
@@ -781,7 +732,7 @@ func (s *LaunchService) StopLaunch(req StopLaunchRequest) (LaunchStatusResult, e
 // 查询失败返回带 `LAUNCH_STATE_001` 的快照（**不返回 error**），
 // 这样前端只需处理一种返回形态。
 func (s *LaunchService) GetLaunchStatus(req LaunchStatusRequest) (LaunchStatusResult, error) {
-	snapshot, launchErr := GetLaunchStatusSnapshot(req)
+	snapshot, launchErr := s.module.GetLaunchStatusSnapshot(req)
 	if launchErr != nil {
 		result := LaunchStatusResult{
 			LaunchID:     req.LaunchID,
@@ -816,7 +767,7 @@ func (s *LaunchService) GetLaunchStatus(req LaunchStatusRequest) (LaunchStatusRe
 //
 // 日志：只记版本 id 与错误码，**不记录命令行、不记录路径**。
 func (s *LaunchService) SaveLaunchProfile(req SaveLaunchProfileRequest) (LaunchProfileSummary, error) {
-	summary, profileErr := SaveLaunchProfile(req)
+	summary, profileErr := s.module.SaveLaunchProfile(req)
 	if profileErr != nil {
 		logger().Warn("启动配置保存失败", logging.Fields{
 			Event:     "launch.profile.save.failed",
@@ -835,7 +786,7 @@ func (s *LaunchService) SaveLaunchProfile(req SaveLaunchProfileRequest) (LaunchP
 //
 // 返回值只含脱敏展示串，绝不含绝对路径。
 func (s *LaunchService) ListLaunchProfiles() ([]LaunchProfileSummary, error) {
-	summaries, profileErr := ListLaunchProfiles()
+	summaries, profileErr := s.module.ListLaunchProfiles()
 	if profileErr != nil {
 		logger().Warn("启动配置列表读取失败", logging.Fields{
 			Event:     "launch.profile.list.failed",
@@ -863,7 +814,7 @@ func (s *LaunchService) ListLaunchProfiles() ([]LaunchProfileSummary, error) {
 //     前端据此如实提示「上次的 Java/目录已不可用，请重新选择」；
 //   - **恢复过程不启动任何子进程**，校验只用 os.Stat。
 func (s *LaunchService) GetMostRecentLaunchProfile() (LaunchProfileSummary, error) {
-	summary, profileErr := GetMostRecentLaunchProfile()
+	summary, profileErr := s.module.GetMostRecentLaunchProfile()
 	if profileErr != nil {
 		logger().Warn("启动配置恢复失败", logging.Fields{
 			Event:     "launch.profile.stale",
@@ -890,7 +841,7 @@ func (s *LaunchService) GetMostRecentLaunchProfile() (LaunchProfileSummary, erro
 //
 // 幂等：配置不存在时也算成功，避免用户重复删除时报错。
 func (s *LaunchService) DeleteLaunchProfile(req DeleteLaunchProfileRequest) (LaunchProfileDeletedResult, error) {
-	if deleteErr := DeleteLaunchProfile(req.ID); deleteErr != nil {
+	if deleteErr := s.module.DeleteLaunchProfile(req.ID); deleteErr != nil {
 		logger().Warn("启动配置删除失败", logging.Fields{
 			Event:     "launch.profile.delete.failed",
 			ErrorCode: deleteErr.Code,

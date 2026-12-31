@@ -182,9 +182,19 @@ func (s *InstanceService) removeInstanceCoreVersion(instanceID, versionID string
 // 只要实例存在尚未结束的启动生命周期（preparing / starting_process /
 // running / stopping 等），写操作必须被拒绝。调用方应在前端入口和后端
 // Wails 方法中都调用本函数，并在取得实例级锁后再次检查。
+// launchActiveState 是测试注入接缝：生产路径由 InstanceService.launchActivity（组合根注入
+// launch 模块方法）查询；直接调用包级 CheckInstanceMutable 的单测可替换它注入运行状态。
+var launchActiveState func(instanceID string) (string, bool)
+
+// CheckInstanceMutable 是不依赖实例服务句柄的运行状态检查（供无法取得服务句柄的路径使用）。
+//
+// 生产路径（实例服务方法）走 (*InstanceService).checkInstanceMutableLocked，经注入的
+// launch 模块查询；本函数只读取测试接缝，未注入时按未运行处理。
 func CheckInstanceMutable(instanceID string) error {
-	if _, active := launchActiveState(instanceID); active {
-		return launch.ErrInstanceRunning
+	if launchActiveState != nil {
+		if _, active := launchActiveState(instanceID); active {
+			return launch.ErrInstanceRunning
+		}
 	}
 	return nil
 }
@@ -192,10 +202,21 @@ func CheckInstanceMutable(instanceID string) error {
 // InstanceRunningWriteMessage 是运行中拒绝写入时对用户展示的统一文案。
 const InstanceRunningWriteMessage = launch.InstanceRunningWriteMessage
 
-// launchActiveState 抽成变量便于测试注入运行状态。
-var launchActiveState = launch.InstanceActiveState
+// launchActive 查询实例当前是否处于启动生命周期内：优先使用注入的 launch 模块。
+func (s *InstanceService) launchActive(instanceID string) (string, bool) {
+	if s != nil && s.launchActivity != nil {
+		return s.launchActivity(instanceID)
+	}
+	if launchActiveState != nil {
+		return launchActiveState(instanceID)
+	}
+	return "", false
+}
 
-// checkInstanceMutableLocked 在持有 s.mu 时再次检查运行状态。
+// checkInstanceMutableLocked 检查运行状态：实例处于启动生命周期内时拒绝写入。
 func (s *InstanceService) checkInstanceMutableLocked(instanceID string) error {
-	return CheckInstanceMutable(instanceID)
+	if _, active := s.launchActive(instanceID); active {
+		return launch.ErrInstanceRunning
+	}
+	return nil
 }

@@ -308,7 +308,7 @@ func TestSanitizeVersionLine(t *testing.T) {
 // 断言方式：路径不存在时，结果的 MajorVersion 必须为 0 且 VersionOutputSummary 为空，
 // 说明没有执行到 `java -version`。
 func TestValidateJavaPathFailureStopsEarly(t *testing.T) {
-	result := validateJavaPath(t.TempDir() + "/definitely-missing-java")
+	result := testSvc.validateJavaPath(t.TempDir() + "/definitely-missing-java")
 
 	if result.Valid {
 		t.Fatal("不存在的路径期望校验失败")

@@ -34,7 +34,10 @@ func (s *InstanceService) CheckLaunchJava(req JavaReadinessRequest) (launch.Java
 		return launch.JavaReadiness{}, errors.New("实例服务已关闭")
 	}
 	// 只读解析器直接检查实例清单，避免为 Java 预检初始化 SQLite 或触发列表核验。
-	readiness, launchErr := launch.ResolveInstanceJavaReadiness(req.InstanceID)
+	if s.javaReadiness == nil {
+		return launch.JavaReadiness{}, errors.New("启动模块尚未接入，无法检查 Java 可用性")
+	}
+	readiness, launchErr := s.javaReadiness(req.InstanceID)
 	if launchErr != nil {
 		return launch.JavaReadiness{}, launchErr
 	}

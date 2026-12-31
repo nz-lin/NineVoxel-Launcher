@@ -14,7 +14,6 @@ import (
 	"os"
 	"runtime"
 	"strings"
-	"sync"
 )
 
 const maxJavaProbeCacheEntries = 64
@@ -24,11 +23,6 @@ type javaProbeCacheEntry struct {
 	modNs  int64
 	result JavaValidationResult
 }
-
-var javaProbeCache = struct {
-	mu      sync.Mutex
-	entries map[string]javaProbeCacheEntry
-}{entries: make(map[string]javaProbeCacheEntry)}
 
 func javaProbeCacheKey(absPath string) string {
 	cleaned := absPath
@@ -45,27 +39,27 @@ func cloneJavaProbeResult(result JavaValidationResult) JavaValidationResult {
 }
 
 // lookupCachedJavaProbe 在文件 stat 指纹未变化时返回缓存副本。
-func lookupCachedJavaProbe(absPath string) (JavaValidationResult, bool) {
+func (s *Module) lookupCachedJavaProbe(absPath string) (JavaValidationResult, bool) {
 	info, err := os.Stat(absPath)
 	if err != nil || !info.Mode().IsRegular() {
 		return JavaValidationResult{}, false
 	}
 	key := javaProbeCacheKey(absPath)
-	javaProbeCache.mu.Lock()
-	defer javaProbeCache.mu.Unlock()
-	entry, ok := javaProbeCache.entries[key]
+	s.javaProbeCache.mu.Lock()
+	defer s.javaProbeCache.mu.Unlock()
+	entry, ok := s.javaProbeCache.entries[key]
 	if !ok {
 		return JavaValidationResult{}, false
 	}
 	if entry.size != info.Size() || entry.modNs != info.ModTime().UnixNano() {
-		delete(javaProbeCache.entries, key)
+		delete(s.javaProbeCache.entries, key)
 		return JavaValidationResult{}, false
 	}
 	return cloneJavaProbeResult(entry.result), true
 }
 
 // storeCachedJavaProbe 只缓存通过的校验结果，并以当前文件指纹作为版本。
-func storeCachedJavaProbe(absPath string, result JavaValidationResult) {
+func (s *Module) storeCachedJavaProbe(absPath string, result JavaValidationResult) {
 	if !result.Valid {
 		return
 	}
@@ -74,16 +68,16 @@ func storeCachedJavaProbe(absPath string, result JavaValidationResult) {
 		return
 	}
 	key := javaProbeCacheKey(absPath)
-	javaProbeCache.mu.Lock()
-	defer javaProbeCache.mu.Unlock()
-	if javaProbeCache.entries == nil {
-		javaProbeCache.entries = make(map[string]javaProbeCacheEntry)
+	s.javaProbeCache.mu.Lock()
+	defer s.javaProbeCache.mu.Unlock()
+	if s.javaProbeCache.entries == nil {
+		s.javaProbeCache.entries = make(map[string]javaProbeCacheEntry)
 	}
-	if _, exists := javaProbeCache.entries[key]; !exists && len(javaProbeCache.entries) >= maxJavaProbeCacheEntries {
+	if _, exists := s.javaProbeCache.entries[key]; !exists && len(s.javaProbeCache.entries) >= maxJavaProbeCacheEntries {
 		// 简单的容量上限：路径数量极少超过上限，满了整体清空即可。
-		javaProbeCache.entries = make(map[string]javaProbeCacheEntry)
+		s.javaProbeCache.entries = make(map[string]javaProbeCacheEntry)
 	}
-	javaProbeCache.entries[key] = javaProbeCacheEntry{
+	s.javaProbeCache.entries[key] = javaProbeCacheEntry{
 		size:   info.Size(),
 		modNs:  info.ModTime().UnixNano(),
 		result: cloneJavaProbeResult(result),

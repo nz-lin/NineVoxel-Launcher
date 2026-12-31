@@ -182,6 +182,10 @@ type InstanceService struct {
 	versions Versions
 	// selector 是共享来源选择器；由组合根经 Deps 注入，未注入时使用固定仅官方选择器。
 	selector *source.Selector
+	// launchActivity 查询实例启动生命周期状态；由组合根注入 launch 模块方法。
+	launchActivity func(instanceID string) (string, bool)
+	// javaReadiness 解析启动所需 Java 可用性；由组合根注入 launch 模块方法。
+	javaReadiness func(instanceID string) (launch.JavaReadiness, *launch.Error)
 }
 
 var openInstanceDirectory = func(target string) error { return platform.Current.Directory.OpenDirectory(target) }
@@ -191,7 +195,7 @@ var openInstanceDirectory = func(target string) error { return platform.Current.
 // 生产路径的数据库连接使用进程级共享池（database.Default），由组合根在打开
 // 共享池并完成迁移之后调用；测试可直接构造 &InstanceService{root: ...} 隔离数据根。
 func New(deps Deps) *InstanceService {
-	return &InstanceService{dbProvider: database.Default, downloads: deps.Downloads, installJava: deps.InstallJava, versions: deps.Versions, selector: deps.Selector}
+	return &InstanceService{dbProvider: database.Default, downloads: deps.Downloads, installJava: deps.InstallJava, versions: deps.Versions, selector: deps.Selector, launchActivity: deps.LaunchActivity, javaReadiness: deps.JavaReadiness}
 }
 
 func (s *InstanceService) openLocked() error {

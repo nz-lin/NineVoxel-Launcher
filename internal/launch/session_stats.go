@@ -21,13 +21,6 @@ type PlaySessionRecord struct {
 	HasExitCode     bool
 }
 
-var playSessionRecorder func(PlaySessionRecord)
-
-// SetPlaySessionRecorder 注入游玩记录持久化函数；nil 表示停用。
-func SetPlaySessionRecorder(recorder func(PlaySessionRecord)) {
-	playSessionRecorder = recorder
-}
-
 // buildPlaySessionRecord 在持有 record.mu 时构造会话记录。
 //
 // 没有启动时间（进程未真正创建）或结束时间异常时返回 false：启动失败不计入
@@ -57,8 +50,8 @@ func buildPlaySessionRecord(record *launchRecord) (PlaySessionRecord, bool) {
 
 // emitPlaySessionRecord 在释放启动记录锁之后调用注入的持久化函数，避免持锁执行
 // 数据库/磁盘写入或回调重入。
-func emitPlaySessionRecord(record PlaySessionRecord) {
-	if recorder := playSessionRecorder; recorder != nil {
+func (s *Module) emitPlaySessionRecord(record PlaySessionRecord) {
+	if recorder := s.playSessionRecorder; recorder != nil {
 		recorder(record)
 	}
 }

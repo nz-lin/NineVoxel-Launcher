@@ -29,19 +29,6 @@ import (
 	wailsEvents "github.com/wailsapp/wails/v3/pkg/events"
 )
 
-// RegisterLaunchService 把启动服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P2-01 在共享装配文件中的**唯一**改动点：卡面授权在 bootstrap.go
-// 追加一次 RegisterLaunchService，不得改动已有注册顺序与已有字段。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加启动服务后的副本。
-func RegisterLaunchService(in Bootstrap) Bootstrap {
-	// 追加而不是替换：AppService、LogService、SettingsService 的注册顺序保持不变
-	// （Wails 按注册顺序调用 ServiceStartup，顺序变化会影响启动语义）。
-	in.Services = append(in.Services, launch.NewWailsService())
-	return in
-}
-
 // RegisterSettingsService 把设置服务追加到装配输入并返回扩充后的输入。
 //
 // 这是 P1-04 在共享装配文件中的**唯一**改动点：卡面明确要求在 bootstrap.go
@@ -87,15 +74,9 @@ func RegisterAccountService(in Bootstrap) Bootstrap {
 //
 // 参数 in 为已构造好的装配输入；返回值为可直接传给 application.New 的选项。
 func Options(in Bootstrap) application.Options {
-	// P1-04：在既有服务之后追加设置服务，不改变已有注册顺序。
-	in = RegisterSettingsService(in)
-	// P2-01：在设置服务之后追加启动服务，同样不改变已有顺序。
-	in = RegisterLaunchService(in)
-	// P3-01/W2-3：在启动服务之后装配版本清单模块。
+	// 组合根按依赖顺序构造全部模块实例，再按既有的服务注册顺序追加到 in.Services：
+	// 注册顺序与改造前保持一致（Wails 按注册顺序调用 ServiceStartup）。
 	//
-	// 数据根解析在组合根显式注入（原 version.SetDataRootProvider 包级 setter 已移除）：
-	// internal/version 在编译期不依赖 internal/artifact，internal/artifact 才是数据根
-	// 的唯一权威（便携版 data 优先、回退用户数据目录，见其 DataRoot）。
 	// 下载源模式由共享 source 选择器承载：版本元数据、加载器元数据、下载传输共用同一份
 	// 健康度与模式，闭包只读设置服务内存快照（不做磁盘 IO），每次选择候选地址前取最新开关。
 	// 原 source.SetDefaultModeProvider 包级 setter 已移除（W2-5）。
@@ -108,23 +89,15 @@ func Options(in Bootstrap) application.Options {
 			return mode
 		},
 	})
+	// P3-01/W2-3：版本清单模块；数据根解析在组合根显式注入（原 version.SetDataRootProvider 已移除）。
 	versionService := version.New(version.Deps{DataRoot: artifactDataRoot, Selector: sourceSelector})
-	in.Services = append(in.Services, version.NewWailsService(versionService))
-	// P3-04：在版本服务之后装配下载模块（只追加注册，不改变已有顺序）。
-	//
-	// 下载模块经构造注入：计划生成器由版本子系统提供，共享同一来源选择器。
+	// P3-04/W2-2：下载模块经构造注入（计划生成器由版本子系统提供，共享同一来源选择器）。
 	downloadModule := download.New(download.Deps{PlanSource: versionService.DownloadPlan, Selector: sourceSelector})
 	rootShutdowns = append(rootShutdowns, downloadModule.Shutdown)
-	in.Services = append(in.Services, downloadModule.WailsService())
-	// P3-08：在下载服务之后追加运行时探测服务（只追加注册，不改变已有顺序）。
-	// P3-08/W2-4：在下载服务之后装配运行时模块。
-	//
-	// 依赖经 Deps 显式注入（原 SetPreferredJavaPathProvider / SetLocalJavaPathProvider /
-	// SetLegacyJavaPathMigration 包级 setter 已移除）：
+	// P3-08/W2-4：运行时模块经 Deps 显式注入（原三个包级 setter 已移除）：
 	//   - 全局 Java 路径与旧设置迁移读设置服务的内存快照，不做磁盘 IO；
 	//   - 本机绑定路径来自运行时自身的记录（由注入的 runtimeService 提供）；
 	//   - 解析 Java 需求时通过版本模块按需补齐版本元数据。
-	// 追加而不是替换：已有服务注册顺序保持不变（Wails 按注册顺序调用 ServiceStartup）。
 	var runtimeService *runtime.Service
 	runtimeService = runtime.New(runtime.Deps{
 		PreferredJavaPath: func() string {
@@ -146,33 +119,22 @@ func Options(in Bootstrap) application.Options {
 		Versions: versionService,
 		Selector: sourceSelector,
 	})
-	in.Services = append(in.Services, runtime.NewWailsService(runtimeService))
-	// 账号 SPI 首期：在运行时服务之后追加账号服务（只追加注册，不改变已有顺序）。
-	in = RegisterAccountService(in)
-	in.Services = append(in.Services, loader.NewWailsService(sourceSelector))
 	// 内容服务：依赖由组合根显式构造（内容模块不再有包级 setter），
-	// 实例活跃查询由启动子系统提供，避免 internal/content 直接依赖 internal/launch。
-	contentService := content.New(content.Deps{
-		InstanceActivity: content.ActivityFunc(launch.InstanceActiveState),
-	})
-	in.Services = append(in.Services, application.NewService(contentService))
-	rootShutdowns = append(rootShutdowns, contentService.ServiceShutdown)
-	// 实例服务：下载队列与安装器 Java 解析由组合根注入（原 download 包级函数与
-	// instance.SetInstallJavaResolver 已移除），实例服务不再依赖包级默认实例，
-	// 关闭由组合根登记的钩子负责。
+	// 实例活跃查询由启动模块提供，避免 internal/content 直接依赖 internal/launch。
+	// 启动模块在下方构造后回填（contentService 的 InstanceActivity 为函数字段）。
+	var contentService *content.Service
+	// 实例服务：下载队列、安装器 Java 解析、来源选择器由组合根注入（原包级 setter 已移除），
+	// 关闭由组合根登记的钩子负责；启动状态与 Java 预检由 launch 模块实例提供。
 	instanceService := instance.New(instance.Deps{
 		Downloads:   downloadModule,
 		InstallJava: resolveInstallJava(runtimeService),
 		Versions:    versionService,
 		Selector:    sourceSelector,
 	})
-	in.Services = append(in.Services, application.NewService(instanceService))
-	rootShutdowns = append(rootShutdowns, func() { _ = instanceService.ServiceShutdown() })
-
-	// 账号子系统与启动链路的唯一衔接点：集中注入 launch 的全部外部解析器。
-	// 解析器本身只读，凭证只在本进程内流转，不经过前端；绝对游戏目录与
-	// Java 路径只在后端闭包内流转。
-	launch.Configure(launch.Resolvers{
+	// W2-7：启动模块经 New(Resolvers) 构造（原 launch.Configure 与包级 setter 已移除）。
+	// 账号子系统与启动链路的唯一衔接点：解析器本身只读，凭证只在本进程内流转，不经过前端；
+	// 绝对游戏目录与 Java 路径只在后端闭包内流转。
+	launchModule := launch.New(launch.Resolvers{
 		Identity: accountIdentityResolver{},
 		InstanceLaunch: func(instanceID string) (launch.InstanceLaunchConfig, error) {
 			config, err := instanceService.ResolveLaunchConfigForStart(instanceID)
@@ -202,6 +164,33 @@ func Options(in Bootstrap) application.Options {
 			}
 		},
 	})
+	rootLaunchModule = launchModule
+	rootShutdowns = append(rootShutdowns, launchModule.ShutdownActiveLaunch)
+	contentService = content.New(content.Deps{
+		InstanceActivity: content.ActivityFunc(launchModule.InstanceActiveState),
+	})
+	rootShutdowns = append(rootShutdowns, contentService.ServiceShutdown)
+
+	// ===== 按改造前的注册顺序追加服务 =====
+	// 1) P1-04：设置服务
+	in = RegisterSettingsService(in)
+	// 2) P2-01：启动服务（模块实例已装配完成）
+	in.Services = append(in.Services, launch.NewWailsService(launchModule))
+	// 3) 版本服务
+	in.Services = append(in.Services, version.NewWailsService(versionService))
+	// 4) 下载服务
+	in.Services = append(in.Services, downloadModule.WailsService())
+	// 5) 运行时服务
+	in.Services = append(in.Services, runtime.NewWailsService(runtimeService))
+	// 6) 账号 SPI 首期服务
+	in = RegisterAccountService(in)
+	// 7) 加载器服务
+	in.Services = append(in.Services, loader.NewWailsService(sourceSelector))
+	// 8) 内容服务
+	in.Services = append(in.Services, application.NewService(contentService))
+	// 9) 实例服务
+	in.Services = append(in.Services, application.NewService(instanceService))
+	rootShutdowns = append(rootShutdowns, func() { _ = instanceService.ServiceShutdown() })
 
 	return application.Options{
 		// 应用名与描述沿用 P0 文案，不随阶段变化。
@@ -312,21 +301,23 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 		return
 	}
 
-	// P2-01：先绑定 launch 服务的应用实例，供 `PickJavaExecutable` 使用对话框。
-	// 该绑定必须在应用创建之后完成；放在本函数内可以复用既有的启动时机，
-	// 无需改动 main.go 的装配顺序。
-	launch.BindAppToLaunchService(wailsApp)
-
-	// P2-06：把事件发射器绑定给启动管理器，使状态变更能推送到前端。
-	// 使用 launch 包自己的发射器：生命周期的关联 ID 语义与日志/设置各自独立。
-	launch.BindSupervisorEmitter(launch.NewSupervisorEmitter(wailsApp))
+	// P2-01/W2-7：绑定启动模块到应用实例（原 launch.BindAppToLaunchService /
+	// launch.BindSupervisorEmitter 包级注入已移除，绑定动作统一由组合根执行）。
+	if rootLaunchModule != nil {
+		rootLaunchModule.BindApp(wailsApp)
+		// P2-06：把事件发射器绑定给启动管理器，使状态变更能推送到前端。
+		// 使用 launch 包自己的发射器：生命周期的关联 ID 语义与日志/设置各自独立。
+		rootLaunchModule.BindEmitter(launch.NewSupervisorEmitter(wailsApp))
+	}
 
 	// 清理上次运行遗留的运行时租约。
 	//
 	// 启动器崩溃或系统重启后，磁盘上的租约不会被主动清除；残留的租约会让
 	// 对应版本永远呈现「正在使用」，阻止删除与重建。必须在允许用户操作之前
 	// 完成一次恢复。
-	launch.RecoverRunLeases()
+	if rootLaunchModule != nil {
+		rootLaunchModule.RecoverRunLeases()
+	}
 
 	// 处理上次未完成的核心重建事务。
 	//
@@ -380,6 +371,26 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	})
 }
 
+// rootLaunchModule 是组合根构造的启动模块实例（供启动钩子绑定应用与窗口行为）。
+//
+// 与 rootShutdowns 一样只在进程装配阶段写入一次。
+var rootLaunchModule *launch.Module
+
+// AttachLaunchWindow 把主窗口交给启动模块：游戏进入 running 后按设置决定是否最小化启动器。
+//
+// 主窗口在 application.New 之后才创建，因此启动后的窗口行为由本函数在组合根接线
+// （原 main.go 中的 launch.Configure(PostLaunch) 已上移）。
+func AttachLaunchWindow(window *application.WebviewWindow) {
+	if rootLaunchModule == nil {
+		return
+	}
+	rootLaunchModule.AttachPostLaunch(func() {
+		if settings.BoolSetting(settings.KeyLaunchCloseOnLaunch, false) && window != nil {
+			window.Minimise()
+		}
+	})
+}
+
 // rootShutdowns 是组合根在装配时登记的模块实例关闭钩子。
 //
 // 组合根在进程内只装配一次：Options 写入、应用退出时读取，因此不需要加锁。
@@ -391,12 +402,9 @@ var rootShutdowns []func()
 // 游戏进程、实例安装 worker、内容任务、下载队列全部取消，避免关窗后残留
 // 进程/连接/文件句柄。等待有硬上限，防止异常 goroutine 永久阻塞退出。
 func shutdownApplicationServices(timeout time.Duration) {
-	// 模块实例（content/download/instance 等）的关闭钩子由 Options 装配时登记到
-	// rootShutdowns，这里只保留尚无实例归属的进程级关闭项。
-	shutdowns := []func(){
-		launch.ShutdownActiveLaunch,
-	}
-	shutdowns = append(shutdowns, rootShutdowns...)
+	// 模块实例（content/download/instance/launch 等）的关闭钩子由 Options 装配时登记到
+	// rootShutdowns，这里不再保留包级关闭函数。
+	shutdowns := append([]func(){}, rootShutdowns...)
 	done := make(chan struct{})
 	go func() {
 		var wg sync.WaitGroup

@@ -122,14 +122,14 @@ func shenandoahArguments(javaMajor int) ([]string, bool) {
 //  2. 版本元数据声明的 Java 要求（实例有独立 core 时只读实例 core）。
 //
 // 两者都拿不到时返回 0，由 jvmPresetArguments 按「版本未知」的保守策略处理。
-func resolvePresetJavaMajor(javaPath string, hasInstance bool, config InstanceLaunchConfig, versionID string) int {
+func (s *Module) resolvePresetJavaMajor(javaPath string, hasInstance bool, config InstanceLaunchConfig, versionID string) int {
 	if strings.TrimSpace(javaPath) != "" {
-		if cached, ok := lookupCachedJavaProbe(javaPath); ok && cached.MajorVersion > 0 {
+		if cached, ok := s.lookupCachedJavaProbe(javaPath); ok && cached.MajorVersion > 0 {
 			return cached.MajorVersion
 		}
 	}
 	if hasInstance {
-		return requiredJavaMajorForConfig(config, versionID)
+		return s.requiredJavaMajorForConfig(config, versionID)
 	}
-	return requiredJavaMajorFor(versionID)
+	return s.requiredJavaMajorFor(versionID)
 }

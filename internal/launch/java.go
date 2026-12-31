@@ -372,7 +372,7 @@ func sanitizeVersionLine(line string) string {
 // 参数 rawPath 为用户提供的路径。
 // 返回值始终非 nil：失败时 `Valid=false` 且填充 `ErrorCode`/`ErrorMessage`，
 // 让前端只需处理一种返回形态。
-func validateJavaPath(rawPath string) JavaValidationResult {
+func (s *Module) validateJavaPath(rawPath string) JavaValidationResult {
 	result := JavaValidationResult{
 		// Warnings 初始化为空切片而不是 nil：JSON 序列化后是 `[]` 而不是 `null`，
 		// 前端不必额外处理 null。
@@ -393,7 +393,7 @@ func validateJavaPath(rawPath string) JavaValidationResult {
 	result.ExecutableName = filepath.Base(absPath)
 	// 同一可执行文件的大小与修改时间未变时，复用上一次成功的三层校验结论，
 	// 避免每次启动都冷启一次 `java -version` 子进程（约 1 秒）。
-	if cached, ok := lookupCachedJavaProbe(absPath); ok {
+	if cached, ok := s.lookupCachedJavaProbe(absPath); ok {
 		return cached
 	}
 
@@ -436,6 +436,6 @@ func validateJavaPath(rawPath string) JavaValidationResult {
 
 	result.MajorVersion = major
 	result.Valid = true
-	storeCachedJavaProbe(absPath, result)
+	s.storeCachedJavaProbe(absPath, result)
 	return result
 }

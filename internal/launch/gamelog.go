@@ -292,24 +292,6 @@ type gameLogChannel struct {
 	emitter *events.Emitter
 }
 
-// gameLogManager 管理进程内活跃的日志通道。
-//
-// P2 只允许单个活动启动（D-9），因此这里只保存一个通道；
-// 多实例并行属 P5，届时需要改成 map。
-var gameLogManager = struct {
-	// mu 保护 current 字段。
-	mu sync.Mutex
-
-	// current 为当前活动的通道；无活动启动时为 nil。
-	current *gameLogChannel
-
-	// last 为最近关闭的通道，仅供按 launchId 回读刚结束会话的日志。
-	//
-	// 保留它可以让控制台在游戏退出后仍能刷新、翻页并查看崩溃前的输出；
-	// 下一次启动创建新通道时替换。内存上限与 current 相同（2000 行）。
-	last *gameLogChannel
-}{}
-
 // StartGameLogChannel 为一个启动创建日志通道并开始接收输出。
 //
 // 参数 launchID 为启动标识；参数 emitter 为事件发射器（可为 nil，此时不发事件）。
@@ -321,9 +303,9 @@ var gameLogManager = struct {
 //   - 启动落盘 goroutine。
 //
 // 返回通道指针；同一进程内重复调用会先关闭旧通道（避免两个 writer 抢同一目录）。
-func StartGameLogChannel(launchID string, emitter *events.Emitter) *gameLogChannel {
+func (s *Module) StartGameLogChannel(launchID string, emitter *events.Emitter) *gameLogChannel {
 	// 关闭上一个通道：P2 单活动进程，新启动意味着旧的那个已经结束。
-	StopGameLogChannel()
+	s.StopGameLogChannel()
 
 	channel := &gameLogChannel{
 		launchID:   launchID,
@@ -345,9 +327,9 @@ func StartGameLogChannel(launchID string, emitter *events.Emitter) *gameLogChann
 
 	go channel.runWriter()
 
-	gameLogManager.mu.Lock()
-	gameLogManager.current = channel
-	gameLogManager.mu.Unlock()
+	s.gameLogManager.mu.Lock()
+	s.gameLogManager.current = channel
+	s.gameLogManager.mu.Unlock()
 
 	return channel
 }
@@ -356,14 +338,14 @@ func StartGameLogChannel(launchID string, emitter *events.Emitter) *gameLogChann
 //
 // 语义：停止接收新行、尽力把队列中剩余行落盘、关闭文件句柄。
 // 可安全重复调用（内部用 sync.Once 保护）。没有活动通道时为空操作。
-func StopGameLogChannel() {
-	gameLogManager.mu.Lock()
-	channel := gameLogManager.current
-	gameLogManager.current = nil
+func (s *Module) StopGameLogChannel() {
+	s.gameLogManager.mu.Lock()
+	channel := s.gameLogManager.current
+	s.gameLogManager.current = nil
 	if channel != nil {
-		gameLogManager.last = channel
+		s.gameLogManager.last = channel
 	}
-	gameLogManager.mu.Unlock()
+	s.gameLogManager.mu.Unlock()
 
 	if channel == nil {
 		return
@@ -372,10 +354,10 @@ func StopGameLogChannel() {
 }
 
 // CurrentGameLogChannel 返回当前活动的日志通道；无活动启动时为 nil。
-func CurrentGameLogChannel() *gameLogChannel {
-	gameLogManager.mu.Lock()
-	defer gameLogManager.mu.Unlock()
-	return gameLogManager.current
+func (s *Module) CurrentGameLogChannel() *gameLogChannel {
+	s.gameLogManager.mu.Lock()
+	defer s.gameLogManager.mu.Unlock()
+	return s.gameLogManager.current
 }
 
 // closeFile 关闭当前日志文件句柄，并禁止后续写入重新打开文件。
@@ -1087,9 +1069,9 @@ func normalizeGameLogLimit(limit int) int {
 // 会被「早于游标时间」的条件整批跳过；序号在通道内严格递增，不会漏行。
 //
 // 返回快照与错误：无活动启动 / launchId 不匹配时返回 `LAUNCH_LOG_001`。
-func queryGameLog(launchID string, beforeMs int64, beforeSeq int64, limit int) (gameLogSnapshot, *Error) {
+func (s *Module) queryGameLog(launchID string, beforeMs int64, beforeSeq int64, limit int) (gameLogSnapshot, *Error) {
 	trimmedID := strings.TrimSpace(launchID)
-	channel, channelErr := findGameLogChannel(trimmedID)
+	channel, channelErr := s.findGameLogChannel(trimmedID)
 	if channelErr != nil {
 		return gameLogSnapshot{}, channelErr
 	}
@@ -1141,11 +1123,11 @@ func queryGameLog(launchID string, beforeMs int64, beforeSeq int64, limit int) (
 //
 // 空 launchID 只使用当前活动通道；显式 launchID 可命中当前通道或最近关闭的
 // 通道。这样游戏退出后，控制台仍能按原 launchId 回读最后一次运行输出。
-func findGameLogChannel(launchID string) (*gameLogChannel, *Error) {
-	gameLogManager.mu.Lock()
-	current := gameLogManager.current
-	last := gameLogManager.last
-	gameLogManager.mu.Unlock()
+func (s *Module) findGameLogChannel(launchID string) (*gameLogChannel, *Error) {
+	s.gameLogManager.mu.Lock()
+	current := s.gameLogManager.current
+	last := s.gameLogManager.last
+	s.gameLogManager.mu.Unlock()
 
 	if launchID == "" {
 		if current == nil {
@@ -1194,15 +1176,14 @@ const (
 	messageGameLogReadFailed = "读取历史日志失败。"
 )
 
-// gameLogDir 返回落盘日志所在目录；变量形式便于测试替换为临时目录。
 var gameLogDir = platform.LogDirectory
 
 // listGameLogHistory 列出日志目录下的历史游戏日志文件。
 //
 // 只认本包写出的 `game-*.log`，不碰应用日志；按修改时间从新到旧排序。
 // 日志目录不可用时返回错误，由调用方转为稳定错误码。
-func listGameLogHistory() ([]os.FileInfo, error) {
-	dir := gameLogDir()
+func (s *Module) listGameLogHistory() ([]os.FileInfo, error) {
+	dir := s.gameLogDir()
 	if dir == "" {
 		return nil, fmt.Errorf("launch: 日志目录不可用")
 	}
@@ -1226,14 +1207,14 @@ func listGameLogHistory() ([]os.FileInfo, error) {
 // 不含路径分隔符，且能通过 isGameLogFileName 白名单校验，避免路径穿越。
 // 参数 beforeSeq 为文件内行号游标（从 1 开始），只返回行号小于它的行；0 表示从末尾开始。
 // 参数 limit 由 normalizeGameLogLimit 裁剪。
-func readGameLogHistoryPage(name string, beforeSeq int64, limit int) (gameLogSnapshot, *Error) {
+func (s *Module) readGameLogHistoryPage(name string, beforeSeq int64, limit int) (gameLogSnapshot, *Error) {
 	clean := strings.TrimSpace(name)
 	if clean == "" || clean != filepath.Base(clean) ||
 		strings.ContainsAny(clean, `/\`) || !isGameLogFileName(clean) {
 		return gameLogSnapshot{}, newInputError(ErrorCodeLaunchLog, messageGameLogHistoryInvalid)
 	}
 
-	dir := gameLogDir()
+	dir := s.gameLogDir()
 	if dir == "" {
 		return gameLogSnapshot{}, newInputError(ErrorCodeLaunchLog, messageGameLogDirUnavailable)
 	}

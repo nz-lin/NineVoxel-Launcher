@@ -126,13 +126,13 @@ func resetSupervisorForTest(t *testing.T) {
 	t.Helper()
 
 	clear := func() {
-		globalSupervisor.mu.Lock()
-		globalSupervisor.active = nil
-		globalSupervisor.lastFinished = nil
-		globalSupervisor.emitter = nil
-		globalSupervisor.mu.Unlock()
+		testSvc.supervisor.mu.Lock()
+		testSvc.supervisor.active = nil
+		testSvc.supervisor.lastFinished = nil
+		testSvc.supervisor.emitter = nil
+		testSvc.supervisor.mu.Unlock()
 		// 无活动通道时是 no-op；这里只做防御性清理。
-		StopGameLogChannel()
+		testSvc.StopGameLogChannel()
 	}
 
 	t.Cleanup(clear)
@@ -166,7 +166,7 @@ func newRunningLaunchForTest(t *testing.T, mode string) *fakeLaunch {
 		StateStartingProcess,
 		StateRunning,
 	} {
-		if transErr := transitionAndEmit(record, next, ""); transErr != nil {
+		if transErr := testSvc.transitionAndEmit(record, next, ""); transErr != nil {
 			t.Fatalf("迁移到 %s 失败: %s", next, transErr.Message)
 		}
 	}
@@ -177,14 +177,14 @@ func newRunningLaunchForTest(t *testing.T, mode string) *fakeLaunch {
 	record.startedAtMs = process.StartedAtMillis()
 	record.mu.Unlock()
 
-	globalSupervisor.mu.Lock()
-	globalSupervisor.active = record
-	globalSupervisor.mu.Unlock()
+	testSvc.supervisor.mu.Lock()
+	testSvc.supervisor.active = record
+	testSvc.supervisor.mu.Unlock()
 
 	fake := &fakeLaunch{record: record, process: process, done: make(chan struct{})}
 	go func() {
 		defer close(fake.done)
-		globalSupervisor.watchProcess(record, process)
+		testSvc.supervisor.watchProcess(record, process)
 	}()
 
 	// 兜底清理：用例失败时也必须让假进程结束，否则监视线程会泄漏到后续用例。
@@ -246,12 +246,12 @@ func recordFinishedAtMs(record *launchRecord) int64 {
 
 // globalActiveLaunchID 返回当前活动启动的 launchId（无活动时为空串）。
 func globalActiveLaunchID() string {
-	globalSupervisor.mu.Lock()
-	defer globalSupervisor.mu.Unlock()
-	if globalSupervisor.active == nil {
+	testSvc.supervisor.mu.Lock()
+	defer testSvc.supervisor.mu.Unlock()
+	if testSvc.supervisor.active == nil {
 		return ""
 	}
-	return globalSupervisor.active.launchID
+	return testSvc.supervisor.active.launchID
 }
 
 // waitFor 轮询等待条件成立，超时则让用例失败。
@@ -422,7 +422,7 @@ func TestTransitionLockedHappyPath(t *testing.T) {
 
 	previousMs := record.stateChangedAtMs
 	for _, next := range steps {
-		if transErr := transitionAndEmit(record, next, ""); transErr != nil {
+		if transErr := testSvc.transitionAndEmit(record, next, ""); transErr != nil {
 			t.Fatalf("合法迁移 %s 被拒绝: %s", next, transErr.Message)
 		}
 		if actual := recordState(record); actual != next {
@@ -497,7 +497,7 @@ func TestTransitionLockedRejectsIllegalMoveKeepingState(t *testing.T) {
 		stateChangedAtMs: 1700000000000,
 	}
 
-	transErr := transitionAndEmit(record, StateRunning, "")
+	transErr := testSvc.transitionAndEmit(record, StateRunning, "")
 	if transErr == nil {
 		t.Fatalf("preparing → running 应被拒绝")
 	}
@@ -529,9 +529,9 @@ func TestTransitionLockedRejectsIllegalMoveKeepingState(t *testing.T) {
 func TestTransitionLockedSurvivesEmitterFailure(t *testing.T) {
 	resetSupervisorForTest(t)
 
-	globalSupervisor.mu.Lock()
-	globalSupervisor.emitter = events.NewEmitter()
-	globalSupervisor.mu.Unlock()
+	testSvc.supervisor.mu.Lock()
+	testSvc.supervisor.emitter = events.NewEmitter()
+	testSvc.supervisor.mu.Unlock()
 
 	record := &launchRecord{
 		launchID:         "launch-emitter",
@@ -539,7 +539,7 @@ func TestTransitionLockedSurvivesEmitterFailure(t *testing.T) {
 		stateChangedAtMs: time.Now().UTC().UnixMilli(),
 	}
 
-	if transErr := transitionAndEmit(record, StateResolvingRuntime, ""); transErr != nil {
+	if transErr := testSvc.transitionAndEmit(record, StateResolvingRuntime, ""); transErr != nil {
 		t.Fatalf("发射失败不得影响状态迁移，实际错误: %s", transErr.Message)
 	}
 	if actual := recordState(record); actual != StateResolvingRuntime {
@@ -554,7 +554,7 @@ func TestTransitionLockedSurvivesEmitterFailure(t *testing.T) {
 func TestStartLaunchProcessRejectsEmptyJavaPath(t *testing.T) {
 	resetSupervisorForTest(t)
 
-	accepted, launchErr := StartLaunchProcess(StartLaunchRequest{})
+	accepted, launchErr := testSvc.StartLaunchProcess(StartLaunchRequest{})
 	if launchErr == nil {
 		t.Fatalf("空 JavaPath 应被拒绝")
 	}
@@ -565,7 +565,7 @@ func TestStartLaunchProcessRejectsEmptyJavaPath(t *testing.T) {
 		t.Fatalf("被拒绝的启动不得返回 launchId，实际 %q", accepted.LaunchID)
 	}
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{})
 	if statusErr != nil {
 		t.Fatalf("失败记录应可通过状态查询读取: %s", statusErr.Message)
 	}
@@ -599,7 +599,7 @@ func TestStartLaunchProcessRejectsMissingJavaFile(t *testing.T) {
 	resetSupervisorForTest(t)
 
 	missingJava := filepath.Join(t.TempDir(), "missing-java.exe")
-	_, launchErr := StartLaunchProcess(StartLaunchRequest{
+	_, launchErr := testSvc.StartLaunchProcess(StartLaunchRequest{
 		JavaPath:      missingJava,
 		GameDirectory: t.TempDir(),
 		VersionID:     "1.20.1",
@@ -611,7 +611,7 @@ func TestStartLaunchProcessRejectsMissingJavaFile(t *testing.T) {
 		t.Fatalf("应返回 %q，实际 %q", ErrorCodeJavaNotFound, launchErr.Code)
 	}
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{})
 	if statusErr != nil {
 		t.Fatalf("失败记录应可通过状态查询读取: %s", statusErr.Message)
 	}
@@ -645,11 +645,11 @@ func TestStartLaunchProcessRejectsSecondActiveLaunch(t *testing.T) {
 				launchID: "launch-existing",
 				state:    testCase.activeState,
 			}
-			globalSupervisor.mu.Lock()
-			globalSupervisor.active = existing
-			globalSupervisor.mu.Unlock()
+			testSvc.supervisor.mu.Lock()
+			testSvc.supervisor.active = existing
+			testSvc.supervisor.mu.Unlock()
 
-			accepted, launchErr := StartLaunchProcess(StartLaunchRequest{
+			accepted, launchErr := testSvc.StartLaunchProcess(StartLaunchRequest{
 				JavaPath:      filepath.Join(t.TempDir(), "missing-java.exe"),
 				GameDirectory: t.TempDir(),
 				VersionID:     "1.20.1",
@@ -685,7 +685,7 @@ func TestWatchProcessClassifiesExitedNormally(t *testing.T) {
 	})
 	<-fake.done
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
 	if statusErr != nil {
 		t.Fatalf("状态查询失败: %s", statusErr.Message)
 	}
@@ -715,7 +715,7 @@ func TestWatchProcessClassifiesCrashed(t *testing.T) {
 	})
 	<-fake.done
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
 	if statusErr != nil {
 		t.Fatalf("状态查询失败: %s", statusErr.Message)
 	}
@@ -735,7 +735,7 @@ func TestWatchProcessClassifiesCrashed(t *testing.T) {
 func TestStopLaunchProcessGraceful(t *testing.T) {
 	fake := newRunningLaunchForTest(t, helperModeWaitStdin)
 
-	snapshot, launchErr := StopLaunchProcess(StopLaunchRequest{LaunchID: fake.record.launchID})
+	snapshot, launchErr := testSvc.StopLaunchProcess(StopLaunchRequest{LaunchID: fake.record.launchID})
 	if launchErr != nil {
 		t.Fatalf("优雅停止请求不应失败: %s", launchErr.Message)
 	}
@@ -758,7 +758,7 @@ func TestStopLaunchProcessGraceful(t *testing.T) {
 		return globalActiveLaunchID() == ""
 	})
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
 	if statusErr != nil {
 		t.Fatalf("状态查询失败: %s", statusErr.Message)
 	}
@@ -783,7 +783,7 @@ func TestStopLaunchProcessGraceful(t *testing.T) {
 func TestStopLaunchProcessForceKilled(t *testing.T) {
 	fake := newRunningLaunchForTest(t, helperModeHang)
 
-	snapshot, launchErr := StopLaunchProcess(StopLaunchRequest{
+	snapshot, launchErr := testSvc.StopLaunchProcess(StopLaunchRequest{
 		LaunchID: fake.record.launchID,
 		Force:    true,
 	})
@@ -801,7 +801,7 @@ func TestStopLaunchProcessForceKilled(t *testing.T) {
 		return recordStopResult(fake.record) == StopResultKilled
 	})
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
 	if statusErr != nil {
 		t.Fatalf("状态查询失败: %s", statusErr.Message)
 	}
@@ -823,7 +823,7 @@ func TestStopLaunchProcessTimeoutEscalation(t *testing.T) {
 
 	fake := newRunningLaunchForTest(t, helperModeHang)
 
-	snapshot, launchErr := StopLaunchProcess(StopLaunchRequest{LaunchID: fake.record.launchID})
+	snapshot, launchErr := testSvc.StopLaunchProcess(StopLaunchRequest{LaunchID: fake.record.launchID})
 	if launchErr != nil {
 		t.Fatalf("优雅停止请求不应失败: %s", launchErr.Message)
 	}
@@ -839,7 +839,7 @@ func TestStopLaunchProcessTimeoutEscalation(t *testing.T) {
 		return recordState(fake.record) == StateExited
 	})
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
 	if statusErr != nil {
 		t.Fatalf("状态查询失败: %s", statusErr.Message)
 	}
@@ -855,7 +855,7 @@ func TestStopLaunchProcessTimeoutEscalation(t *testing.T) {
 func TestStopLaunchProcessIdempotent(t *testing.T) {
 	fake := newRunningLaunchForTest(t, helperModeHang)
 
-	first, firstErr := StopLaunchProcess(StopLaunchRequest{LaunchID: fake.record.launchID})
+	first, firstErr := testSvc.StopLaunchProcess(StopLaunchRequest{LaunchID: fake.record.launchID})
 	if firstErr != nil {
 		t.Fatalf("首次停止请求不应失败: %s", firstErr.Message)
 	}
@@ -863,7 +863,7 @@ func TestStopLaunchProcessIdempotent(t *testing.T) {
 		t.Fatalf("首次停止受理后状态应为 %q，实际 %q", StateStopping, first.State)
 	}
 
-	second, secondErr := StopLaunchProcess(StopLaunchRequest{LaunchID: fake.record.launchID})
+	second, secondErr := testSvc.StopLaunchProcess(StopLaunchRequest{LaunchID: fake.record.launchID})
 	if secondErr != nil {
 		t.Fatalf("重复停止必须幂等返回，实际错误 %q", secondErr.Code)
 	}
@@ -883,7 +883,7 @@ func TestStopLaunchProcessIdempotent(t *testing.T) {
 func TestStopLaunchProcessWithoutActiveLaunch(t *testing.T) {
 	resetSupervisorForTest(t)
 
-	_, launchErr := StopLaunchProcess(StopLaunchRequest{})
+	_, launchErr := testSvc.StopLaunchProcess(StopLaunchRequest{})
 	if launchErr == nil {
 		t.Fatalf("无活动启动时停止应失败")
 	}
@@ -902,11 +902,11 @@ func TestStopLaunchProcessRejectsNonRunningState(t *testing.T) {
 	resetSupervisorForTest(t)
 
 	record := &launchRecord{launchID: "launch-preparing", state: StatePreparing}
-	globalSupervisor.mu.Lock()
-	globalSupervisor.active = record
-	globalSupervisor.mu.Unlock()
+	testSvc.supervisor.mu.Lock()
+	testSvc.supervisor.active = record
+	testSvc.supervisor.mu.Unlock()
 
-	_, launchErr := StopLaunchProcess(StopLaunchRequest{LaunchID: "launch-preparing"})
+	_, launchErr := testSvc.StopLaunchProcess(StopLaunchRequest{LaunchID: "launch-preparing"})
 	if launchErr == nil {
 		t.Fatalf("非运行态停止应失败")
 	}
@@ -928,7 +928,7 @@ func TestStopLaunchProcessRejectsNonRunningState(t *testing.T) {
 func TestShutdownActiveLaunchStopsGracefully(t *testing.T) {
 	fake := newRunningLaunchForTest(t, helperModeWaitStdin)
 
-	ShutdownActiveLaunch()
+	testSvc.ShutdownActiveLaunch()
 
 	if state := recordState(fake.record); state != StateExited && state != StateStopping {
 		t.Fatalf("退出钩子后状态应为 %q 或 %q，实际 %q", StateStopping, StateExited, state)
@@ -942,7 +942,7 @@ func TestShutdownActiveLaunchStopsGracefully(t *testing.T) {
 		return recordEndedAtMs(fake.record) != 0
 	})
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{})
 	if statusErr != nil {
 		t.Fatalf("状态查询失败: %s", statusErr.Message)
 	}
@@ -962,8 +962,8 @@ func TestShutdownActiveLaunchWithoutActiveLaunch(t *testing.T) {
 	resetSupervisorForTest(t)
 
 	// 连续调用两次：不得 panic，也不得产生任何记录。
-	ShutdownActiveLaunch()
-	ShutdownActiveLaunch()
+	testSvc.ShutdownActiveLaunch()
+	testSvc.ShutdownActiveLaunch()
 
 	if active := globalActiveLaunchID(); active != "" {
 		t.Fatalf("无活动启动时不应产生活动记录，实际 %q", active)
@@ -971,11 +971,11 @@ func TestShutdownActiveLaunchWithoutActiveLaunch(t *testing.T) {
 
 	// 记录存在但进程尚未创建（preparing）时同样应安全返回。
 	record := &launchRecord{launchID: "launch-preparing", state: StatePreparing}
-	globalSupervisor.mu.Lock()
-	globalSupervisor.active = record
-	globalSupervisor.mu.Unlock()
+	testSvc.supervisor.mu.Lock()
+	testSvc.supervisor.active = record
+	testSvc.supervisor.mu.Unlock()
 
-	ShutdownActiveLaunch()
+	testSvc.ShutdownActiveLaunch()
 
 	if actual := recordState(record); actual != StatePreparing {
 		t.Fatalf("无进程时不应改动状态，实际 %q", actual)
@@ -1092,14 +1092,14 @@ func TestFinalizeWaitsForReadsBeforeClosingStdin(t *testing.T) {
 		state:        StateExited,
 		finishedAtMs: time.Now().UTC().UnixMilli(),
 	}
-	globalSupervisor.mu.Lock()
-	globalSupervisor.active = record
-	globalSupervisor.mu.Unlock()
+	testSvc.supervisor.mu.Lock()
+	testSvc.supervisor.active = record
+	testSvc.supervisor.mu.Unlock()
 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		globalSupervisor.finalize(record, process)
+		testSvc.supervisor.finalize(record, process)
 	}()
 
 	// 读取尚未结束：finalize 必须阻塞在 WaitReads，此时 stdin 不能已关闭。
@@ -1127,9 +1127,9 @@ func TestFinalizeWaitsForReadsBeforeClosingStdin(t *testing.T) {
 	if active := globalActiveLaunchID(); active != "" {
 		t.Fatalf("收尾后活动位应被释放，实际 %q", active)
 	}
-	globalSupervisor.mu.Lock()
-	last := globalSupervisor.lastFinished
-	globalSupervisor.mu.Unlock()
+	testSvc.supervisor.mu.Lock()
+	last := testSvc.supervisor.lastFinished
+	testSvc.supervisor.mu.Unlock()
 	if last != record {
 		t.Fatalf("收尾后记录应进入终态槽")
 	}
@@ -1139,7 +1139,7 @@ func TestFinalizeWaitsForReadsBeforeClosingStdin(t *testing.T) {
 func TestGetLaunchStatusSnapshotUsesActiveWhenLaunchIDEmpty(t *testing.T) {
 	fake := newRunningLaunchForTest(t, helperModeHang)
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{})
 	if statusErr != nil {
 		t.Fatalf("状态查询失败: %s", statusErr.Message)
 	}
@@ -1164,7 +1164,7 @@ func TestGetLaunchStatusSnapshotUsesActiveWhenLaunchIDEmpty(t *testing.T) {
 	}
 
 	// 指定 launchId 同样能查到同一记录。
-	same, sameErr := GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
+	same, sameErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: fake.record.launchID})
 	if sameErr != nil {
 		t.Fatalf("按 launchId 查询失败: %s", sameErr.Message)
 	}
@@ -1180,7 +1180,7 @@ func TestGetLaunchStatusSnapshotUsesActiveWhenLaunchIDEmpty(t *testing.T) {
 func TestGetLaunchStatusSnapshotUnknownLaunchID(t *testing.T) {
 	resetSupervisorForTest(t)
 
-	_, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: "launch-not-exist"})
+	_, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{LaunchID: "launch-not-exist"})
 	if statusErr == nil {
 		t.Fatalf("未知 launchId 应返回错误")
 	}
@@ -1222,7 +1222,7 @@ func TestLaunchStatusSnapshotCarriesInstanceIdentity(t *testing.T) {
 func TestGetLaunchStatusSnapshotNoRecordAndEmptyLaunchID(t *testing.T) {
 	resetSupervisorForTest(t)
 
-	status, statusErr := GetLaunchStatusSnapshot(LaunchStatusRequest{})
+	status, statusErr := testSvc.GetLaunchStatusSnapshot(LaunchStatusRequest{})
 	if statusErr != nil {
 		t.Fatalf("无记录且未指定 launchId 时不应报错，实际 %q: %s", statusErr.Code, statusErr.Message)
 	}

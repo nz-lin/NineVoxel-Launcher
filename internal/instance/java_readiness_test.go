@@ -40,13 +40,13 @@ func TestCheckLaunchJavaDoesNotReturnTypedNilError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	launch.SetInstanceJavaResolver(func(id string) (launch.InstanceLaunchConfig, error) {
+	s.javaReadiness = func(id string) (launch.JavaReadiness, *launch.Error) {
 		if id != item.ID {
 			t.Fatalf("解析了意外实例 %q", id)
 		}
-		return launch.InstanceLaunchConfig{MCVersion: item.MCVersion, CoreDirectory: s.root, Installed: false}, nil
-	})
-	t.Cleanup(func() { launch.SetInstanceJavaResolver(nil) })
+		return launch.JavaReadiness{Ready: false, Message: "实例尚未安装"}, (*launch.Error)(nil)
+	}
+	t.Cleanup(func() { s.javaReadiness = nil })
 
 	readiness, checkErr := s.CheckLaunchJava(JavaReadinessRequest{InstanceID: item.ID})
 	if checkErr != nil {

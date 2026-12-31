@@ -436,9 +436,9 @@ func TestNormalizeStream(t *testing.T) {
 
 // TestQueryGameLogWithoutActiveChannel 验证无活动启动时返回 LAUNCH_LOG_001。
 func TestQueryGameLogWithoutActiveChannel(t *testing.T) {
-	StopGameLogChannel()
+	testSvc.StopGameLogChannel()
 
-	_, queryErr := queryGameLog("", 0, 0, 0)
+	_, queryErr := testSvc.queryGameLog("", 0, 0, 0)
 	if queryErr == nil {
 		t.Fatal("无活动启动时期望返回错误")
 	}
@@ -449,11 +449,11 @@ func TestQueryGameLogWithoutActiveChannel(t *testing.T) {
 
 // TestQueryGameLogAfterChannelStoppedByLaunchID 验证退出后仍可回读最近会话。
 func TestQueryGameLogAfterChannelStoppedByLaunchID(t *testing.T) {
-	channel := StartGameLogChannel("finished-launch", nil)
+	channel := testSvc.StartGameLogChannel("finished-launch", nil)
 	channel.appendLine(streamStdout, "last line")
-	StopGameLogChannel()
+	testSvc.StopGameLogChannel()
 
-	snapshot, queryErr := queryGameLog("finished-launch", 0, 0, 0)
+	snapshot, queryErr := testSvc.queryGameLog("finished-launch", 0, 0, 0)
 	if queryErr != nil {
 		t.Fatalf("退出后按 launchId 查询失败: %v", queryErr)
 	}
@@ -539,8 +539,8 @@ func TestGameLogChannelDoesNotWriteToGameDirectory(t *testing.T) {
 	gameRoot := t.TempDir()
 
 	// 模拟一个游戏根：在它下面不应该出现任何 game-*.log。
-	channel := StartGameLogChannel("dirtest-1234", nil)
-	defer StopGameLogChannel()
+	channel := testSvc.StartGameLogChannel("dirtest-1234", nil)
+	defer testSvc.StopGameLogChannel()
 
 	if channel.dir == "" {
 		t.Skip("当前环境启动器日志目录不可用，跳过")
@@ -569,8 +569,8 @@ func TestGameLogChannelDoesNotWriteToGameDirectory(t *testing.T) {
 // 断言：连续写入远超队列容量的行，调用应立即返回（不阻塞采集 goroutine）。
 // 用一个短超时守护：若实现误用了阻塞发送，本用例会超时失败。
 func TestAppendLineDoesNotBlock(t *testing.T) {
-	channel := StartGameLogChannel("blocktest-1", nil)
-	defer StopGameLogChannel()
+	channel := testSvc.StartGameLogChannel("blocktest-1", nil)
+	defer testSvc.StopGameLogChannel()
 
 	lineCount := gameLogQueueCapacity * 2
 
@@ -592,12 +592,12 @@ func TestAppendLineDoesNotBlock(t *testing.T) {
 
 // TestAppendLineRedactsText 验证采集入口写入的是脱敏后文本。
 func TestAppendLineRedactsText(t *testing.T) {
-	channel := StartGameLogChannel("redacttest-1", nil)
-	defer StopGameLogChannel()
+	channel := testSvc.StartGameLogChannel("redacttest-1", nil)
+	defer testSvc.StopGameLogChannel()
 
 	channel.appendLine(streamStdout, "--accessToken secretvalue123")
 
-	snapshot, queryErr := queryGameLog("", 0, 0, 0)
+	snapshot, queryErr := testSvc.queryGameLog("", 0, 0, 0)
 	if queryErr != nil {
 		t.Fatalf("查询日志失败: %v", queryErr)
 	}

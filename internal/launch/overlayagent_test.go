@@ -142,17 +142,17 @@ func findZipEntry(t *testing.T, files []*zip.File, name string) []byte {
 // TestInjectOverlayAgentArgumentsOrder 验证 -javaagent 与覆盖层属性插入在入口类之前，
 // 入口类仍是最后一个参数，且不破坏原有 -cp 结构。
 func TestInjectOverlayAgentArgumentsOrder(t *testing.T) {
-	oldString := launchSettingString
-	t.Cleanup(func() { launchSettingString = oldString })
-	launchSettingString = func(key, fallback string) string {
+	oldString := testSvc.launchSettingString
+	t.Cleanup(func() { testSvc.launchSettingString = oldString })
+	testSvc.launchSettingString = func(key, fallback string) string {
 		if key == settings.KeyLaunchInGameOverlayHotkey {
 			return "Ctrl+Shift+O"
 		}
 		return fallback
 	}
-	oldConfigResolver := overlayConfigPathResolver
-	t.Cleanup(func() { overlayConfigPathResolver = oldConfigResolver })
-	overlayConfigPathResolver = func() string { return `C:\data\overlay-settings.properties` }
+	oldConfigResolver := testSvc.overlayConfigPathResolver
+	t.Cleanup(func() { testSvc.overlayConfigPathResolver = oldConfigResolver })
+	testSvc.overlayConfigPathResolver = func() string { return `C:\data\overlay-settings.properties` }
 	args := []string{"-Xmx2G", "-cp", "a:b", launcherPartMainClass}
 	jarPath := "/tmp/overlay/ninevoxel-overlay-agent.jar"
 	plan := &LaunchPlan{
@@ -162,7 +162,7 @@ func TestInjectOverlayAgentArgumentsOrder(t *testing.T) {
 		OverlayAccountType: "msa",
 	}
 
-	injected := injectOverlayAgentArguments(args, jarPath, plan)
+	injected := testSvc.injectOverlayAgentArguments(args, jarPath, plan)
 	if len(injected) != len(args)+8 {
 		t.Fatalf("注入后参数数量不符: %v", injected)
 	}
@@ -171,8 +171,8 @@ func TestInjectOverlayAgentArgumentsOrder(t *testing.T) {
 	}
 	wantAgent := "-javaagent:" + jarPath
 	want := map[string]bool{
-		wantAgent:              true,
-		overlayAgentVersionArg: false,
+		wantAgent:                      true,
+		testSvc.overlayAgentVersionArg: false,
 		"-Dninevoxel.overlay.hotkey=Ctrl%2BShift%2BO":                          false,
 		"-Dninevoxel.overlay.config=C%3A%5Cdata%5Coverlay-settings.properties": false,
 		"-Dninevoxel.overlay.instanceId=inst-1":                                false,
@@ -199,9 +199,9 @@ func TestInjectOverlayAgentArgumentsOrder(t *testing.T) {
 // TestInjectOverlayAgentArgumentsSkinPixels 验证皮肤像素属性按 URL 编码注入，
 // 未提供皮肤时不生成对应参数（保持参数数量不变）。
 func TestInjectOverlayAgentArgumentsSkinPixels(t *testing.T) {
-	oldConfigResolver := overlayConfigPathResolver
-	t.Cleanup(func() { overlayConfigPathResolver = oldConfigResolver })
-	overlayConfigPathResolver = func() string { return "" }
+	oldConfigResolver := testSvc.overlayConfigPathResolver
+	t.Cleanup(func() { testSvc.overlayConfigPathResolver = oldConfigResolver })
+	testSvc.overlayConfigPathResolver = func() string { return "" }
 
 	args := []string{"-Xmx2G", "-cp", "a:b", launcherPartMainClass}
 	plan := &LaunchPlan{
@@ -210,7 +210,7 @@ func TestInjectOverlayAgentArgumentsSkinPixels(t *testing.T) {
 		OverlaySkinFace:    "AAEC+/8=",
 		OverlaySkinHat:     "AQID/w==",
 	}
-	injected := injectOverlayAgentArguments(args, "/tmp/agent.jar", plan)
+	injected := testSvc.injectOverlayAgentArguments(args, "/tmp/agent.jar", plan)
 	want := map[string]bool{
 		"-Dninevoxel.overlay.skinFace=AAEC%2B%2F8%3D": false,
 		"-Dninevoxel.overlay.skinHat=AQID%2Fw%3D%3D":  false,
@@ -231,7 +231,7 @@ func TestInjectOverlayAgentArgumentsSkinPixels(t *testing.T) {
 
 	// 没有皮肤像素时不应注入空属性。
 	noSkin := &LaunchPlan{OverlayAccountName: "Steve", OverlayAccountType: "msa"}
-	for _, arg := range injectOverlayAgentArguments(args, "/tmp/agent.jar", noSkin) {
+	for _, arg := range testSvc.injectOverlayAgentArguments(args, "/tmp/agent.jar", noSkin) {
 		if strings.HasPrefix(arg, "-Dninevoxel.overlay.skinFace=") || strings.HasPrefix(arg, "-Dninevoxel.overlay.skinHat=") {
 			t.Fatalf("空皮肤像素不应注入属性: %v", arg)
 		}
@@ -241,7 +241,7 @@ func TestInjectOverlayAgentArgumentsSkinPixels(t *testing.T) {
 // TestInjectOverlayAgentArgumentsEmptyJarKeepsArgs 验证 jar 路径为空时原样返回。
 func TestInjectOverlayAgentArgumentsEmptyJarKeepsArgs(t *testing.T) {
 	args := []string{"-Xmx2G", "-cp", "a:b", launcherPartMainClass}
-	injected := injectOverlayAgentArguments(args, "", nil)
+	injected := testSvc.injectOverlayAgentArguments(args, "", nil)
 	if len(injected) != len(args) {
 		t.Fatalf("空 jar 路径不应修改参数: %v", injected)
 	}
@@ -254,17 +254,17 @@ func TestInjectOverlayAgentArgumentsEmptyJarKeepsArgs(t *testing.T) {
 
 // TestInGameOverlayEnabledReadsLaunchSetting 验证覆盖层开关读取 launch.inGameOverlay，且缺省为开启。
 func TestInGameOverlayEnabledReadsLaunchSetting(t *testing.T) {
-	oldBool := launchSettingBool
-	t.Cleanup(func() { launchSettingBool = oldBool })
+	oldBool := testSvc.launchSettingBool
+	t.Cleanup(func() { testSvc.launchSettingBool = oldBool })
 
 	var gotKey string
 	var gotFallback bool
-	launchSettingBool = func(key string, fallback bool) bool {
+	testSvc.launchSettingBool = func(key string, fallback bool) bool {
 		gotKey = key
 		gotFallback = fallback
 		return false
 	}
-	if inGameOverlayEnabled() {
+	if testSvc.inGameOverlayEnabled() {
 		t.Fatalf("launchSettingBool 返回 false 时覆盖层应关闭")
 	}
 	if gotKey != settings.KeyLaunchInGameOverlay {

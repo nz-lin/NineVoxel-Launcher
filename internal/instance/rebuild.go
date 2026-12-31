@@ -128,7 +128,7 @@ func (s *InstanceService) rebuildInstanceCore(ctx context.Context, instanceID st
 	if item.InstallationState == "installing" {
 		return result, errors.New("实例正在安装，请等待完成后再重建")
 	}
-	if err := CheckInstanceMutable(instanceID); err != nil {
+	if err := s.checkInstanceMutableLocked(instanceID); err != nil {
 		return result, err
 	}
 	versionID := launchVersionIDOf(item)
@@ -174,7 +174,7 @@ func (s *InstanceService) rebuildInstanceCore(ctx context.Context, instanceID st
 			return result, errors.New("实例修复后仍缺少安装清单")
 		}
 	}
-	if err := CheckInstanceMutable(instanceID); err != nil {
+	if err := s.checkInstanceMutableLocked(instanceID); err != nil {
 		return result, err
 	}
 

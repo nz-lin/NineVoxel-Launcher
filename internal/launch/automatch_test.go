@@ -15,20 +15,20 @@ import (
 // stubInstance 把实例解析器替换为固定配置。
 func stubInstance(t *testing.T, config InstanceLaunchConfig) {
 	t.Helper()
-	resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) {
+	testSvc.resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) {
 		return config, nil
 	}
 }
 
 // stubGlobalJava 把全局 Java 设置替换为给定值（空表示未配置）。
 func stubGlobalJava(path string) {
-	launchSettingString = func(key, fallback string) string {
+	testSvc.launchSettingString = func(key, fallback string) string {
 		if key == settings.KeyLaunchJavaPath {
 			return path
 		}
 		return fallback
 	}
-	launchSettingInt = func(string, int) int { return 4096 }
+	testSvc.launchSettingInt = func(string, int) int { return 4096 }
 }
 
 // TestAutoMatchesJavaWhenNoGlobalConfigured 验证未配置全局 Java 时按大版本自动匹配。
@@ -47,17 +47,17 @@ func TestAutoMatchesJavaWhenNoGlobalConfigured(t *testing.T) {
 	stubGlobalJava("")
 
 	var askedMajor int
-	requiredJavaMajorFor = func(string) int { return 17 }
-	resolveJavaForMajor = func(major int) (string, error) {
+	testSvc.requiredJavaMajorFor = func(string) int { return 17 }
+	testSvc.resolveJavaForMajor = func(major int) (string, error) {
 		askedMajor = major
 		return `/runtimes/java-17/bin/java`, nil
 	}
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		t.Fatal("自动匹配成功后不应回退到已选运行时")
 		return "", nil
 	}
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr != nil {
 		t.Fatalf("解析失败：%s", appErr.Message)
 	}
@@ -83,16 +83,16 @@ func TestUnknownJavaRequirementSkipsAutoMatch(t *testing.T) {
 		Installed:     true,
 	})
 	stubGlobalJava("")
-	requiredJavaMajorFor = func(string) int { return 0 }
-	resolveJavaForMajor = func(int) (string, error) {
+	testSvc.requiredJavaMajorFor = func(string) int { return 0 }
+	testSvc.resolveJavaForMajor = func(int) (string, error) {
 		t.Fatal("要求未知时不应调用自动匹配")
 		return "", nil
 	}
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		return `/selected/java`, nil
 	}
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr != nil {
 		t.Fatalf("解析失败：%s", appErr.Message)
 	}
@@ -116,12 +116,12 @@ func TestExplicitGlobalJavaWins(t *testing.T) {
 	})
 	stubGlobalJava(`/custom/java`)
 
-	resolveJavaForMajor = func(int) (string, error) {
+	testSvc.resolveJavaForMajor = func(int) (string, error) {
 		t.Fatal("已有显式全局 Java 时不应自动匹配")
 		return "", nil
 	}
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr != nil {
 		t.Fatalf("解析失败：%s", appErr.Message)
 	}
@@ -144,15 +144,15 @@ func TestInstanceManagedJavaWinsOverGlobal(t *testing.T) {
 	})
 	stubGlobalJava(`/custom/java`)
 
-	resolveJavaRuntimeByID = func(id string) (string, error) {
+	testSvc.resolveJavaRuntimeByID = func(id string) (string, error) {
 		return `/runtimes/` + id + `/bin/java`, nil
 	}
-	resolveJavaForMajor = func(int) (string, error) {
+	testSvc.resolveJavaForMajor = func(int) (string, error) {
 		t.Fatal("实例已指定 Java 时不应自动匹配")
 		return "", nil
 	}
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr != nil {
 		t.Fatalf("解析失败：%s", appErr.Message)
 	}
@@ -175,7 +175,7 @@ func TestInstanceCustomJavaWinsOverGlobal(t *testing.T) {
 	})
 	stubGlobalJava(`/custom/java`)
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr != nil {
 		t.Fatalf("解析失败：%s", appErr.Message)
 	}
@@ -199,14 +199,14 @@ func TestAutoMatchFailureFallsBackToSelected(t *testing.T) {
 	})
 	stubGlobalJava("")
 
-	resolveJavaForMajor = func(int) (string, error) {
+	testSvc.resolveJavaForMajor = func(int) (string, error) {
 		return "", errors.New("no match")
 	}
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		return `/selected/java`, nil
 	}
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr != nil {
 		t.Fatalf("解析失败：%s", appErr.Message)
 	}
@@ -228,14 +228,14 @@ func TestNoJavaAtAllGivesActionableError(t *testing.T) {
 	})
 	stubGlobalJava("")
 
-	resolveJavaForMajor = func(int) (string, error) {
+	testSvc.resolveJavaForMajor = func(int) (string, error) {
 		return "", errors.New("no match")
 	}
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		return "", errors.New("not selected")
 	}
 
-	_, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	_, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr == nil {
 		t.Fatal("没有可用 Java 时应返回错误")
 	}

@@ -101,17 +101,6 @@ var nonInjectionSets = map[string]string{
 // key 形如 `internal/<包>.<函数名>`。每收敛一个包就从中删掉对应条目，
 // 门禁会阻止再把包级注入写回来。条目含义见 docs/重构/模块化改造方案.md W2/W3。
 var injectionPoints = map[string]string{
-	"internal/launch.Configure":                     "W2-7 launch：改为构造注入",
-	"internal/launch.SetAccountIdentityResolver":    "W2-7 launch：改为构造注入",
-	"internal/launch.SetInstanceLaunchResolver":     "W2-7 launch：改为构造注入",
-	"internal/launch.SetInstanceJavaResolver":       "W2-7 launch：改为构造注入",
-	"internal/launch.SetJavaRuntimeResolvers":       "W2-7 launch：改为构造注入",
-	"internal/launch.SetJavaMajorResolver":          "W2-7 launch：改为构造注入",
-	"internal/launch.SetPlaySessionRecorder":        "W2-7 launch：改为构造注入",
-	"internal/launch.SetPostLaunchHook":             "W2-7 launch：改为构造注入",
-	"internal/launch.SetLaunchOutcomeHook":          "W2-7 launch：改为构造注入",
-	"internal/launch.BindSupervisorEmitter":         "W3 组合根收口：绑定动作上移 internal/app",
-	"internal/launch.BindAppToLaunchService":        "W3 组合根收口：绑定动作上移 internal/app",
 	"internal/instance.BindCoreRebuildEmitterToApp": "W3 组合根收口：绑定动作上移 internal/app",
 	"internal/settings.BindEmitterToApp":            "W3 组合根收口：绑定动作上移 internal/app",
 }

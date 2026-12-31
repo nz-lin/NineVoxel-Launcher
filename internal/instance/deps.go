@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/source"
 	"example.com/ninevoxel/launcher/internal/version"
 )
@@ -51,6 +52,10 @@ type Deps struct {
 	Versions Versions
 	// Selector 是共享来源选择器（与 version/download 模块共用）；nil 时使用固定仅官方选择器。
 	Selector *source.Selector
+	// LaunchActivity 查询实例的启动生命周期状态（由 launch 模块注入）；nil 时按未运行处理。
+	LaunchActivity func(instanceID string) (string, bool)
+	// JavaReadiness 解析实例启动所需 Java 可用性（由 launch 模块注入）。
+	JavaReadiness func(instanceID string) (launch.JavaReadiness, *launch.Error)
 }
 
 // defaultInstanceSelector 是未注入选择器时（单测直接构造 &InstanceService{}）使用的固定仅官方选择器。

@@ -28,8 +28,8 @@ func setupProfileTestDB(t *testing.T) {
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "app.db")
-	originalProvider := profileDatabaseProvider
-	profileDatabaseProvider = func(ctx context.Context) (*sql.DB, error) {
+	originalProvider := testSvc.profileDatabaseProvider
+	testSvc.profileDatabaseProvider = func(ctx context.Context) (*sql.DB, error) {
 		db, err := database.Open(dbPath)
 		if err != nil {
 			return nil, err
@@ -40,11 +40,11 @@ func setupProfileTestDB(t *testing.T) {
 		}
 		return db, nil
 	}
-	resetProfileDatabaseForTest()
+	testSvc.resetProfileDatabaseForTest()
 
 	t.Cleanup(func() {
-		resetProfileDatabaseForTest()
-		profileDatabaseProvider = originalProvider
+		testSvc.resetProfileDatabaseForTest()
+		testSvc.profileDatabaseProvider = originalProvider
 	})
 }
 
@@ -79,7 +79,7 @@ func newFakeGameDirectory(t *testing.T, root string) string {
 func countProfileRows(t *testing.T) int {
 	t.Helper()
 
-	db, dbErr := profileDatabase()
+	db, dbErr := testSvc.profileDatabase()
 	if dbErr != nil {
 		t.Fatalf("打开启动配置库失败: %v", dbErr)
 	}
@@ -98,7 +98,7 @@ func TestSaveLaunchProfileInsertsRow(t *testing.T) {
 	javaPath := newFakeJava(t, root, "java.exe")
 	gameDir := newFakeGameDirectory(t, root)
 
-	summary, saveErr := SaveLaunchProfile(SaveLaunchProfileRequest{
+	summary, saveErr := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 		JavaPath:      javaPath,
 		GameDirectory: gameDir,
 		VersionID:     "1.20.1",
@@ -138,7 +138,7 @@ func TestLaunchProfileSummaryHasNoAbsolutePath(t *testing.T) {
 	javaPath := newFakeJava(t, root, "java.exe")
 	gameDir := newFakeGameDirectory(t, root)
 
-	summary, saveErr := SaveLaunchProfile(SaveLaunchProfileRequest{
+	summary, saveErr := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 		JavaPath:      javaPath,
 		GameDirectory: gameDir,
 		VersionID:     "1.20.1",
@@ -178,7 +178,7 @@ func TestSaveLaunchProfileUpdatesExistingRow(t *testing.T) {
 	javaPath := newFakeJava(t, root, "java.exe")
 	gameDir := newFakeGameDirectory(t, root)
 
-	first, firstErr := SaveLaunchProfile(SaveLaunchProfileRequest{
+	first, firstErr := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 		JavaPath:      javaPath,
 		GameDirectory: gameDir,
 		VersionID:     "1.20.1",
@@ -187,7 +187,7 @@ func TestSaveLaunchProfileUpdatesExistingRow(t *testing.T) {
 		t.Fatalf("首次保存失败: %v", firstErr)
 	}
 
-	second, secondErr := SaveLaunchProfile(SaveLaunchProfileRequest{
+	second, secondErr := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 		JavaPath:      javaPath,
 		GameDirectory: gameDir,
 		VersionID:     "1.20.1",
@@ -221,14 +221,14 @@ func TestGetMostRecentLaunchProfile(t *testing.T) {
 		}
 	}
 
-	if _, err := SaveLaunchProfile(SaveLaunchProfileRequest{
+	if _, err := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 		JavaPath:      javaPath,
 		GameDirectory: olderDir,
 		VersionID:     "1.19.4",
 	}); err != nil {
 		t.Fatalf("保存旧配置失败: %v", err)
 	}
-	if _, err := SaveLaunchProfile(SaveLaunchProfileRequest{
+	if _, err := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 		JavaPath:      javaPath,
 		GameDirectory: newerDir,
 		VersionID:     "1.20.1",
@@ -236,7 +236,7 @@ func TestGetMostRecentLaunchProfile(t *testing.T) {
 		t.Fatalf("保存新配置失败: %v", err)
 	}
 
-	summary, getErr := GetMostRecentLaunchProfile()
+	summary, getErr := testSvc.GetMostRecentLaunchProfile()
 	if getErr != nil {
 		t.Fatalf("读取最近配置失败: %v", getErr)
 	}
@@ -252,7 +252,7 @@ func TestGetMostRecentLaunchProfile(t *testing.T) {
 func TestGetMostRecentLaunchProfileWithoutRows(t *testing.T) {
 	setupProfileTestDB(t)
 
-	summary, getErr := GetMostRecentLaunchProfile()
+	summary, getErr := testSvc.GetMostRecentLaunchProfile()
 	if getErr != nil {
 		t.Fatalf("空库读取不应报错: %v", getErr)
 	}
@@ -269,7 +269,7 @@ func TestGetMostRecentLaunchProfileRejectsStalePath(t *testing.T) {
 	javaPath := newFakeJava(t, root, "java.exe")
 	gameDir := newFakeGameDirectory(t, root)
 
-	if _, err := SaveLaunchProfile(SaveLaunchProfileRequest{
+	if _, err := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 		JavaPath:      javaPath,
 		GameDirectory: gameDir,
 		VersionID:     "1.20.1",
@@ -282,7 +282,7 @@ func TestGetMostRecentLaunchProfileRejectsStalePath(t *testing.T) {
 		t.Fatalf("删除假 Java 失败: %v", err)
 	}
 
-	summary, getErr := GetMostRecentLaunchProfile()
+	summary, getErr := testSvc.GetMostRecentLaunchProfile()
 	if getErr == nil {
 		t.Fatalf("Java 已不存在时应返回错误，实际返回 %+v", summary)
 	}
@@ -302,7 +302,7 @@ func TestDeleteLaunchProfile(t *testing.T) {
 	javaPath := newFakeJava(t, root, "java.exe")
 	gameDir := newFakeGameDirectory(t, root)
 
-	summary, saveErr := SaveLaunchProfile(SaveLaunchProfileRequest{
+	summary, saveErr := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 		JavaPath:      javaPath,
 		GameDirectory: gameDir,
 		VersionID:     "1.20.1",
@@ -311,7 +311,7 @@ func TestDeleteLaunchProfile(t *testing.T) {
 		t.Fatalf("保存配置失败: %v", saveErr)
 	}
 
-	if deleteErr := DeleteLaunchProfile(summary.ID); deleteErr != nil {
+	if deleteErr := testSvc.DeleteLaunchProfile(summary.ID); deleteErr != nil {
 		t.Fatalf("删除配置失败: %v", deleteErr)
 	}
 	if got := countProfileRows(t); got != 0 {
@@ -319,7 +319,7 @@ func TestDeleteLaunchProfile(t *testing.T) {
 	}
 
 	// 幂等：重复删除不存在的 id 也算成功。
-	if deleteErr := DeleteLaunchProfile(summary.ID); deleteErr != nil {
+	if deleteErr := testSvc.DeleteLaunchProfile(summary.ID); deleteErr != nil {
 		t.Errorf("重复删除应为幂等成功，实际报错: %v", deleteErr)
 	}
 }
@@ -357,7 +357,7 @@ func TestSaveLaunchProfileRejectsInvalidInput(t *testing.T) {
 
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			summary, saveErr := SaveLaunchProfile(testCase.req)
+			summary, saveErr := testSvc.SaveLaunchProfile(testCase.req)
 			if saveErr == nil {
 				t.Fatalf("应返回错误，实际返回 %+v", summary)
 			}
@@ -382,7 +382,7 @@ func TestSaveLaunchProfileRejectsInvalidInput(t *testing.T) {
 func TestLaunchProfileMigrationVersion(t *testing.T) {
 	setupProfileTestDB(t)
 
-	db, dbErr := profileDatabase()
+	db, dbErr := testSvc.profileDatabase()
 	if dbErr != nil {
 		t.Fatalf("打开启动配置库失败: %v", dbErr)
 	}
@@ -414,7 +414,7 @@ func TestLaunchProfileMigrationVersion(t *testing.T) {
 	}
 
 	// 重复调用 Migrate 是幂等的：再次打开不应新增迁移记录。
-	secondDB, secondErr := profileDatabase()
+	secondDB, secondErr := testSvc.profileDatabase()
 	if secondErr != nil {
 		t.Fatalf("再次打开启动配置库失败: %v", secondErr)
 	}
@@ -429,14 +429,14 @@ func TestLaunchProfileMigrationVersion(t *testing.T) {
 
 // TestProfileDatabaseUnavailableDegrades 验证数据库路径不可用时不崩溃而是返回可降级错误。
 func TestProfileDatabaseUnavailableDegrades(t *testing.T) {
-	originalProvider := profileDatabaseProvider
-	profileDatabaseProvider = func(context.Context) (*sql.DB, error) {
+	originalProvider := testSvc.profileDatabaseProvider
+	testSvc.profileDatabaseProvider = func(context.Context) (*sql.DB, error) {
 		return nil, errors.New("storage unavailable")
 	}
-	resetProfileDatabaseForTest()
+	testSvc.resetProfileDatabaseForTest()
 	t.Cleanup(func() {
-		resetProfileDatabaseForTest()
-		profileDatabaseProvider = originalProvider
+		testSvc.resetProfileDatabaseForTest()
+		testSvc.profileDatabaseProvider = originalProvider
 	})
 
 	root := t.TempDir()
@@ -446,7 +446,7 @@ func TestProfileDatabaseUnavailableDegrades(t *testing.T) {
 	}
 	javaPath := newFakeJava(t, root, javaName)
 	gameDir := newFakeGameDirectory(t, root)
-	summary, saveErr := SaveLaunchProfile(SaveLaunchProfileRequest{
+	summary, saveErr := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 		JavaPath:      javaPath,
 		GameDirectory: gameDir,
 		VersionID:     "1.20.1",
@@ -462,12 +462,12 @@ func TestProfileDatabaseUnavailableDegrades(t *testing.T) {
 	}
 
 	// 列表读取同样降级而不是崩溃。
-	if _, listErr := ListLaunchProfiles(); listErr == nil {
+	if _, listErr := testSvc.ListLaunchProfiles(); listErr == nil {
 		t.Error("存储不可用时列表读取应返回错误")
 	}
 
 	// 确保没有意外留下连接。
-	if db, _ := profileDatabase(); db != nil {
+	if db, _ := testSvc.profileDatabase(); db != nil {
 		t.Error("存储不可用时不应持有数据库连接")
 	}
 }
@@ -483,7 +483,7 @@ func TestListLaunchProfilesReturnsSummaries(t *testing.T) {
 		if err := os.MkdirAll(gameDir, 0o755); err != nil {
 			t.Fatalf("创建游戏目录失败: %v", err)
 		}
-		if _, err := SaveLaunchProfile(SaveLaunchProfileRequest{
+		if _, err := testSvc.SaveLaunchProfile(SaveLaunchProfileRequest{
 			JavaPath:      javaPath,
 			GameDirectory: gameDir,
 			VersionID:     versionID,
@@ -492,7 +492,7 @@ func TestListLaunchProfilesReturnsSummaries(t *testing.T) {
 		}
 	}
 
-	summaries, listErr := ListLaunchProfiles()
+	summaries, listErr := testSvc.ListLaunchProfiles()
 	if listErr != nil {
 		t.Fatalf("读取配置列表失败: %v", listErr)
 	}

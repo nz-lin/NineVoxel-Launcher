@@ -12,7 +12,7 @@ import (
 
 // stubRequiredMajor 固定版本声明的 Java 大版本要求。
 func stubRequiredMajor(major int) {
-	requiredJavaMajorFor = func(string) int { return major }
+	testSvc.requiredJavaMajorFor = func(string) int { return major }
 }
 
 // TestJavaReadinessReportsMissing 验证没有可用 Java 时给出所需大版本。
@@ -28,10 +28,10 @@ func TestJavaReadinessReportsMissing(t *testing.T) {
 	})
 	stubGlobalJava("")
 	stubRequiredMajor(21)
-	resolveJavaForMajor = func(int) (string, error) { return "", errors.New("没有匹配的运行时") }
-	resolveSelectedJavaRuntime = func() (string, error) { return "", errors.New("尚未选择 Java 运行时") }
+	testSvc.resolveJavaForMajor = func(int) (string, error) { return "", errors.New("没有匹配的运行时") }
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) { return "", errors.New("尚未选择 Java 运行时") }
 
-	readiness, appErr := ResolveInstanceJavaReadiness("inst-test")
+	readiness, appErr := testSvc.ResolveInstanceJavaReadiness("inst-test")
 	if appErr != nil {
 		t.Fatalf("缺 Java 不应是错误: %v", appErr)
 	}
@@ -59,13 +59,13 @@ func TestJavaReadinessAutoMatched(t *testing.T) {
 	})
 	stubGlobalJava("")
 	stubRequiredMajor(17)
-	resolveJavaForMajor = func(int) (string, error) { return `/runtimes/java-17/bin/java`, nil }
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.resolveJavaForMajor = func(int) (string, error) { return `/runtimes/java-17/bin/java`, nil }
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		t.Fatal("自动匹配成功后不应回退到已选运行时")
 		return "", nil
 	}
 
-	readiness, appErr := ResolveInstanceJavaReadiness("inst-test")
+	readiness, appErr := testSvc.ResolveInstanceJavaReadiness("inst-test")
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
@@ -90,12 +90,12 @@ func TestJavaReadinessGlobalPathWins(t *testing.T) {
 	})
 	stubGlobalJava(`/global/bin/java`)
 	stubRequiredMajor(17)
-	resolveJavaForMajor = func(int) (string, error) {
+	testSvc.resolveJavaForMajor = func(int) (string, error) {
 		t.Fatal("全局路径已配置时不应自动匹配")
 		return "", nil
 	}
 
-	readiness, appErr := ResolveInstanceJavaReadiness("inst-test")
+	readiness, appErr := testSvc.ResolveInstanceJavaReadiness("inst-test")
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
@@ -119,7 +119,7 @@ func TestJavaReadinessInstanceCustomWins(t *testing.T) {
 	stubGlobalJava(`/global/bin/java`)
 	stubRequiredMajor(17)
 
-	readiness, appErr := ResolveInstanceJavaReadiness("inst-test")
+	readiness, appErr := testSvc.ResolveInstanceJavaReadiness("inst-test")
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
@@ -145,9 +145,9 @@ func TestJavaReadinessBrokenManagedRuntimeDoesNotFallBack(t *testing.T) {
 		Installed:           true,
 	})
 	stubGlobalJava(`/global/bin/java`)
-	resolveJavaRuntimeByID = func(string) (string, error) { return "", errors.New("找不到该 Java 运行时") }
+	testSvc.resolveJavaRuntimeByID = func(string) (string, error) { return "", errors.New("找不到该 Java 运行时") }
 
-	readiness, appErr := ResolveInstanceJavaReadiness("inst-test")
+	readiness, appErr := testSvc.ResolveInstanceJavaReadiness("inst-test")
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
@@ -166,7 +166,7 @@ func TestJavaReadinessNotInstalled(t *testing.T) {
 
 	stubInstance(t, InstanceLaunchConfig{MCVersion: "1.20.1", Installed: false})
 
-	readiness, appErr := ResolveInstanceJavaReadiness("inst-test")
+	readiness, appErr := testSvc.ResolveInstanceJavaReadiness("inst-test")
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
