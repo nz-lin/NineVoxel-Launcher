@@ -14,6 +14,7 @@ import { listAllVersions } from '../services/version'
 import { useModalEscape } from '../hooks/useModalEscape'
 import { errorMessage } from '../services/errors'
 import { loaderDisplayName, MOD_LOADER_OPTIONS, type ModLoaderType } from '../types/loader'
+import { AppSelect } from './AppSelect'
 import {
   batchTargetKey,
   countExistingBatchTargets,
@@ -216,16 +217,18 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
                   <div key={option.value} className="flex flex-wrap items-center gap-2.5 px-3 py-2.5 text-xs border-b last:border-b-0 border-slate-100 dark:border-neutral-800">
                     <input type="checkbox" aria-label={`创建 ${option.label} 实例`} disabled={busy} checked={scope !== 'none'} onChange={(event) => setLoaderScope(option.value, event.target.checked ? 'latest' : 'none')} className="accent-emerald-500" />
                     <span className="font-semibold min-w-[72px]">{loaderDisplayName(option.value)}</span>
-                    <select
-                      aria-label={`${option.label} 批量范围`}
+                    <AppSelect
+                      ariaLabel={`${option.label} 批量范围`}
+                      size="sm"
                       disabled={busy || scope === 'none'}
                       value={scope === 'none' ? 'latest' : scope}
-                      onChange={(event) => setLoaderScope(option.value, event.target.value as BatchLoaderScope)}
-                      className="ml-auto px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 disabled:opacity-40 text-xs"
-                    >
-                      <option value="latest">仅最新兼容的游戏版本一份</option>
-                      <option value="each">每个所选版本各取最新兼容版</option>
-                    </select>
+                      onChange={(value) => setLoaderScope(option.value, value as BatchLoaderScope)}
+                      options={[
+                        { value: 'latest', label: '仅最新兼容的游戏版本一份' },
+                        { value: 'each', label: '每个所选版本各取最新兼容版' },
+                      ]}
+                      className="ml-auto w-60"
+                    />
                   </div>
                 )
               })}
@@ -234,16 +237,26 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
           </section>
 
           <section className="grid sm:grid-cols-2 gap-3" aria-label="批量实例通用设置">
-            <label className="block text-xs space-y-1.5"><span>分组</span>
-              <select aria-label="批量实例分组" disabled={busy} value={partition} onChange={(event) => setPartition(event.target.value)} className={field}>
-                {(groups.length > 0 ? groups : [{ name: defaultGroup || '默认分组' }]).map((group) => <option key={group.name} value={group.name}>{group.name}</option>)}
-              </select>
-            </label>
-            <label className="block text-xs space-y-1.5"><span>图标</span>
-              <select aria-label="批量实例图标" disabled={busy} value={icon} onChange={(event) => setIcon(event.target.value)} className={field}>
-                {ICONS.map((value) => <option key={value}>{value}</option>)}
-              </select>
-            </label>
+            <div className="block text-xs space-y-1.5"><span className="block">分组</span>
+              <AppSelect ariaLabel="批量实例分组" disabled={busy} value={partition} onChange={setPartition} options={(groups.length > 0 ? groups : [{ name: defaultGroup || '默认分组' }]).map((group) => ({ value: group.name, label: group.name }))} placeholder={defaultGroup || '选择分组'} />
+            </div>
+            <div className="block text-xs space-y-1.5 sm:col-span-2"><span className="block">图标</span>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="批量实例图标">
+                {ICONS.map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    disabled={busy}
+                    aria-label={`选择批量实例图标 ${value}`}
+                    aria-pressed={icon === value}
+                    onClick={() => setIcon(value)}
+                    className={`w-9 h-9 rounded-lg border text-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 ${icon === value ? 'border-emerald-500 bg-emerald-500/15 ring-1 ring-emerald-500/40' : 'border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950 hover:border-emerald-500/50'}`}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+            </div>
             <p className="sm:col-span-2 text-xs text-slate-500 dark:text-neutral-400">最大内存跟随全局（{globalMemoryMb} MB）；JVM 使用默认 G1GC 预设，Java 跟随全局设置。创建后仍可单独修改每个实例。</p>
           </section>
 

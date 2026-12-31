@@ -24,6 +24,7 @@ import { useContentTasks } from '../hooks/useContentTasks';
 import { ESCAPE_LAYER_PRIORITY, useModalEscape } from '../hooks/useModalEscape';
 import { openExternalUrl } from '../services/window';
 import { AppSelect } from './AppSelect';
+import { loaderDisplayName } from '../types/loader';
 import { ContentTaskPanel } from './ContentTaskPanel';
 
 interface ModsHubViewProps {
@@ -378,8 +379,8 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100">模组工坊 (Mod Hub)</h1>
           <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
-            <label htmlFor="mods-hub-target-select" className="text-xs font-semibold text-slate-600 dark:text-neutral-400">安装目标实例</label>
-            <div id="mods-hub-target-select" className="w-64">
+            <span className="text-xs font-semibold text-slate-600 dark:text-neutral-400">安装目标实例</span>
+            <div className="w-72 max-w-full">
               <AppSelect
                 ariaLabel="选择安装目标实例"
                 value={targetInstance.id}
@@ -389,6 +390,11 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                   label: `${item.name} · MC ${item.mcVersion} · ${item.loader.toUpperCase()}`,
                 }))}
               />
+            </div>
+            {/* 下拉按钮文案过长时会截断，单独常驻展示版本与加载器避免误装。 */}
+            <div className="flex items-center gap-1.5 text-xs shrink-0" aria-label="目标实例兼容信息">
+              <span className="px-2 py-1 rounded-md bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 font-mono font-semibold text-slate-700 dark:text-neutral-200">MC {targetInstance.mcVersion}</span>
+              <span className="px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 font-semibold text-emerald-700 dark:text-emerald-300 uppercase">{loaderDisplayName(targetInstance.loader)}</span>
             </div>
             <span className="text-xs text-slate-500 dark:text-neutral-400">仅切换内容安装目标，不改变首页启动的实例</span>
           </div>
@@ -455,16 +461,14 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
             />
           </div>
           <div className="flex items-center gap-2">
-            <select
+            <AppSelect
+              size="sm"
               value={sort}
-              onChange={(event) => setSort(event.target.value)}
-              aria-label="排序方式"
-              className="px-2.5 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-700 rounded-lg text-xs text-slate-700 dark:text-neutral-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
-            >
-              {SORT_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>{option.label}</option>
-              ))}
-            </select>
+              onChange={setSort}
+              ariaLabel="排序方式"
+              options={SORT_OPTIONS.map((option) => ({ value: option.id, label: option.label }))}
+              className="w-32 shrink-0"
+            />
             <button
               type="button"
               onClick={() => setRefreshKey((value) => value + 1)}
@@ -617,11 +621,16 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                           不兼容目标实例
                         </span>
                       )}
-                      {categoriesShown.map((tag) => (
-                        <span key={tag} className="px-1.5 py-0.5 rounded bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 text-slate-500 dark:text-neutral-400 font-mono">
-                          {tag}
-                        </span>
-                      ))}
+                      {categoriesShown.map((tag) => {
+                        const label = Object.values(CATEGORY_OPTIONS).flat().find((option) => option.id === tag)?.label
+                          ?? ({ performance: '性能优化', graphics: '画质增强', management: '游戏管理', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' } as Record<string, string>)[tag]
+                          ?? tag;
+                        return (
+                          <span key={tag} title={tag} className="px-1.5 py-0.5 rounded bg-slate-50 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 text-slate-600 dark:text-neutral-300">
+                            {label}
+                          </span>
+                        );
+                      })}
                     </div>
                     {!hit.compatible && hit.compatibilityNote && (
                       <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed">{hit.compatibilityNote}</p>

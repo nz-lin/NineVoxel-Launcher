@@ -216,7 +216,24 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
             />
           </div>
 
-          <label className="block text-xs space-y-1.5"><span>图标</span><select value={icon} onChange={e => setIcon(e.target.value)} className={field}>{['🟩', '💎', '⚡', '⚙️', '🔮', '🌲', '🚀', '⭐'].map(value => <option key={value}>{value}</option>)}</select></label>
+          <div className="space-y-1.5">
+            <span className="text-xs">图标</span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="实例图标">
+              {['🟩', '💎', '⚡', '⚙️', '🔮', '🌲', '🚀', '⭐'].map(value => (
+                <button
+                  key={value}
+                  type="button"
+                  disabled={saving}
+                  aria-label={`选择图标 ${value}`}
+                  aria-pressed={icon === value}
+                  onClick={() => setIcon(value)}
+                  className={`w-9 h-9 rounded-lg border text-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 ${icon === value ? 'border-emerald-500 bg-emerald-500/15 ring-1 ring-emerald-500/40' : 'border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950 hover:border-emerald-500/50'}`}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="space-y-2">
             <span className="text-xs">最大内存</span>
             <div className="flex gap-2">

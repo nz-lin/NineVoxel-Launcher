@@ -21,6 +21,7 @@ import {
 import { Instance, InstanceGroup } from '../types/launcher';
 import { loaderDisplayName } from '../types/loader';
 import { GroupManagerModal } from './GroupManagerModal';
+import { AppSelect } from './AppSelect';
 import { resolveMemoryDisplay, formatMemoryDisplay } from '../services/memory';
 
 interface InstancesViewProps {
@@ -325,21 +326,16 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           </span>
           <span className="text-slate-400 dark:text-neutral-400">多选与“当前实例”相互独立</span>
           <span className="flex-1" />
-          <select
-            aria-label="批量设置分组"
+          <AppSelect
+            ariaLabel="批量设置分组"
+            size="sm"
             value=""
+            placeholder="修改分组…"
             disabled={batchSelectedIds.size === 0 || batchBusy}
-            onChange={(event) => {
-              const partition = event.target.value;
-              if (partition) void runBatchUpdate({ partition });
-            }}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-slate-700 dark:text-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <option value="">修改分组…</option>
-            {groupNames.map((name) => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
+            onChange={(partition) => { if (partition) void runBatchUpdate({ partition }); }}
+            options={groupNames.map((name) => ({ value: name, label: name }))}
+            className="w-40"
+          />
           <button
             type="button"
             onClick={() => void runBatchUpdate({ isFavorite: true })}
