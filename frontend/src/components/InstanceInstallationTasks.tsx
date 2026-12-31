@@ -73,18 +73,18 @@ export function InstanceInstallationTasks({ instances, onCancel }: InstallationT
 
   return (
     <section aria-label="实例安装" className="space-y-2">
-      <h3 className="text-[11px] font-semibold text-slate-600 dark:text-neutral-400">实例安装</h3>
+      <h3 className="text-xs font-semibold text-slate-600 dark:text-neutral-400">实例安装</h3>
       {installations.map(({ instance, status }) => (
         <article key={instance.id} aria-label={`${instance.name} · 实例安装`} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-neutral-800 dark:bg-neutral-950/60 space-y-2">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <h4 className="truncate text-xs font-semibold text-slate-900 dark:text-neutral-100">{instance.name}</h4>
-              <p className="text-[11px] text-slate-600 dark:text-neutral-400">
+              <p className="text-xs text-slate-600 dark:text-neutral-400">
                 Minecraft {instance.mcVersion}{instance.loader !== 'vanilla' ? ` · ${[instance.loader, instance.loaderVersion].filter(Boolean).join(' ')}` : ''}
               </p>
             </div>
             {status.canCancel && (
-              <button type="button" aria-label={`取消安装 ${instance.name}`} onClick={() => onCancel(instance)} className="rounded px-2 py-1 text-[11px] text-rose-700 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-950 cursor-pointer">
+              <button type="button" aria-label={`取消安装 ${instance.name}`} onClick={() => onCancel(instance)} className="rounded px-2 py-1 text-xs text-rose-700 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-950 cursor-pointer">
                 取消安装
               </button>
             )}
@@ -92,12 +92,12 @@ export function InstanceInstallationTasks({ instances, onCancel }: InstallationT
           <p className="text-xs font-medium text-slate-800 dark:text-neutral-200">{status.label}</p>
           {status.progress !== undefined && (
             <div className="space-y-1">
-              <div className="text-[11px] text-slate-600 dark:text-neutral-400">整体安装进度（估算） {status.progress}%</div>
+              <div className="text-xs text-slate-600 dark:text-neutral-400">整体安装进度（估算） {status.progress}%</div>
               <progress aria-label="整体安装进度（估算）" className="block w-full h-1.5 accent-emerald-500" max={100} value={status.progress} />
             </div>
           )}
           {!status.running && instance.installationError && (
-            <p className="text-[11px] break-words text-slate-600 dark:text-neutral-400">{instance.installationError}</p>
+            <p className="text-xs break-words text-slate-600 dark:text-neutral-400">{instance.installationError}</p>
           )}
         </article>
       ))}

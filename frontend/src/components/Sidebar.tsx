@@ -66,10 +66,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200 hover:bg-slate-200/60 dark:hover:bg-neutral-800/60 border border-transparent'
                 }`}
               >
-                <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-neutral-500'}`} />
+                <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-neutral-400'}`} />
                 <span>{item.label}</span>
                 {item.id === 'instances' && instanceCount > 0 && (
-                  <span className="ml-auto text-[11px] font-mono text-slate-500 dark:text-neutral-500 bg-slate-200/80 dark:bg-neutral-800/80 px-1.5 py-0.5 rounded">
+                  <span className="ml-auto text-xs font-mono text-slate-500 dark:text-neutral-400 bg-slate-200/80 dark:bg-neutral-800/80 px-1.5 py-0.5 rounded">
                     {instanceCount}
                   </span>
                 )}
@@ -84,15 +84,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Quick status widget */}
         <div className="p-3 rounded-lg bg-white dark:bg-neutral-950/60 border border-slate-200/80 dark:border-neutral-800/60 text-xs space-y-2 shadow-xs">
           <div className="flex items-center justify-between text-slate-500 dark:text-neutral-400">
-            <span className="text-[11px]">游戏下载偏好</span>
+            <span className="text-xs">游戏下载偏好</span>
             {/* 取值来自后端 SettingsSnapshot.downloadSourceMode；未知时如实显示「未知」。 */}
             <span
-              className={`flex items-center gap-1 text-[11px] font-medium ${
+              className={`flex items-center gap-1 text-xs font-medium ${
                 sourceMode === 'auto' || sourceMode === 'bmclapi'
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : sourceMode === 'official'
                     ? 'text-slate-600 dark:text-neutral-300'
-                    : 'text-slate-400 dark:text-neutral-500'
+                    : 'text-slate-400 dark:text-neutral-400'
               }`}
             >
               <Globe className="w-3 h-3" />
@@ -100,9 +100,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </span>
           </div>
           <div className="flex items-center justify-between text-slate-500 dark:text-neutral-400">
-            <span className="text-[11px]">安全验证</span>
+            <span className="text-xs">安全验证</span>
             {/* P3 起下载产物按官方元数据 SHA-1 校验（D-27），这里展示的是既成事实。 */}
-            <span className="flex items-center gap-1 text-[11px] text-teal-600 dark:text-teal-400 font-medium">
+            <span className="flex items-center gap-1 text-xs text-teal-600 dark:text-teal-400 font-medium">
               <ShieldCheck className="w-3 h-3" /> 文件完整性校验
             </span>
           </div>
@@ -130,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="text-xs font-semibold text-slate-800 dark:text-neutral-200 truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-300 transition-colors">
               {currentAccount.username}
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-neutral-500 truncate flex items-center gap-1">
+            <div className="text-xs text-slate-500 dark:text-neutral-400 truncate flex items-center gap-1">
               <span>{currentAccount.type === 'microsoft' ? '微软正版' : currentAccount.type === 'offline' ? '离线账户' : '第三方皮肤站'}</span>
             </div>
           </div>

@@ -8,12 +8,12 @@ export const DownloadSection: React.FC<SettingsSectionBaseProps> = ({
   onSave,
   saving,
 }) => (
-  <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+  <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
     <div className="flex items-center gap-2.5">
       <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
       <div>
         <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">下载源</h2>
-        <p className="text-[11px] text-slate-500 dark:text-neutral-400">仅影响游戏文件与版本信息；优先使用所选来源，无法获取时回退到官方源。</p>
+        <p className="text-xs text-slate-500 dark:text-neutral-400">仅影响游戏文件与版本信息；优先使用所选来源，无法获取时回退到官方源。</p>
       </div>
     </div>
 
@@ -28,18 +28,18 @@ export const DownloadSection: React.FC<SettingsSectionBaseProps> = ({
           <label key={src.id} className={`flex items-start gap-2 p-3 rounded-xl border cursor-pointer transition-all ${
             settings.downloadSource === src.id
               ? 'bg-emerald-500/15 border-emerald-500/50 ring-1 ring-emerald-500/20'
-              : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+              : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700'
           }`}>
             <input type="radio" name="download-source-mode" checked={settings.downloadSource === src.id}
               onChange={() => onSave({ ...settings, downloadSource: src.id })} className="mt-0.5 accent-emerald-500" />
             <span>
               <span className="block text-xs font-bold text-slate-800 dark:text-neutral-200">{src.name}</span>
-              <span className="block text-[11px] text-slate-500 dark:text-neutral-400 mt-1">{src.desc}</span>
+              <span className="block text-xs text-slate-500 dark:text-neutral-400 mt-1">{src.desc}</span>
             </span>
           </label>
         ))}
       </div>
-      <p className="mt-2 text-[11px] text-slate-500 dark:text-neutral-400">文件仍会校验完整性；选择 BMCLAPI 优先或以自动模式回退到 BMCLAPI 时，版本信息与文件校验也以 BMCLAPI 提供的信息为准。</p>
+      <p className="mt-2 text-xs text-slate-500 dark:text-neutral-400">文件仍会校验完整性；选择 BMCLAPI 优先或以自动模式回退到 BMCLAPI 时，版本信息与文件校验也以 BMCLAPI 提供的信息为准。</p>
     </fieldset>
   </div>
 );

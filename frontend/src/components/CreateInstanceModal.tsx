@@ -118,10 +118,10 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm">
       <form onSubmit={submit} className="w-full max-w-xl max-h-[85vh] overflow-y-auto bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl">
-        <div className="flex justify-between items-center px-6 py-4 border-b border-slate-200 dark:border-neutral-800">
-          <div><h2 className="font-bold">新建 Minecraft 实例</h2><p className="text-xs text-slate-500 mt-1">创建独立游戏目录并安装原版游戏资源</p></div>
+        <div className="flex justify-between items-center px-6 py-4 border-b border-slate-200 dark:border-neutral-700">
+          <div><h2 className="font-bold">新建 Minecraft 实例</h2><p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">创建独立游戏目录并安装原版游戏资源</p></div>
           <button type="button" disabled={saving} onClick={onClose} aria-label="关闭" className="p-2 disabled:opacity-40 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
         <fieldset disabled={saving} className="p-6 space-y-4 disabled:opacity-60">
@@ -130,7 +130,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
           <div className="space-y-1.5">
             <span className="text-xs">Minecraft 版本</span>
             <div className="flex items-center gap-2">
-              <div className={`${field} flex-1 min-w-0 font-mono flex items-center ${version ? 'text-slate-800 dark:text-neutral-200' : 'text-slate-400 dark:text-neutral-500'}`}>
+              <div className={`${field} flex-1 min-w-0 font-mono flex items-center ${version ? 'text-slate-800 dark:text-neutral-200' : 'text-slate-400 dark:text-neutral-400'}`}>
                 <span className="truncate">{version || '未选择版本'}</span>
               </div>
               <button
@@ -147,7 +147,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
           <div className="space-y-2">
             <span className="text-xs">游戏核心 / 模组加载器</span>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              <button type="button" aria-pressed={loaderType === 'vanilla'} onClick={() => { setLoaderType('vanilla'); setLoaderVersion(''); }} className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === 'vanilla' ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}>Vanilla</button>
+              <button type="button" aria-pressed={loaderType === 'vanilla'} onClick={() => { setLoaderType('vanilla'); setLoaderVersion(''); }} className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === 'vanilla' ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-700 text-slate-600 dark:text-neutral-400'}`}>Vanilla</button>
               {MOD_LOADER_OPTIONS
                 .filter((option) => loaderAvailability.statuses[option.value].status !== 'unsupported')
                 .map((option) => {
@@ -157,22 +157,22 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                       type="button"
                       aria-pressed={loaderType === option.value}
                       onClick={() => { setLoaderType(option.value); setLoaderVersion(''); }}
-                      className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === option.value ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}
+                      className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === option.value ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-700 text-slate-600 dark:text-neutral-400'}`}
                     >{option.label}</button>
                   );
                 })}
             </div>
             {version && !loaderAvailability.known && (
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">该 Minecraft 版本尚未包含在构建时的能力快照中；可先选择加载器，再读取官方可用版本。</p>
+              <p className="text-xs text-slate-500 dark:text-neutral-400">该 Minecraft 版本尚未包含在构建时的能力快照中；可先选择加载器，再读取官方可用版本。</p>
             )}
             {version && MOD_LOADER_OPTIONS.some((option) => loaderAvailability.statuses[option.value].status === 'unsupported') && (
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">仅显示该 Minecraft 版本有可用构建的加载器；未列出的加载器暂不支持 Minecraft {version}。</p>
+              <p className="text-xs text-slate-500 dark:text-neutral-400">仅显示该 Minecraft 版本有可用构建的加载器；未列出的加载器暂不支持 Minecraft {version}。</p>
             )}
             {loaderType !== 'vanilla' && (
-              <div className="rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 p-3 space-y-2 text-xs">
+              <div className="rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 p-3 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold">{MOD_LOADER_OPTIONS.find((item) => item.value === loaderType)?.label} 版本</span>
-                  {loaderCatalog.loading && <span className="text-slate-500">正在读取官方版本…</span>}
+                  {loaderCatalog.loading && <span className="text-slate-500 dark:text-neutral-400">正在读取官方版本…</span>}
                 </div>
                 {loaderCatalogError ? (
                   <div role="alert" className="flex items-start gap-2 text-rose-500">
@@ -197,9 +197,9 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                     placeholder={loaderCatalog.loading ? '正在加载…' : '请选择加载器版本'}
                   />
                 )}
-                <p className="text-slate-500">该版本将使用官方文件安装。</p>
+                <p className="text-slate-500 dark:text-neutral-400">该版本将使用官方文件安装。</p>
                 {loaderCatalog.data?.sourceProvider && (
-                  <p className="text-slate-500">加载器版本列表来源：{loaderCatalog.data.sourceProvider === 'bmclapi' ? 'BMCLAPI' : '官方源'}</p>
+                  <p className="text-slate-500 dark:text-neutral-400">加载器版本列表来源：{loaderCatalog.data.sourceProvider === 'bmclapi' ? 'BMCLAPI' : '官方源'}</p>
                 )}
               </div>
             )}
@@ -216,7 +216,24 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
             />
           </div>
 
-          <label className="block text-xs space-y-1.5"><span>图标</span><select value={icon} onChange={e => setIcon(e.target.value)} className={field}>{['🟩', '💎', '⚡', '⚙️', '🔮', '🌲', '🚀', '⭐'].map(value => <option key={value}>{value}</option>)}</select></label>
+          <div className="space-y-1.5">
+            <span className="text-xs">图标</span>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="实例图标">
+              {['🟩', '💎', '⚡', '⚙️', '🔮', '🌲', '🚀', '⭐'].map(value => (
+                <button
+                  key={value}
+                  type="button"
+                  disabled={saving}
+                  aria-label={`选择图标 ${value}`}
+                  aria-pressed={icon === value}
+                  onClick={() => setIcon(value)}
+                  className={`w-9 h-9 rounded-lg border text-lg flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 ${icon === value ? 'border-emerald-500 bg-emerald-500/15 ring-1 ring-emerald-500/40' : 'border-slate-300 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950 hover:border-emerald-500/50'}`}
+                >
+                  {value}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="space-y-2">
             <span className="text-xs">最大内存</span>
             <div className="flex gap-2">
@@ -225,10 +242,10 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
             </div>
             {memoryMode === 'custom' && <label className="block text-xs space-y-1.5"><span>最大内存（MB）</span><input type="number" required min={512} max={1048576} step={256} value={memoryMb} onChange={e => setMemoryMb(Number(e.target.value))} className={field} /></label>}
           </div>
-          <p className="text-xs text-slate-500">安装将下载客户端、当前平台依赖库和资源文件；下载线路遵循启动器设置。进度与失败信息会保存在实例列表中。</p>
+          <p className="text-xs text-slate-500 dark:text-neutral-400">安装将下载客户端、当前平台依赖库和资源文件；下载线路遵循启动器设置。进度与失败信息会保存在实例列表中。</p>
         </fieldset>
         {error && <div role="alert" className="px-6 pb-4 flex gap-2 text-xs text-rose-500"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
-        <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-800 flex justify-end gap-3">
+        <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-700 flex justify-end gap-3">
           <button type="button" disabled={saving} onClick={onClose} className="text-xs px-3 py-2 cursor-pointer">取消</button>
           <button type="submit" disabled={saving || !canSubmit} className="px-4 py-2 rounded-lg bg-emerald-500 text-neutral-950 font-bold text-xs flex gap-2 items-center disabled:opacity-40 cursor-pointer"><Download className="w-4 h-4" />{saving ? '正在创建…' : '创建并安装'}</button>
         </div>

@@ -71,7 +71,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
         aria-describedby={messageId}
         className="w-full max-w-sm bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl overflow-hidden"
       >
-        <div className="px-5 py-4 flex items-start justify-between gap-3 border-b border-slate-200 dark:border-neutral-800">
+        <div className="px-5 py-4 flex items-start justify-between gap-3 border-b border-slate-200 dark:border-neutral-700">
           <div className="flex items-start gap-3">
             <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
               danger

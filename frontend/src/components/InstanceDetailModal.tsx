@@ -88,21 +88,21 @@ const ContentSourceBadges: React.FC<{ item: ContentItem }> = ({ item }) => {
       : 'text-slate-600 dark:text-neutral-300 bg-slate-500/10 border-slate-400/30'
   return (
     <>
-      <span title={`内容来源：${originLabel}`} className={`text-[10px] font-semibold border px-1.5 py-0.5 rounded ${originClass}`}>
+      <span title={`内容来源：${originLabel}`} className={`text-[11px] font-semibold border px-1.5 py-0.5 rounded ${originClass}`}>
         {originLabel}
       </span>
       {item.status === 'modified' && (
-        <span title="文件内容与安装时不一致（大小变化）" className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
+        <span title="文件内容与安装时不一致（大小变化）" className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
           已修改
         </span>
       )}
       {item.status === 'damaged' && (
-        <span title="文件可能已损坏或无法读取，建议重新安装" className="text-[10px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-500/10 border border-rose-500/30 px-1.5 py-0.5 rounded">
+        <span title="文件可能已损坏或无法读取，建议重新安装" className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-500/10 border border-rose-500/30 px-1.5 py-0.5 rounded">
           文件损坏
         </span>
       )}
       {(item.status === 'unrecognized' || (origin === 'imported' && !item.projectId)) && (
-        <span title="尚未识别来源，可点击“识别本地内容”" className="text-[10px] font-semibold text-slate-600 dark:text-neutral-300 bg-slate-500/10 border border-slate-400/30 px-1.5 py-0.5 rounded">
+        <span title="尚未识别来源，可点击“识别本地内容”" className="text-[11px] font-semibold text-slate-600 dark:text-neutral-300 bg-slate-500/10 border border-slate-400/30 px-1.5 py-0.5 rounded">
           未识别
         </span>
       )}
@@ -124,9 +124,9 @@ const ModeToggle: React.FC<{ active: boolean; onClick: () => void; label: string
   <button
     type="button"
     onClick={onClick}
-    className={`px-2 py-1 rounded-md text-[11px] transition-colors cursor-pointer ${
+    className={`px-2 py-1 rounded-md text-xs transition-colors cursor-pointer ${
       active
-        ? 'bg-emerald-600 text-white'
+        ? 'bg-emerald-500 text-neutral-950'
         : 'bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 hover:bg-slate-200 dark:hover:bg-neutral-700'
     }`}
   >
@@ -684,16 +684,16 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="w-full max-w-4xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden" role="dialog" aria-modal="true" aria-label={`实例详情：${instance.name}`}>
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/70">
+        <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-700 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/70">
           <div className="flex items-center gap-3">
             <span className="text-3xl p-1.5 bg-slate-100 dark:bg-neutral-800 rounded-xl border border-slate-200 dark:border-neutral-700">{instance.icon}</span>
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-slate-900 dark:text-neutral-100">{instance.name}</h2>
-                <span className="text-[10px] font-mono uppercase bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded font-bold">
+                <span className="text-[11px] font-mono uppercase bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded font-bold">
                   {loaderDisplayName(currentLoader)}{currentLoader !== 'vanilla' && loaderVersion ? ` ${loaderVersion}` : ''}
                 </span>
-                <span className="text-[10px] bg-slate-200 dark:bg-neutral-800 text-slate-700 dark:text-neutral-400 px-2 py-0.5 rounded font-medium">
+                <span className="text-[11px] bg-slate-200 dark:bg-neutral-800 text-slate-700 dark:text-neutral-400 px-2 py-0.5 rounded font-medium">
                   分组: {partitionName}
                 </span>
               </div>
@@ -722,7 +722,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex items-center gap-1 px-6 border-b border-slate-200 dark:border-neutral-800 bg-slate-100/60 dark:bg-neutral-950/40 text-xs font-medium overflow-x-auto">
+        <div className="flex items-center gap-1 px-6 border-b border-slate-200 dark:border-neutral-700 bg-slate-100/60 dark:bg-neutral-950/40 text-xs font-medium overflow-x-auto">
           {[
             { id: 'loaders' as const, label: `加载器 (${currentLoader === 'vanilla' ? '原版' : currentLoader.toUpperCase()})`, icon: Layers },
             { id: 'mods' as const, label: `模组管理 (${modsList.length})`, icon: Package },
@@ -752,7 +752,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                     : 'border-transparent text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200'
                 }`}
               >
-                <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-neutral-500'}`} />
+                <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-neutral-400'}`} />
                 <span>{tab.label}</span>
               </button>
             );
@@ -801,11 +801,11 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
           {activeTab === 'loaders' && (
             <div className="space-y-5">
               {/* 核心资源校验与修复：文件损坏时不必重装整个版本 */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-2">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <div className="space-y-0.5">
                     <p className="text-xs font-semibold text-slate-700 dark:text-neutral-300">核心资源校验</p>
-                    <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+                    <p className="text-xs text-slate-500 dark:text-neutral-400">
                       逐文件校验并补齐缺失或损坏的依赖库、资源与原生库；不会改动存档与模组。
                     </p>
                   </div>
@@ -814,7 +814,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                       type="button"
                       onClick={handleVerifyAndRepair}
                       disabled={repairBusy || running}
-                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs transition-colors cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 disabled:cursor-not-allowed text-neutral-950 text-xs transition-colors cursor-pointer"
                     >
                       {repairBusy ? '处理中…' : '校验并修复'}
                     </button>
@@ -832,7 +832,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   </div>
                 </div>
                 {repairMessage && (
-                  <p className="text-[11px] text-slate-600 dark:text-neutral-400">{repairMessage}</p>
+                  <p className="text-xs text-slate-600 dark:text-neutral-400">{repairMessage}</p>
                 )}
               </div>
 
@@ -842,10 +842,10 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   <span>{loaderActionError}</span>
                 </div>
               )}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-4">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-4">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <span className="text-[11px] text-slate-500 dark:text-neutral-500 block uppercase tracking-wider font-semibold">
+                    <span className="text-xs text-slate-500 dark:text-neutral-400 block uppercase tracking-wider font-semibold">
                       当前已安装的核心模组加载器
                     </span>
                     <div className="flex items-center gap-2.5 mt-1">
@@ -958,7 +958,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 </div>
               )}
 
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/40 border border-slate-200 dark:border-neutral-800 text-xs text-slate-600 dark:text-neutral-400 space-y-2">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/40 border border-slate-200 dark:border-neutral-700 text-xs text-slate-600 dark:text-neutral-400 space-y-2">
                 <p className="font-semibold text-slate-800 dark:text-neutral-200">关于加载器版本</p>
                 <p>安装与更新需要联网下载所需文件；Forge/NeoForge 会执行官方安装器。</p>
                 <p>Fabric/Quilt 的加载器版本独立于游戏版本；Forge/NeoForge 的候选版本按游戏版本筛选。</p>
@@ -978,27 +978,27 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                     onChange={(e) => setModSearch(e.target.value)}
                     placeholder="过滤模组名称、文件名或作者..."
                     aria-label="过滤模组"
-                    className="px-3 py-1.5 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500 w-56"
+                    className="px-3 py-1.5 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500 w-56"
                   />
-                  <div className="flex items-center gap-1 bg-slate-100 dark:bg-neutral-950 p-0.5 rounded-lg border border-slate-200 dark:border-neutral-800">
+                  <div className="flex items-center gap-1 bg-slate-100 dark:bg-neutral-950 p-0.5 rounded-lg border border-slate-200 dark:border-neutral-700">
                     <button
                       type="button"
                       onClick={() => setModFilter('all')}
-                      className={`px-2 py-1 rounded text-[11px] cursor-pointer transition-colors ${modFilter === 'all' ? 'bg-white dark:bg-neutral-800 text-slate-900 dark:text-white font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
+                      className={`px-2 py-1 rounded text-xs cursor-pointer transition-colors ${modFilter === 'all' ? 'bg-white dark:bg-neutral-800 text-slate-900 dark:text-white font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
                     >
                       全部 ({modsList.length})
                     </button>
                     <button
                       type="button"
                       onClick={() => setModFilter('enabled')}
-                      className={`px-2 py-1 rounded text-[11px] cursor-pointer transition-colors ${modFilter === 'enabled' ? 'bg-white dark:bg-neutral-800 text-slate-900 dark:text-white font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
+                      className={`px-2 py-1 rounded text-xs cursor-pointer transition-colors ${modFilter === 'enabled' ? 'bg-white dark:bg-neutral-800 text-slate-900 dark:text-white font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
                     >
                       已启用 ({modsList.filter(m => m.enabled).length})
                     </button>
                     <button
                       type="button"
                       onClick={() => setModFilter('disabled')}
-                      className={`px-2 py-1 rounded text-[11px] cursor-pointer transition-colors ${modFilter === 'disabled' ? 'bg-white dark:bg-neutral-800 text-slate-900 dark:text-white font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
+                      className={`px-2 py-1 rounded text-xs cursor-pointer transition-colors ${modFilter === 'disabled' ? 'bg-white dark:bg-neutral-800 text-slate-900 dark:text-white font-bold shadow-xs' : 'text-slate-500 dark:text-neutral-400'}`}
                     >
                       已停用 ({modsList.filter(m => !m.enabled).length})
                     </button>
@@ -1034,7 +1034,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
               </div>
 
               {contentActionPending === 'mods-bulk' && (
-                <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-neutral-400">
+                <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-neutral-400">
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                   <span>正在批量更新模组状态…</span>
                 </div>
@@ -1042,9 +1042,9 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
               {modsList.length === 0 && !contentLoading ? (
                 <div className="text-center py-12 px-4">
-                  <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-xl mx-auto mb-3">🧩</div>
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 flex items-center justify-center text-xl mx-auto mb-3">🧩</div>
                   <p className="text-xs font-semibold text-slate-600 dark:text-neutral-300">这个实例还没有模组</p>
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1 max-w-md mx-auto leading-relaxed">
+                  <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 max-w-md mx-auto leading-relaxed">
                     可在模组工坊一键安装，或把模组文件放进实例文件夹后回来查看。
                   </p>
                   <button
@@ -1056,7 +1056,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   </button>
                 </div>
               ) : filteredMods.length === 0 && !contentLoading ? (
-                <div className="text-center py-12 text-xs text-slate-400 dark:text-neutral-600">
+                <div className="text-center py-12 text-xs text-slate-400 dark:text-neutral-400">
                   未找到匹配的模组文件
                 </div>
               ) : (
@@ -1068,7 +1068,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                         key={mod.id}
                         className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-colors ${
                           mod.enabled
-                            ? 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800'
+                            ? 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-700'
                             : 'bg-slate-100/50 dark:bg-neutral-950/20 border-slate-200/60 dark:border-neutral-800/40 opacity-60'
                         }`}
                       >
@@ -1077,25 +1077,25 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-xs font-bold text-slate-900 dark:text-neutral-200 break-all">{mod.name}</span>
-                              <span className="text-[10px] font-mono text-slate-600 dark:text-neutral-400 bg-slate-200 dark:bg-neutral-800 px-1.5 py-0.5 rounded">
+                              <span className="text-[11px] font-mono text-slate-600 dark:text-neutral-400 bg-slate-200 dark:bg-neutral-800 px-1.5 py-0.5 rounded">
                                 {mod.version ? `v${mod.version}` : '版本信息不完整'}
                               </span>
                               {mod.source === 'modrinth' && (
-                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
                                   Modrinth
                                 </span>
                               )}
                               <ContentSourceBadges item={mod} />
                               {pending && (
-                                <span className="text-[10px] text-slate-500 dark:text-neutral-400 flex items-center gap-1">
+                                <span className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1">
                                   <RefreshCw className="w-3 h-3 animate-spin" /> 处理中…
                                 </span>
                               )}
                             </div>
                             {mod.description && (
-                              <p className="text-[11px] text-slate-600 dark:text-neutral-400 mt-1 line-clamp-2 leading-relaxed">{mod.description}</p>
+                              <p className="text-xs text-slate-600 dark:text-neutral-400 mt-1 line-clamp-2 leading-relaxed">{mod.description}</p>
                             )}
-                            <div className="text-[11px] text-slate-500 dark:text-neutral-500 font-mono truncate mt-0.5">
+                            <div className="text-xs text-slate-500 dark:text-neutral-400 font-mono truncate mt-0.5">
                               {mod.fileName} · {formatContentBytes(mod.sizeBytes)}{mod.author ? ` · 作者 ${mod.author}` : ''}
                             </div>
                           </div>
@@ -1118,7 +1118,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                             type="button"
                             onClick={() => requestRemoveContent('mod', mod)}
                             disabled={contentBusy}
-                            className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="p-1.5 text-slate-400 dark:text-neutral-400 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             title="移入实例回收站"
                             aria-label={`移除模组 ${mod.name}`}
                           >
@@ -1151,15 +1151,15 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 </button>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-600 dark:text-neutral-400 leading-relaxed">
+              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
                 启用后会写入游戏配置（同一时间只生效一个光影包）；需要 Iris 或 OptiFine 加载器在游戏内渲染。压缩包结构不正确时会标记为无效，仍可删除。
               </div>
 
               {shaderList.length === 0 && !contentLoading ? (
                 <div className="text-center py-12 px-4">
-                  <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-xl mx-auto mb-3">🌅</div>
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 flex items-center justify-center text-xl mx-auto mb-3">🌅</div>
                   <p className="text-xs font-semibold text-slate-600 dark:text-neutral-300">还没有光影包</p>
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1">可从模组工坊安装，或把光影压缩包放进实例文件夹后刷新。</p>
+                  <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">可从模组工坊安装，或把光影压缩包放进实例文件夹后刷新。</p>
                 </div>
               ) : shaderList.length > 0 && (
                 <div className="space-y-2.5">
@@ -1172,31 +1172,31 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                         className={`p-3.5 rounded-xl border flex items-center justify-between gap-4 transition-all ${
                           shader.enabled
                             ? 'bg-emerald-500/5 dark:bg-neutral-950/80 border-emerald-500/50 ring-1 ring-emerald-500/20'
-                            : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800'
+                            : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-700'
                         }`}
                       >
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-xs font-bold text-slate-900 dark:text-neutral-200 break-all">{shader.name}</span>
                             {shader.enabled && (
-                              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
+                              <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded">
                                 当前生效
                               </span>
                             )}
                             {invalid && (
-                              <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
+                              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
                                 结构无效
                               </span>
                             )}
                             {shader.source === 'modrinth' && (
-                              <span className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/10 border border-sky-500/30 px-1.5 py-0.5 rounded">
+                              <span className="text-[11px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-500/10 border border-sky-500/30 px-1.5 py-0.5 rounded">
                                 Modrinth{shader.version ? ` · v${shader.version}` : ''}
                               </span>
                             )}
                             <ContentSourceBadges item={shader} />
                           </div>
-                          <p className="text-[11px] text-slate-600 dark:text-neutral-400 mt-1">{shader.description || '本地光影包'}</p>
-                          <div className="text-[10px] text-slate-400 dark:text-neutral-500 font-mono mt-0.5">
+                          <p className="text-xs text-slate-600 dark:text-neutral-400 mt-1">{shader.description || '本地光影包'}</p>
+                          <div className="text-[11px] text-slate-400 dark:text-neutral-400 font-mono mt-0.5">
                             {shader.fileName} · {formatContentBytes(shader.sizeBytes)}{pending ? ' · 处理中…' : ''}
                           </div>
                         </div>
@@ -1219,7 +1219,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                             type="button"
                             onClick={() => requestRemoveContent('shader', shader)}
                             disabled={contentBusy}
-                            className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="p-1.5 text-slate-400 dark:text-neutral-400 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             title="移入实例回收站"
                             aria-label={`移除光影包 ${shader.name}`}
                           >
@@ -1252,15 +1252,15 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 </button>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-600 dark:text-neutral-400 leading-relaxed">
+              <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
                 启用状态与顺序写入实例的 <code className="font-mono">options.txt</code> 中 <code className="font-mono">resourcePacks</code> 列表。列表顶部优先级最高，会优先覆盖下层资源；只有已启用的资源包可以调整顺序。
               </div>
 
               {resourcePackList.length === 0 && !contentLoading ? (
                 <div className="text-center py-12 px-4">
-                  <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-xl mx-auto mb-3">🎨</div>
+                  <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 flex items-center justify-center text-xl mx-auto mb-3">🎨</div>
                   <p className="text-xs font-semibold text-slate-600 dark:text-neutral-300">还没有资源包</p>
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1">可从模组工坊从 Modrinth 安装，或把资源包 .zip / 文件夹放入 resourcepacks/。</p>
+                  <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">可从模组工坊从 Modrinth 安装，或把资源包 .zip / 文件夹放入 resourcepacks/。</p>
                 </div>
               ) : resourcePackList.length > 0 && (
                 <div className="space-y-2">
@@ -1307,28 +1307,28 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-xs font-bold text-slate-900 dark:text-neutral-200 break-all">{pack.name}</span>
                               {isEnabled ? (
-                                <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 rounded">
                                   优先级 #{pack.priority}
                                 </span>
                               ) : (
-                                <span className="text-[10px] font-mono bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-500 px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] font-mono bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-400 px-1.5 py-0.5 rounded">
                                   已停用
                                 </span>
                               )}
                               {pack.source === 'modrinth' && (
-                                <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
                                   Modrinth{pack.version ? ` · v${pack.version}` : ''}
                                 </span>
                               )}
                               <ContentSourceBadges item={pack} />
                               {(pending || moving) && (
-                                <span className="text-[10px] text-slate-500 dark:text-neutral-400 flex items-center gap-1">
+                                <span className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1">
                                   <RefreshCw className="w-3 h-3 animate-spin" /> 处理中…
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{pack.description || '本地资源包'}</p>
-                            <div className="text-[10px] text-slate-400 dark:text-neutral-500 font-mono mt-0.5 truncate">
+                            <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{pack.description || '本地资源包'}</p>
+                            <div className="text-[11px] text-slate-400 dark:text-neutral-400 font-mono mt-0.5 truncate">
                               {pack.fileName} · {formatContentBytes(pack.sizeBytes)}
                             </div>
                           </div>
@@ -1351,7 +1351,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                             type="button"
                             onClick={() => requestRemoveContent('resourcepack', pack)}
                             disabled={contentBusy}
-                            className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            className="p-1.5 text-slate-400 dark:text-neutral-400 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             title="移入实例回收站"
                             aria-label={`移除资源包 ${pack.name}`}
                           >
@@ -1369,12 +1369,12 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
           {/* TAB 5: INSTANCE SETTINGS & JAVA RUNTIME */}
           {activeTab === 'patch' && (
             <div className="space-y-5">
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-1.5">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-1.5">
                 <p className="text-xs font-semibold text-slate-700 dark:text-neutral-300">版本声明覆盖</p>
-                <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+                <p className="text-xs text-slate-500 dark:text-neutral-400">
                   这里可以自定义该版本的启动参数，不会重装或修复文件。保存前会自动校验，格式错误不会写入。
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-neutral-500">
+                <p className="text-xs text-slate-500 dark:text-neutral-400">
                   当前版本：<span className="font-mono">{patchVersionId || '未安装'}</span>
                   {patchExists ? '（已有覆盖）' : '（无覆盖）'}
                 </p>
@@ -1388,14 +1388,14 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
               )}
 
               {patchBusy && !patchLoaded ? (
-                <p className="text-xs text-slate-500">正在读取…</p>
+                <p className="text-xs text-slate-500 dark:text-neutral-400">正在读取…</p>
               ) : patchExists || patchContent ? (
                 <>
                   <textarea
                     value={patchContent}
                     onChange={(e) => setPatchContent(e.target.value)}
                     spellCheck={false}
-                    className="w-full h-64 px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono text-[11px] leading-relaxed"
+                    className="w-full h-64 px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 font-mono text-xs leading-relaxed"
                     placeholder={`{\n  "id": "${patchVersionId}"\n}`}
                   />
                   <div className="flex items-center gap-2">
@@ -1403,7 +1403,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                       type="button"
                       onClick={handleSavePatch}
                       disabled={patchBusy}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold transition-colors cursor-pointer"
+                      className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-neutral-950 text-xs font-semibold transition-colors cursor-pointer"
                     >
                       {patchBusy ? '处理中…' : '保存覆盖'}
                     </button>
@@ -1423,7 +1423,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 <button
                   type="button"
                   onClick={handleCreatePatch}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 text-xs font-semibold transition-colors cursor-pointer"
                 >
                   创建覆盖
                 </button>
@@ -1434,11 +1434,11 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
           {activeTab === 'settings' && (
             <div className="space-y-5">
               <p className="text-xs text-slate-500 dark:text-neutral-400">这里保存实例名称、分组、Java、内存与 JVM 等独立配置；加载器、模组、光影包与资源包请使用上方对应页签管理。</p>
-              <label className="block text-xs space-y-2"><span>实例名称</span><input required maxLength={80} value={name} onChange={e => setName(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800" /></label>
-              <label className="block text-xs space-y-2"><span>说明</span><textarea maxLength={4096} value={description} onChange={e => setDescription(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800" /></label>
+              <label className="block text-xs space-y-2"><span>实例名称</span><input required maxLength={80} value={name} onChange={e => setName(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600" /></label>
+              <label className="block text-xs space-y-2"><span>说明</span><textarea maxLength={4096} value={description} onChange={e => setDescription(e.target.value)} className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600" /></label>
               <label className="flex gap-2 text-xs items-center"><input type="checkbox" checked={favorite} onChange={e => setFavorite(e.target.checked)} />收藏此实例</label>
               {/* Partition / Grouping */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-2">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-2">
                 <label className="text-xs font-semibold text-slate-800 dark:text-neutral-200 block">
                   实例分组
                 </label>
@@ -1453,12 +1453,12 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   ariaLabel="实例分组"
                   placeholder={defaultGroup || '选择分组'}
                 />
-                <p className="text-[11px] text-slate-500 dark:text-neutral-500">
+                <p className="text-xs text-slate-500 dark:text-neutral-400">
                   分组在版本实例页的「分组管理」中创建和删除。
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-2">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <label className="text-xs font-semibold text-slate-800 dark:text-neutral-200">
                     实例专属 Java
@@ -1483,7 +1483,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 </div>
 
                 {javaMode === 'global' && (
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+                  <p className="text-xs text-slate-500 dark:text-neutral-400">
                     按版本要求的 Java 版本自动匹配运行时；没有匹配项时使用设置页选择的 Java。
                   </p>
                 )}
@@ -1511,7 +1511,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                         readOnly
                         value={selectedJavaPath ? '已选择 java 可执行文件' : ''}
                         placeholder="尚未选择 java 可执行文件"
-                        className="flex-1 px-3 py-2 rounded-lg bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 text-xs text-slate-700 dark:text-neutral-300"
+                        className="flex-1 px-3 py-2 rounded-lg bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 text-xs text-slate-700 dark:text-neutral-300"
                       />
                       <button
                         type="button"
@@ -1522,7 +1522,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                         {javaPickBusy ? '选择中…' : '选择…'}
                       </button>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-neutral-500">
+                    <p className="text-xs text-slate-500 dark:text-neutral-400">
                       只记录所选文件的位置，启动时会自动使用该 Java。
                       {javaPickError && <span className="text-rose-500"> {javaPickError}</span>}
                     </p>
@@ -1530,7 +1530,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 )}
               </div>
 
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-2">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <label className="text-xs font-semibold text-slate-800 dark:text-neutral-200">
                     旧版 LWJGL2 ARM 适配
@@ -1553,13 +1553,13 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                     />
                   </div>
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+                <p className="text-xs text-slate-500 dark:text-neutral-400">
                   仅对 1.12.2 及更早的 LWJGL2 生效；适配库放在独立目录，不修改实例 core。若实例运行库由其他方案接管可在此关闭。
                 </p>
               </div>
 
               {/* Dedicated RAM Allocation */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-3">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300">
                     内存分配
@@ -1578,13 +1578,13 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   </div>
                 </div>
                 {memoryMode === 'global' ? (
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+                  <p className="text-xs text-slate-500 dark:text-neutral-400">
                     使用全局设置中的最大内存。切换为自定义可为该实例单独分配。
                   </p>
                 ) : (
                   <>
                     <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-slate-500 dark:text-neutral-400">此实例专属内存</span>
+                      <span className="text-xs text-slate-500 dark:text-neutral-400">此实例专属内存</span>
                       <div className="flex items-center gap-2">
                         <input
                           type="number"
@@ -1601,7 +1601,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                           }}
                           className="w-28 px-2 py-1 rounded-lg bg-white dark:bg-neutral-900 border border-slate-300 dark:border-neutral-700 font-mono text-xs text-slate-800 dark:text-neutral-200"
                         />
-                        <span className="font-mono text-[11px] text-slate-500 dark:text-neutral-400">MB ({(memoryMb / 1024).toFixed(1)} GB)</span>
+                        <span className="font-mono text-xs text-slate-500 dark:text-neutral-400">MB ({(memoryMb / 1024).toFixed(1)} GB)</span>
                       </div>
                     </div>
                     <input
@@ -1622,7 +1622,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
               </div>
 
               {/* Custom JVM Args */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-2">
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300">
                     JVM 启动参数
@@ -1641,7 +1641,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   </div>
                 </div>
                 {jvmMode === 'global' ? (
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+                  <p className="text-xs text-slate-500 dark:text-neutral-400">
                     不添加额外的 JVM 参数，使用设置页配置的全局 JVM 预设；切换为自定义可为该实例追加参数。
                   </p>
                 ) : (
@@ -1650,7 +1650,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                     onChange={(e) => setJvmArgs(e.target.value)}
                     rows={2}
                     placeholder="留空表示不加任何额外参数"
-                    className="w-full p-2.5 bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs font-mono text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
+                    className="w-full p-2.5 bg-white dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 rounded-lg text-xs font-mono text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
                   />
                 )}
               </div>
@@ -1660,7 +1660,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/70">
+        <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-700 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/70">
           <div className="text-xs">
             {saveError && <p role="alert" className="text-rose-500">{saveError}</p>}
             {notification && (
@@ -1694,7 +1694,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
       {loaderInstallOpen && (
         <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
           <div className="w-full max-w-md bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-neutral-800">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-neutral-700">
               <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-2">
                 <Layers className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
                 <span>安装 / 更换模组加载器</span>
@@ -1723,7 +1723,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                           className={`p-2.5 rounded-lg text-xs font-bold text-left transition-all cursor-pointer ${
                             newLoaderType === option.value
                               ? 'bg-emerald-500/20 border border-emerald-500 dark:border-emerald-400 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
+                              : 'bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
                           } disabled:opacity-40 disabled:cursor-not-allowed`}
                         >
                           {option.label}
@@ -1732,12 +1732,12 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                     })}
                 </div>
                 {!loaderAvailability.known && (
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1.5">
+                  <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1.5">
                     该 Minecraft 版本尚未包含在构建时的能力快照中；可先选择加载器，再读取官方可用版本。
                   </p>
                 )}
                 {MOD_LOADER_OPTIONS.some((option) => loaderAvailability.statuses[option.value].status === 'unsupported') && (
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1.5">
+                  <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1.5">
                     仅显示该 Minecraft 版本有可用构建的加载器；未列出的加载器暂不支持 Minecraft {instance.mcVersion}。
                     {currentModLoader && loaderAvailability.statuses[currentModLoader].status === 'unsupported'
                       ? ` 当前加载器 ${loaderDisplayName(currentLoader)} 不受支持，可卸载后回退原版。`
@@ -1745,7 +1745,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                   </p>
                 )}
                 {MOD_LOADER_OPTIONS.every((option) => loaderAvailability.statuses[option.value].status === 'unsupported') && (
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1.5">该 Minecraft 版本暂无受支持的模组加载器；关闭此面板后可卸载当前加载器回退原版。</p>
+                  <p className="text-xs text-amber-700 dark:text-amber-300 mt-1.5">该 Minecraft 版本暂无受支持的模组加载器；关闭此面板后可卸载当前加载器回退原版。</p>
                 )}
               </div>
 
@@ -1779,7 +1779,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 )}
               </div>
 
-              <div className="p-3 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-600 dark:text-neutral-400">
+              <div className="p-3 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-xs text-slate-600 dark:text-neutral-400">
                 将基于 Minecraft {instance.mcVersion} 下载并安装对应加载器。Forge/NeoForge 需要可用的 Java 来运行官方安装器；新版本安装成功前不会删除当前加载器。
               </div>
 

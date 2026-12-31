@@ -106,14 +106,33 @@ export default function App() {
 // 若用「非终态即活动」会把空状态误判为运行中，导致运行终端绿点常亮闪烁。
   const launchActive = isLaunchActiveState(launchProcess.status?.state);
 
+  // 主题偏好支持 system：系统配色变化时实时更新，实际深浅色与持久化偏好分开保存。
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  );
+  const effectiveTheme: 'dark' | 'light' = settings.theme === 'system'
+    ? (systemPrefersDark ? 'dark' : 'light')
+    : settings.theme;
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncSystemTheme = () => setSystemPrefersDark(media.matches);
+    syncSystemTheme();
+    media.addEventListener('change', syncSystemTheme);
+    return () => media.removeEventListener('change', syncSystemTheme);
+  }, []);
+
   // Synchronize documentElement class for Tailwind CSS v4 dark variant
   useEffect(() => {
-    if (settings.theme === 'dark') {
+    if (effectiveTheme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
     }
-  }, [settings.theme]);
+  }, [effectiveTheme]);
 
   // 下载任务改为真实数据：列表来自后端 DownloadService，进度由事件驱动刷新。
   const downloadTasksState = useDownloadTasks();
@@ -240,7 +259,7 @@ export default function App() {
   };
 
   const handleToggleTheme = async () => {
-    const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
+    const nextTheme = effectiveTheme === 'dark' ? 'light' : 'dark';
     const ok = await launcherSettings.updateSettings({ ...settings, theme: nextTheme });
     if (!ok) {
       showToast('主题切换失败，已恢复原主题', 'error');
@@ -795,7 +814,7 @@ export default function App() {
   };
 
   return (
-    <div className="w-screen h-screen bg-slate-100 dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 flex flex-col overflow-hidden font-sans select-none transition-colors duration-200">
+    <div className="w-screen h-screen bg-slate-100 dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 flex flex-col overflow-hidden font-sans transition-colors duration-200">
       {/* Desktop Window Frame TitleBar */}
       <TitleBar
         currentInstance={currentInstance}
@@ -807,7 +826,7 @@ export default function App() {
         onOpenJavaManager={() => openJavaManager()}
         onToggleMaximize={() => setIsMaximized(!isMaximized)}
         isMaximized={isMaximized}
-        theme={settings.theme}
+        theme={effectiveTheme}
         onToggleTheme={handleToggleTheme}
         appVersion={appRuntime.appInfo?.appVersion}
         globalMemoryMb={settings.maxMemoryMb}
@@ -827,11 +846,11 @@ export default function App() {
 
         {/* Dynamic Main View */}
         <main className="flex-1 flex flex-col overflow-hidden relative bg-slate-100 dark:bg-neutral-950">
-          {instancesState.error && <div role="alert" className="px-6 py-3 text-xs text-rose-600 bg-rose-500/10">实例服务：{instancesState.error}<button onClick={() => { void instancesState.reload(); }} className="ml-3 underline">重试</button></div>}
+          {instancesState.error && <div role="alert" className="px-6 py-3 text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10">实例服务：{instancesState.error}<button onClick={() => { void instancesState.reload(); }} className="ml-3 underline">重试</button></div>}
           {!currentInstance && ['launch', 'mods', 'console'].includes(currentTab) && (
             <div className="flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center">
               <h2 className="font-bold text-lg">{instancesState.loading ? '正在读取实例…' : '创建你的第一个 Minecraft 实例'}</h2>
-              <p className="text-sm text-slate-500">原版游戏资源会安装到独立目录，实例配置会自动保存。</p>
+              <p className="text-sm text-slate-500 dark:text-neutral-400">原版游戏资源会安装到独立目录，实例配置会自动保存。</p>
               <button disabled={instancesState.loading || !!instancesState.error} onClick={() => setCreateModalOpen(true)} className="px-5 py-2 rounded-lg bg-emerald-500 text-neutral-950 text-sm font-bold disabled:opacity-40">新建实例</button>
             </div>
           )}

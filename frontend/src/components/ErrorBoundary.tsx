@@ -57,7 +57,7 @@ export class ErrorBoundary extends React.Component<React.PropsWithChildren, Erro
     }
     return (
       <div className="w-screen h-screen flex items-center justify-center p-6 bg-slate-100 dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 font-sans">
-        <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 shadow-xl space-y-4">
+        <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-xl space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-600 dark:text-rose-400 text-lg font-bold">
               !
@@ -70,7 +70,7 @@ export class ErrorBoundary extends React.Component<React.PropsWithChildren, Erro
             </div>
           </div>
 
-          <details className="rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 p-3 text-[11px] text-slate-600 dark:text-neutral-400">
+          <details className="rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 p-3 text-xs text-slate-600 dark:text-neutral-400">
             <summary className="cursor-pointer select-none font-semibold">诊断信息</summary>
             <pre className="mt-2 max-h-40 overflow-auto leading-relaxed text-rose-600 dark:text-rose-400 whitespace-pre-wrap break-words font-mono">
               {error.stack || error.message || String(error)}

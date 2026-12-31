@@ -216,4 +216,15 @@ describe('SettingsView 真实能力与未持久化提示', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '绑定本地 Java' })).toBeNull())
     expect(screen.getByText('Java 运行时管理')).toBeTruthy()
   })
+
+  it('界面外观支持深色、浅色与跟随系统三态选择并写回 theme', () => {
+    const onUpdate = renderSettings()
+    openSection('界面外观')
+    expect(screen.getByRole('radio', { name: '深色模式' }).getAttribute('aria-checked')).toBe('true')
+    const system = screen.getByRole('radio', { name: '跟随系统' })
+    expect(system.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(system)
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ theme: 'system' }))
+    expect(screen.getByRole('radio', { name: '跟随系统' }).getAttribute('aria-checked')).toBe('true')
+  })
 })

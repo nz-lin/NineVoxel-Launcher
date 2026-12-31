@@ -88,14 +88,14 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="w-full max-w-lg max-h-[85vh] bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-neutral-700 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
               <Layers className="w-4 h-4" />
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">分组管理</h2>
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">创建分组、查看实例数量、删除前迁移实例</p>
+              <p className="text-xs text-slate-500 dark:text-neutral-400">创建分组、查看实例数量、删除前迁移实例</p>
             </div>
           </div>
           <button
@@ -115,7 +115,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
               onChange={(event) => setNewName(event.target.value)}
               maxLength={80}
               placeholder="输入新分组名称"
-              className="flex-1 px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
+              className="flex-1 px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
             <button
               type="submit"
@@ -131,25 +131,25 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
             {groups.map((group) => (
               <div
                 key={group.name}
-                className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3"
+                className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-slate-800 dark:text-neutral-200 truncate">{group.name}</span>
                     {group.isDefault && (
-                      <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">
                         默认分组
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-neutral-500">{group.instanceCount} 个实例</span>
+                  <span className="text-xs text-slate-500 dark:text-neutral-400">{group.instanceCount} 个实例</span>
                 </div>
                 <button
                   type="button"
                   disabled={group.isDefault}
                   onClick={() => startDelete(group)}
                   title={group.isDefault ? '默认分组不能删除' : '删除分组'}
-                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-red-500/15 text-slate-400 dark:text-neutral-500 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-red-500/15 text-slate-400 dark:text-neutral-400 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -165,7 +165,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
               </div>
               {deleteTarget.instanceCount > 0 ? (
                 <>
-                  <p className="text-[11px] text-slate-600 dark:text-neutral-400">
+                  <p className="text-xs text-slate-600 dark:text-neutral-400">
                     该分组内还有 {deleteTarget.instanceCount} 个实例，需先选择目标分组，确认后会自动迁移。
                   </p>
                   <AppSelect
@@ -177,7 +177,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
                   />
                 </>
               ) : (
-                <p className="text-[11px] text-slate-600 dark:text-neutral-400">该分组为空，确认后直接删除。</p>
+                <p className="text-xs text-slate-600 dark:text-neutral-400">该分组为空，确认后直接删除。</p>
               )}
               <div className="flex justify-end gap-2">
                 <button
@@ -200,7 +200,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
           )}
 
           {error && (
-            <div className="text-[11px] text-red-600 dark:text-red-400 flex items-center gap-1.5">
+            <div className="text-xs text-red-600 dark:text-red-400 flex items-center gap-1.5">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
               {error}
             </div>

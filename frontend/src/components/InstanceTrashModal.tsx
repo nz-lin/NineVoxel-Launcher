@@ -64,7 +64,7 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
     <>
       <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 dark:bg-black/75 backdrop-blur-sm">
         <div role="dialog" aria-modal="true" aria-label="实例回收站" className="w-full max-w-3xl h-[640px] max-h-[86vh] flex flex-col bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl overflow-hidden">
-          <div className="px-5 py-4 flex items-start justify-between gap-4 border-b border-slate-200 dark:border-neutral-800">
+          <div className="px-5 py-4 flex items-start justify-between gap-4 border-b border-slate-200 dark:border-neutral-700">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <ArchiveRestore className="w-4 h-4" />
@@ -113,12 +113,12 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
               </div>
             ) : trash.items.length === 0 ? (
               <div className="py-16 flex flex-col items-center gap-3 text-center">
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-800 flex items-center justify-center text-slate-400 dark:text-neutral-500">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-800 flex items-center justify-center text-slate-400 dark:text-neutral-400">
                   <ArchiveRestore className="w-6 h-6" />
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-200">回收站是空的</h3>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-neutral-500">删除的实例会先出现在这里，不会立即永久丢失。</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">删除的实例会先出现在这里，不会立即永久丢失。</p>
                 </div>
               </div>
             ) : (
@@ -127,7 +127,7 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
                   const restoring = trash.busy === `restore:${item.trashId}`;
                   const deleting = trash.busy === `delete:${item.trashId}`;
                   return (
-                    <div key={item.trashId} className="rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50/70 dark:bg-neutral-950/40 p-4">
+                    <div key={item.trashId} className="rounded-xl border border-slate-200 dark:border-neutral-700 bg-slate-50/70 dark:bg-neutral-950/40 p-4">
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
                           <div className="w-10 h-10 rounded-xl bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 flex items-center justify-center text-xl shrink-0">
@@ -137,14 +137,14 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
                             <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100 truncate">
                               {item.name || '无法识别的实例'}
                             </h3>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-neutral-400">
                               {item.mcVersion && <span>MC {item.mcVersion}</span>}
                               {item.loader && <span className="font-mono uppercase">{item.loader}</span>}
                               <span className="inline-flex items-center gap-1"><HardDrive className="w-3 h-3" />{formatBytes(item.sizeBytes)}</span>
                               <span>{formatDeletedAt(item.deletedAtMs)}</span>
                             </div>
                             {item.errorMessage && (
-                              <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">{item.errorMessage}</p>
+                              <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{item.errorMessage}</p>
                             )}
                           </div>
                         </div>

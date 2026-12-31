@@ -189,7 +189,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
           type="button"
           onClick={() => { void handleScan() }}
           disabled={busy !== ''}
-          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-emerald-500/60 text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:border-emerald-500/60 text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
         >
           {busy === 'scan' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
           <span>{busy === 'scan' ? '正在重新扫描…' : '重新扫描'}</span>
@@ -199,7 +199,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
           onClick={() => { void handleIdentify() }}
           disabled={busy !== ''}
           title="识别本地导入文件的内容来源"
-          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-emerald-500/60 text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:border-emerald-500/60 text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
         >
           {busy === 'identify' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
           <span>{busy === 'identify' ? '正在识别本地内容…' : '识别本地内容'}</span>
@@ -211,21 +211,21 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
           className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer ${
             trashOpen
               ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
-              : 'bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-neutral-300 hover:border-emerald-500/60'
+              : 'bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:border-emerald-500/60'
           }`}
         >
           <Trash2 className="w-3.5 h-3.5" />
           <span>内容回收站{trashOpen ? ` (${trash.items.length})` : ''}</span>
         </button>
         {trashOpen && (
-          <span className="text-[11px] font-mono text-slate-500 dark:text-neutral-500">
+          <span className="text-xs font-mono text-slate-500 dark:text-neutral-400">
             占用 {formatBytes(trash.totalBytes)}
           </span>
         )}
       </div>
 
       {busy === 'identify' && (
-        <div role="status" className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-neutral-400">
+        <div role="status" className="flex items-center gap-2 text-xs text-slate-500 dark:text-neutral-400">
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
           <span>正在识别本地内容，请稍候…</span>
         </div>
@@ -234,7 +234,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
       {message && (
         <div
           role="status"
-          className={`flex items-start justify-between gap-3 p-2.5 rounded-lg border text-[11px] ${
+          className={`flex items-start justify-between gap-3 p-2.5 rounded-lg border text-xs ${
             message.kind === 'ok'
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
               : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
@@ -251,7 +251,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
       )}
 
       {trashOpen && (
-        <div className="p-3 rounded-xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 space-y-2.5">
+        <div className="p-3 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-neutral-200">
               <HardDrive className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -262,34 +262,34 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
                 type="button"
                 onClick={() => setConfirm({ action: 'empty' })}
                 disabled={trashBusy !== ''}
-                className="px-2 py-1 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-[11px] font-semibold hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
+                className="px-2 py-1 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-semibold hover:bg-rose-500/20 disabled:opacity-50 cursor-pointer"
               >
                 清空回收站
               </button>
             )}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-neutral-500">
+          <p className="text-xs text-slate-500 dark:text-neutral-400">
             删除的模组、光影包与资源包会先移到这里；恢复后回到原类别目录并保留已知的来源与版本信息。
           </p>
           {trashLoading ? (
-            <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-neutral-400 py-2">
+            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-neutral-400 py-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin" /> 正在读取回收站…
             </div>
           ) : trash.items.length === 0 ? (
-            <div className="text-[11px] text-slate-400 dark:text-neutral-600 py-2">回收站为空。</div>
+            <div className="text-xs text-slate-400 dark:text-neutral-400 py-2">回收站为空。</div>
           ) : (
             <div className="space-y-1.5">
               {trash.items.map((item) => {
                 const pending = itemBusy(item)
                 return (
-                  <div key={item.trashId} className="p-2.5 rounded-lg bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3 text-[11px]">
+                  <div key={item.trashId} className="p-2.5 rounded-lg bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex items-center justify-between gap-3 text-xs">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-slate-800 dark:text-neutral-200 break-all">{item.originalFileName}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 font-mono text-[10px]">{kindLabel(item.kind)}</span>
-                        <span className="font-mono text-slate-500 dark:text-neutral-500">{formatBytes(item.sizeBytes)}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 font-mono text-[11px]">{kindLabel(item.kind)}</span>
+                        <span className="font-mono text-slate-500 dark:text-neutral-400">{formatBytes(item.sizeBytes)}</span>
                       </div>
-                      <div className="text-slate-500 dark:text-neutral-500 mt-0.5">
+                      <div className="text-slate-500 dark:text-neutral-400 mt-0.5">
                         删除于 {formatTime(item.deletedAtMs)}
                         {!item.restorable && item.error ? ` · ${item.error}` : ''}
                       </div>

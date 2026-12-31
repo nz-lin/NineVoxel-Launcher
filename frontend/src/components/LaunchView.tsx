@@ -198,7 +198,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
     : primaryAction.tone === 'muted'
       ? 'bg-slate-500/70 text-white cursor-not-allowed'
       : primaryAction.tone === 'action'
-        ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-98 text-white shadow-emerald-500/20'
+        ? 'bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-neutral-950 shadow-emerald-500/25 hover:shadow-emerald-500/40'
         : 'bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-neutral-950 shadow-emerald-500/25 hover:shadow-emerald-500/40';
 
   /** 使用指引：没有后端公告来源时只展示确定性的帮助文案，不伪造官方公告。 */
@@ -236,7 +236,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
         />
 
         {/* Gradient Scrim for WCAG AA readability */}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-100/90 dark:from-neutral-950 via-slate-900/60 dark:via-neutral-950/60 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/92 via-neutral-950/62 to-transparent dark:from-neutral-950 dark:via-neutral-950/65" />
         <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 dark:from-neutral-950/80 via-transparent to-transparent" />
 
         {/* Top Floating Selector Overlay */}
@@ -251,15 +251,15 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             >
               <span className="text-base">{currentInstance.icon}</span>
               <span className="font-semibold text-slate-900 dark:text-neutral-100">{currentInstance.name}</span>
-              <span className="text-slate-400 dark:text-neutral-500">|</span>
-              <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[11px] uppercase font-bold">{currentInstance.loader}</span>
+              <span className="text-slate-400 dark:text-neutral-400">|</span>
+              <span className="text-emerald-600 dark:text-emerald-400 font-mono text-xs uppercase font-bold">{currentInstance.loader}</span>
               <ChevronDown className={`w-3.5 h-3.5 text-slate-400 dark:text-neutral-400 group-hover:text-slate-700 dark:group-hover:text-neutral-200 transition-transform ${selectorOpen ? 'rotate-180' : ''}`} />
             </button>
 
             {/* Quick Switch Dropdown */}
             {selectorOpen && (
               <div className="absolute top-full left-0 mt-2 w-80 bg-white/95 dark:bg-neutral-900/95 border border-slate-200 dark:border-neutral-700/80 rounded-xl shadow-2xl backdrop-blur-xl p-2 z-50 animate-in fade-in zoom-in-95 duration-150">
-                <div className="px-2 py-1.5 text-[11px] font-semibold text-slate-500 dark:text-neutral-400 uppercase tracking-wider flex items-center justify-between">
+                <div className="px-2 py-1.5 text-xs font-semibold text-slate-500 dark:text-neutral-400 uppercase tracking-wider flex items-center justify-between">
                   <span>选择游戏实例</span>
                   <button
                     onClick={() => {
@@ -288,7 +288,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                       <span className="text-sm">{inst.icon}</span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">{inst.name}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-neutral-500 flex items-center gap-1.5 mt-0.5">
+                        <div className="text-xs text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 mt-0.5">
                           <span>{inst.mcVersion}</span>
                           <span>·</span>
                           <span className="capitalize">{inst.loader}</span>
@@ -402,19 +402,19 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             )}
 
             {isRunning && (
-              <p className="max-w-sm text-right text-[11px] text-neutral-200 dark:text-neutral-300">
+              <p className="max-w-sm text-right text-xs text-neutral-200 dark:text-neutral-300">
                 游戏进程已启动；若游戏窗口尚未出现，请稍候。
               </p>
             )}
 
             {anotherInstanceActive && isInstalled && (
-              <p className="max-w-sm text-right text-[11px] text-neutral-200 dark:text-neutral-300">
+              <p className="max-w-sm text-right text-xs text-neutral-200 dark:text-neutral-300">
                 另一个实例正在运行或启动中，请先退出后再启动此实例。
               </p>
             )}
 
             {installFailed && (
-              <p role="alert" className="max-w-sm text-right text-[11px] text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5 break-words">
+              <p role="alert" className="max-w-sm text-right text-xs text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5 break-words">
                 安装失败{currentInstance.installationError ? `：${currentInstance.installationError}` : '，请重试安装。'}
               </p>
             )}
@@ -422,7 +422,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             {launchError && (
               <div
                 role="alert"
-                className="max-w-sm rounded-lg border border-rose-700/70 bg-rose-950/85 px-3 py-2 text-left text-[11px] text-rose-100 shadow-lg"
+                className="max-w-sm rounded-lg border border-rose-700/70 bg-rose-950/85 px-3 py-2 text-left text-xs text-rose-100 shadow-lg"
               >
                 <div className="flex items-start gap-1.5">
                   <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300" />
@@ -460,13 +460,13 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             )}
 
             {needsRepair && (
-              <p role="alert" className="max-w-sm text-right text-[11px] text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
+              <p role="alert" className="max-w-sm text-right text-xs text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
                 核心文件{installState === 'incomplete' ? '不完整' : '已损坏'}
                 {(currentInstance.verificationProblemCount ?? 0) > 0 ? `（${currentInstance.verificationProblemCount} 个异常）` : ''}。请到实例详情执行「校验并修复」，或重新安装。
               </p>
             )}
 
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-950/70 px-2.5 py-1 text-[11px] text-neutral-200 shadow-xs backdrop-blur-xs">
+            <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-950/70 px-2.5 py-1 text-xs text-neutral-200 shadow-xs backdrop-blur-xs">
               <span>登录身份：</span>
               <span className="font-semibold text-white">{currentAccount.username}</span>
               <span className="text-neutral-300">({currentAccount.type === 'microsoft' ? '微软' : currentAccount.type === 'third_party' ? '第三方账号' : '离线'})</span>
@@ -516,19 +516,19 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2">
                     <span className="text-xl">{inst.icon}</span>
-                    <span className="text-[10px] font-mono uppercase bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 px-1.5 py-0.5 rounded font-medium">
+                    <span className="text-[11px] font-mono uppercase bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 px-1.5 py-0.5 rounded font-medium">
                       {inst.loader}
                     </span>
                   </div>
 
                   <div className="mt-3">
                     <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200 truncate">{inst.name}</div>
-                    <div className="text-[11px] text-slate-500 dark:text-neutral-500 mt-0.5">
+                    <div className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
                       MC {inst.mcVersion} · {inst.modsCount} 模组
                     </div>
                   </div>
 
-                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between text-[10px] text-slate-500 dark:text-neutral-500">
+                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-neutral-400">
                     <span>上次游玩: {inst.lastPlayed}</span>
                     {isSelected && (
                       <span className="text-emerald-600 dark:text-emerald-400 font-semibold">当前选用</span>
@@ -553,16 +553,16 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
               {guideItems.map((guide) => (
                 <div
                   key={guide.id}
-                  className="p-3.5 rounded-xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800/70 hover:border-slate-300 dark:hover:border-neutral-700 transition-colors flex items-start justify-between gap-4 shadow-xs"
+                  className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800/70 hover:border-slate-300 dark:hover:border-neutral-700 transition-colors flex items-start justify-between gap-4 shadow-xs"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-xs">
                       <span className="text-emerald-600 dark:text-emerald-400 font-medium">{guide.category}</span>
                     </div>
-                    <h3 className="text-xs font-semibold text-slate-900 dark:text-neutral-200 hover:text-emerald-600 dark:hover:text-white transition-colors cursor-pointer">
+                    <h3 className="text-xs font-semibold text-slate-900 dark:text-neutral-200">
                       {guide.title}
                     </h3>
-                    <p className="text-[11px] text-slate-600 dark:text-neutral-400 leading-relaxed">
+                    <p className="text-xs text-slate-600 dark:text-neutral-400 leading-relaxed">
                       {guide.summary}
                     </p>
                   </div>
@@ -575,12 +575,12 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
           <div className="space-y-3">
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-200">运行环境建议</h2>
 
-            <div className="p-4 rounded-xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800/70 space-y-3 text-xs shadow-xs">
+            <div className="p-4 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800/70 space-y-3 text-xs shadow-xs">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold text-slate-900 dark:text-neutral-200">内存与 Java 设置</div>
-                  <div className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">
+                  <div className="text-xs text-slate-600 dark:text-neutral-400 mt-0.5">
                     全局默认内存与 Java 设置会保存并在启动时生效，实例可在详情页单独覆盖。
                   </div>
                 </div>
@@ -592,7 +592,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                 <AlertCircle className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold text-slate-900 dark:text-neutral-200">光影包兼容性</div>
-                  <div className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">
+                  <div className="text-xs text-slate-600 dark:text-neutral-400 mt-0.5">
                     光影效果取决于游戏版本、加载器与显卡驱动，请安装后进入游戏验证。
                   </div>
                 </div>

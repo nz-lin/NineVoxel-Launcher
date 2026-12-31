@@ -121,7 +121,8 @@ describe('InstancesView 表格视图与批量管理', () => {
     const { onBatchUpdate } = renderInstances()
     fireEvent.click(screen.getByRole('button', { name: '表格视图' }))
     fireEvent.click(screen.getByLabelText('选择实例 实例 A'))
-    fireEvent.change(screen.getByLabelText('批量设置分组'), { target: { value: '待整理' } })
+    fireEvent.click(screen.getByRole('button', { name: '批量设置分组' }))
+    fireEvent.click(screen.getByRole('option', { name: '待整理' }))
     await waitFor(() => expect(onBatchUpdate).toHaveBeenCalledWith(['inst-a'], { partition: '待整理' }))
     await waitFor(() => expect(screen.getByText('已选 0 个实例')).toBeTruthy())
 

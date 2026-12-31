@@ -184,10 +184,10 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
       <div className="w-full max-w-2xl max-h-[85vh] bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-neutral-700 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100">选择 Minecraft 版本</h3>
-            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-neutral-400">
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-neutral-400">
               数据来自官方版本列表
             </p>
           </div>
@@ -201,7 +201,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
           </button>
         </div>
 
-        <div className="px-5 py-3 border-b border-slate-200 dark:border-neutral-800 space-y-3">
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-neutral-700 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               {TABS.map((item) => (
@@ -235,16 +235,16 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
           </div>
 
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="搜索版本号，例如 1.21.4 或 25w02a"
-              className="w-full pl-9 pr-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
+              className="w-full pl-9 pr-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
           </div>
           {catalog.stale && catalog.items.length > 0 && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">当前显示的是缓存版本列表，安装仍需联网获取缺失文件。</p>
+            <p className="text-xs text-amber-600 dark:text-amber-400">当前显示的是缓存版本列表，安装仍需联网获取缺失文件。</p>
           )}
         </div>
 
@@ -297,11 +297,11 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
                       <span className="font-mono text-sm font-semibold text-slate-900 dark:text-neutral-100 min-w-0 truncate">
                         {item.id}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-neutral-400">
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-neutral-400">
                         <Tag className="w-3 h-3" />
                         {TYPE_LABELS[item.type] ?? item.type}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-neutral-500">
+                      <span className="inline-flex items-center gap-1 text-xs text-slate-500 dark:text-neutral-400">
                         <CalendarDays className="w-3 h-3" />
                         {formatReleaseDate(item.releaseTime)}
                       </span>
@@ -309,10 +309,10 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
                         title={item.loaderSupport?.blocked?.forge === 'forge_legacy_unsupported'
                           ? '该版本仍可安装原版，暂不支持 Forge 安装'
                           : undefined}
-                        className={`ml-auto text-[10px] px-2 py-0.5 rounded-md border shrink-0 ${
+                        className={`ml-auto text-[11px] px-2 py-0.5 rounded-md border shrink-0 ${
                           compat.ok
                             ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10'
-                            : 'border-slate-200 dark:border-neutral-700 text-slate-500 dark:text-neutral-500'
+                            : 'border-slate-200 dark:border-neutral-700 text-slate-500 dark:text-neutral-400'
                       }`}>
                         {compat.text}
                       </span>
@@ -324,7 +324,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
           )}
         </div>
 
-        <div className="px-5 py-2 border-t border-slate-100 dark:border-neutral-800 bg-slate-50/70 dark:bg-neutral-950/40 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-neutral-400">
+        <div className="px-5 py-2 border-t border-slate-100 dark:border-neutral-800 bg-slate-50/70 dark:bg-neutral-950/40 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-neutral-400">
           <span>
             {loadingAll
               ? '正在加载完整版本列表…'
@@ -345,8 +345,8 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
           ) : null}
         </div>
 
-        <div className="px-5 py-3 border-t border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950/60 flex items-center justify-between gap-3">
-          <span className="text-[11px] text-slate-500 dark:text-neutral-400 font-mono">
+        <div className="px-5 py-3 border-t border-slate-200 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950/60 flex items-center justify-between gap-3">
+          <span className="text-xs text-slate-500 dark:text-neutral-400 font-mono">
             {pending ? `已选择：${pending}` : '尚未选择版本'}
           </span>
           <div className="flex items-center gap-2">

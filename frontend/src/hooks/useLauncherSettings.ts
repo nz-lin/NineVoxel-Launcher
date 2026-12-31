@@ -57,9 +57,10 @@ export interface LauncherSettingsState {
 function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): LauncherSettings {
   return {
     ...base,
-    // 后端支持 system（跟随系统）；设计稿只有两态，这里把 system 解析成当前系统
-    // 实际呈现的主题，避免界面显示与实际观感不一致。
-    theme: resolveTheme(snapshot.theme),
+    // 后端主题支持 light / dark / system；保留 system 偏好值，实际深浅色由 App 按系统偏好解析。
+    theme: snapshot.theme === 'light' || snapshot.theme === 'dark' || snapshot.theme === 'system'
+      ? snapshot.theme
+      : 'system',
     downloadSource: snapshot.downloadSourceMode,
     settingsNavMode: snapshot.settingsNavMode === 'sidebar' ? 'sidebar' : 'tabs',
     // 后端存的是绝对路径；空串表示「未指定」，此时启动器只用自己安装的运行时。
@@ -84,23 +85,6 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     inGameOverlay: snapshot.launchInGameOverlay,
     inGameOverlayHotkey: snapshot.launchInGameOverlayHotkey,
   };
-}
-
-/**
- * 把后端的三态主题解析成设计稿的两态主题。
- *
- * @param theme 后端主题值
- * @returns 实际生效的主题
- */
-function resolveTheme(theme: string): 'dark' | 'light' {
-  if (theme === 'light' || theme === 'dark') {
-    return theme;
-  }
-  // system：跟随操作系统。渲染进程可用 matchMedia 判定。
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-  return 'dark';
 }
 
 /**

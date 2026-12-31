@@ -21,6 +21,7 @@ import {
 import { Instance, InstanceGroup } from '../types/launcher';
 import { loaderDisplayName } from '../types/loader';
 import { GroupManagerModal } from './GroupManagerModal';
+import { AppSelect } from './AppSelect';
 import { resolveMemoryDisplay, formatMemoryDisplay } from '../services/memory';
 
 interface InstancesViewProps {
@@ -185,7 +186,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   return (
     <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-neutral-950 p-6 flex flex-col space-y-6 transition-colors duration-150">
       {/* Top Header & Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-neutral-800/80">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-neutral-700/80">
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100">实例管理</h1>
@@ -198,7 +199,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         {/* Primary Action: Create Instance */}
         <div className="flex items-center gap-2">
           {/* View mode toggle */}
-          <div className="flex items-center bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 p-1 rounded-xl text-xs shadow-xs">
+          <div className="flex items-center bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 p-1 rounded-xl text-xs shadow-xs">
             <button
               type="button"
               onClick={() => setViewMode('grouped')}
@@ -238,7 +239,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
           <button
             onClick={() => setGroupModalOpen(true)}
-            className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:bg-slate-50 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200 font-bold text-xs flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
+            className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200 font-medium text-xs flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
           >
             <Layers className="w-4 h-4" />
             <span>分组管理</span>
@@ -246,7 +247,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
           <button
             onClick={onOpenTrash}
-            className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:bg-slate-50 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200 font-bold text-xs flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
+            className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200 font-medium text-xs flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
             title="查看、还原或永久删除已移除的实例"
           >
             <ArchiveRestore className="w-4 h-4" />
@@ -276,13 +277,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         {/* Search input */}
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-400 dark:text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="搜索实例名称、分组、MC 版本或加载器..."
-            className="w-full pl-9 pr-4 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 rounded-lg text-xs text-slate-900 dark:text-neutral-200 placeholder-slate-400 dark:placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-xs"
+            className="w-full pl-9 pr-4 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-700 rounded-lg text-xs text-slate-900 dark:text-neutral-200 placeholder-slate-400 dark:placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-xs"
           />
         </div>
 
@@ -318,28 +319,23 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         <div
           role="toolbar"
           aria-label="实例批量操作"
-          className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/60 px-3 py-2 text-xs shadow-xs"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-xs shadow-xs"
         >
           <span className="font-semibold text-slate-700 dark:text-neutral-200" aria-live="polite">
             已选 {batchSelectedIds.size} 个实例
           </span>
-          <span className="text-slate-400 dark:text-neutral-500">多选与“当前实例”相互独立</span>
+          <span className="text-slate-400 dark:text-neutral-400">多选与“当前实例”相互独立</span>
           <span className="flex-1" />
-          <select
-            aria-label="批量设置分组"
+          <AppSelect
+            ariaLabel="批量设置分组"
+            size="sm"
             value=""
+            placeholder="修改分组…"
             disabled={batchSelectedIds.size === 0 || batchBusy}
-            onChange={(event) => {
-              const partition = event.target.value;
-              if (partition) void runBatchUpdate({ partition });
-            }}
-            className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-slate-700 dark:text-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            <option value="">修改分组…</option>
-            {groupNames.map((name) => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
+            onChange={(partition) => { if (partition) void runBatchUpdate({ partition }); }}
+            options={groupNames.map((name) => ({ value: name, label: name }))}
+            className="w-40"
+          />
           <button
             type="button"
             onClick={() => void runBatchUpdate({ isFavorite: true })}
@@ -382,11 +378,11 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
             return (
               <div key={partitionName} className="space-y-3">
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-neutral-800/60">
+                <div className="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-neutral-700/60">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                     <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-200">{partitionName}</h2>
-                    <span className="text-[11px] font-mono text-slate-400 dark:text-neutral-500">
+                    <span className="text-xs font-mono text-slate-400 dark:text-neutral-400">
                       ({partitionInstances.length} 个独立版本)
                     </span>
                   </div>
@@ -413,19 +409,19 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       ) : renderInstanceTable()}
 
       {filteredInstances.length === 0 && (
-        <div className="text-center py-16 space-y-3 bg-white dark:bg-neutral-900/30 rounded-2xl border border-slate-200 dark:border-neutral-800/60 shadow-xs">
-          <HardDrive className="w-8 h-8 text-slate-400 dark:text-neutral-600 mx-auto" />
+        <div className="text-center py-16 space-y-3 bg-white dark:bg-neutral-900/30 rounded-2xl border border-slate-200 dark:border-neutral-700/60 shadow-xs">
+          <HardDrive className="w-8 h-8 text-slate-400 dark:text-neutral-400 mx-auto" />
           {instances.length === 0 ? (
             <>
               <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">还没有实例</h3>
-              <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
+              <p className="text-xs text-slate-500 dark:text-neutral-400 max-w-sm mx-auto">
                 点击右上角创建实例，游戏资源会下载到独立目录。
               </p>
             </>
           ) : (
             <>
               <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">当前筛选条件下没有匹配实例</h3>
-              <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
+              <p className="text-xs text-slate-500 dark:text-neutral-400 max-w-sm mx-auto">
                 已存在 {instances.length} 个实例，可以调整搜索词或分组筛选，也可以直接清除全部筛选。
               </p>
               {hasActiveFilters && (
@@ -479,7 +475,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       ? 'text-rose-500'
       : activeLaunching
         ? 'text-emerald-600 dark:text-emerald-400'
-        : 'text-slate-500';
+        : 'text-slate-500 dark:text-neutral-400';
     const needsRepair = state === 'damaged' || state === 'incomplete';
     const repairing = repairingIds.has(inst.id);
     const primaryLabel = state === 'installing'
@@ -503,10 +499,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     return (
       <div
         key={inst.id}
-        className={`group rounded-xl border p-4 flex flex-col justify-between transition-all bg-white dark:bg-neutral-900/50 hover:bg-slate-50/90 dark:hover:bg-neutral-900/90 relative shadow-xs ${
+        className={`group rounded-xl border p-4 flex flex-col justify-between transition-all bg-white dark:bg-neutral-900 hover:bg-slate-50/90 dark:hover:bg-neutral-900/90 relative shadow-xs ${
           isCurrent
             ? 'border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md shadow-emerald-500/10'
-            : 'border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+            : 'border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700'
         }`}
       >
         {/* Card Header */}
@@ -525,18 +521,18 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-neutral-400 mt-0.5 min-w-0">
                 <span
                   className="inline-flex items-center gap-1.5 max-w-full"
                   title={`MC ${inst.mcVersion} · ${loaderDisplayName(inst.loader)}${inst.loader !== 'vanilla' && inst.loaderVersion ? ` ${inst.loaderVersion}` : ''}`}
                 >
                   <span className="font-semibold text-slate-700 dark:text-neutral-300 shrink-0">MC {inst.mcVersion}</span>
                   <span className="shrink-0">·</span>
-                  <span className="font-mono text-emerald-600 dark:text-emerald-400 uppercase text-[10px] font-bold truncate min-w-0">
+                  <span className="font-mono text-emerald-600 dark:text-emerald-400 uppercase text-[11px] font-bold truncate min-w-0">
                     {loaderDisplayName(inst.loader)}{inst.loader !== 'vanilla' && inst.loaderVersion ? ` ${inst.loaderVersion}` : ''}
                   </span>
                 </span>
-                <span className="text-slate-600 dark:text-neutral-300 text-[10px] bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded whitespace-nowrap">
+                <span className="text-slate-600 dark:text-neutral-300 text-[11px] bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded whitespace-nowrap">
                   {inst.partition}
                 </span>
               </div>
@@ -544,13 +540,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           </div>
 
           {isCurrent ? (
-            <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full shrink-0">
+            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 rounded-full shrink-0">
               当前选用
             </span>
           ) : (
             <button
               onClick={() => onSelectCurrent(inst)}
-              className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 text-[10px] text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 border border-slate-200 dark:border-neutral-700 transition-all shrink-0 cursor-pointer"
+              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 text-xs text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white px-2 py-0.5 rounded bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 border border-slate-200 dark:border-neutral-700 transition-colors shrink-0 cursor-pointer"
             >
               设为当前
             </button>
@@ -563,7 +559,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             {inst.description}
           </p>
           <div
-            className="mt-2 text-[10px] font-mono text-slate-500 dark:text-neutral-500 truncate flex items-center gap-1"
+            className="mt-2 text-[11px] font-mono text-slate-500 dark:text-neutral-400 truncate flex items-center gap-1"
             title={inst.folderPath}
           >
             <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -572,13 +568,13 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         </div>
 
         {/* Spec list */}
-        <div className="grid grid-cols-3 gap-2 py-2.5 my-3 border-y border-slate-100 dark:border-neutral-800/60 text-[11px]">
+        <div className="grid grid-cols-3 gap-2 py-2.5 my-3 border-y border-slate-100 dark:border-neutral-800/60 text-xs">
           <div>
-            <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">模组加载</span>
+            <span className="text-slate-400 dark:text-neutral-400 block text-[11px]">模组加载</span>
             <span className="font-semibold text-slate-800 dark:text-neutral-200">{inst.modsCount} 个已启用</span>
           </div>
           <div>
-            <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">分配内存</span>
+            <span className="text-slate-400 dark:text-neutral-400 block text-[11px]">分配内存</span>
             {/* 跟随全局时 memoryMb 为 0：显示全局值并标注来源，避免「0 MB」。 */}
             {(() => {
               const display = resolveMemoryDisplay({
@@ -590,14 +586,14 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 <span className="font-semibold text-slate-800 dark:text-neutral-200">
                   {formatMemoryDisplay(display)}
                   {display.followsGlobal && display.known && (
-                    <span className="text-slate-400 dark:text-neutral-500 font-normal">（全局）</span>
+                    <span className="text-slate-400 dark:text-neutral-400 font-normal">（全局）</span>
                   )}
                 </span>
               );
             })()}
           </div>
           <div>
-            <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">Java 要求</span>
+            <span className="text-slate-400 dark:text-neutral-400 block text-[11px]">Java 要求</span>
             <span className="font-semibold text-slate-800 dark:text-neutral-200 truncate block">
               {formatJavaRequirement(inst.javaVersion)}
             </span>
@@ -655,7 +651,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             onClick={() => runPrimaryAction(inst)}
             disabled={primaryDisabled}
             title={primaryTitle}
-            className="px-3.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-800 dark:text-emerald-300 hover:text-neutral-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-wait"
+            className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-sm shadow-emerald-500/20 transition-all cursor-pointer disabled:bg-emerald-500/15 disabled:text-emerald-300 disabled:opacity-70 disabled:shadow-none disabled:cursor-wait"
           >
             {needsRepair ? <Wrench className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5 fill-current" />}
             <span>{primaryLabel}</span>
@@ -714,10 +710,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   function renderInstanceTable() {
     if (filteredInstances.length === 0) return null;
     return (
-      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50 shadow-xs">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xs">
         <table className="w-full min-w-[980px] text-left text-xs">
           <caption className="sr-only">版本实例列表，可勾选多个实例批量修改或移入回收站</caption>
-          <thead className="bg-slate-50 dark:bg-neutral-900 text-[11px] text-slate-500 dark:text-neutral-400 border-b border-slate-200 dark:border-neutral-800">
+          <thead className="bg-slate-50 dark:bg-neutral-900 text-xs text-slate-500 dark:text-neutral-400 border-b border-slate-200 dark:border-neutral-700">
             <tr>
               <th scope="col" className="w-10 px-3 py-2.5">
                 <input
@@ -791,7 +787,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                       <span className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-neutral-800 flex items-center justify-center shrink-0">{inst.icon}</span>
                       <div className="min-w-0">
                         <div className="font-semibold text-slate-900 dark:text-neutral-100 truncate max-w-[220px]" title={inst.name}>{inst.name}</div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-500 dark:text-neutral-400">
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-neutral-400">
                           {inst.isFavorite && <Star className="w-3 h-3 text-amber-500 fill-amber-500" aria-label="已收藏" />}
                           {isCurrent && <span className="text-emerald-700 dark:text-emerald-400 font-semibold">当前选用</span>}
                         </div>
@@ -802,7 +798,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   <td className="px-3 py-2.5 whitespace-nowrap">
                     <span className="font-semibold text-emerald-700 dark:text-emerald-400">{loaderDisplayName(inst.loader)}</span>
                     {inst.loader !== 'vanilla' && inst.loaderVersion && (
-                      <span className="ml-1 font-mono text-[10px] text-slate-500 dark:text-neutral-400">{inst.loaderVersion}</span>
+                      <span className="ml-1 font-mono text-[11px] text-slate-500 dark:text-neutral-400">{inst.loaderVersion}</span>
                     )}
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap text-slate-600 dark:text-neutral-300">{inst.partition}</td>

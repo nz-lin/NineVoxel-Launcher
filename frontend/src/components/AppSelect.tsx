@@ -17,6 +17,8 @@ interface AppSelectProps {
   disabled?: boolean;
   ariaLabel?: string;
   className?: string;
+  /** 紧凑模式用于批量工具栏等行内场景，默认标准尺寸。 */
+  size?: 'md' | 'sm';
 }
 
 /**
@@ -31,7 +33,8 @@ export const AppSelect: React.FC<AppSelectProps> = ({
   placeholder = '请选择',
   disabled = false,
   ariaLabel,
-  className = ''
+  className = '',
+  size = 'md',
 }) => {
   const [open, setOpen] = useState(false);
   /** 当前键盘高亮项索引；-1 表示没有可选项。 */
@@ -116,9 +119,9 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         aria-activedescendant={open && highlightedIndex >= 0 ? `${listboxId}-option-${highlightedIndex}` : undefined}
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={handleTriggerKeyDown}
-        className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 text-sm text-slate-800 dark:text-neutral-200 flex items-center justify-between gap-2 focus:outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+        className={`w-full ${size === 'sm' ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2 text-sm'} rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 text-slate-800 dark:text-neutral-200 flex items-center justify-between gap-2 focus:outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer`}
       >
-        <span className={`truncate ${selected ? '' : 'text-slate-400 dark:text-neutral-500'}`}>
+        <span className={`truncate ${selected ? '' : 'text-slate-400 dark:text-neutral-400'}`}>
           {selected?.label ?? placeholder}
         </span>
         <ChevronDown className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -159,7 +162,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
                 <span className="min-w-0">
                   <span className="block truncate">{option.label}</span>
                   {option.hint && (
-                    <span className="block text-[10px] text-slate-500 dark:text-neutral-500 font-normal mt-0.5">
+                    <span className="block text-[11px] text-slate-500 dark:text-neutral-400 font-normal mt-0.5">
                       {option.hint}
                     </span>
                   )}

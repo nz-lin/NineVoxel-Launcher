@@ -24,13 +24,13 @@ export const JavaSection: React.FC<JavaSectionProps> = ({
   javaManager,
 }) => (
   <div className="space-y-6">
-    <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-3 shadow-xs">
+    <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-3 shadow-xs">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <Coffee className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">Java 自动下载</h2>
-            <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+            <p className="text-xs text-slate-500 dark:text-neutral-400">
               实例启动时若缺少对应大版本的 Java，可自动下载匹配的运行时。
             </p>
           </div>
@@ -54,13 +54,13 @@ export const JavaSection: React.FC<JavaSectionProps> = ({
     {javaManager ? (
       <JavaRuntimePanel variant="inline" {...javaManager} />
     ) : (
-      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <Coffee className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">Java 运行时</h2>
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">启动器会自动管理已安装的 Java。</p>
+              <p className="text-xs text-slate-500 dark:text-neutral-400">启动器会自动管理已安装的 Java。</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -78,9 +78,9 @@ export const JavaSection: React.FC<JavaSectionProps> = ({
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {javaRuntimes.map((j) => (
-            <div key={j.id} className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 flex items-center justify-between text-xs">
+            <div key={j.id} className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex items-center justify-between text-xs">
               <span className="font-bold text-slate-800 dark:text-neutral-200">{j.vendor} · Java {j.majorVersion}</span>
-              <span className="text-[10px] text-slate-500 dark:text-neutral-400">{j.status === 'ready' ? '就绪' : j.status}</span>
+              <span className="text-[11px] text-slate-500 dark:text-neutral-400">{j.status === 'ready' ? '就绪' : j.status}</span>
             </div>
           ))}
         </div>

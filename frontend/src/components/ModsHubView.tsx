@@ -24,6 +24,7 @@ import { useContentTasks } from '../hooks/useContentTasks';
 import { ESCAPE_LAYER_PRIORITY, useModalEscape } from '../hooks/useModalEscape';
 import { openExternalUrl } from '../services/window';
 import { AppSelect } from './AppSelect';
+import { loaderDisplayName } from '../types/loader';
 import { ContentTaskPanel } from './ContentTaskPanel';
 
 interface ModsHubViewProps {
@@ -374,12 +375,12 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
   return (
     <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-neutral-950 p-6 flex flex-col space-y-5 transition-colors duration-150">
       {/* Header and kind switcher */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-neutral-800/80">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-neutral-700/80">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100">模组工坊 (Mod Hub)</h1>
           <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
-            <label htmlFor="mods-hub-target-select" className="text-xs font-semibold text-slate-600 dark:text-neutral-400">安装目标实例</label>
-            <div id="mods-hub-target-select" className="w-64">
+            <span className="text-xs font-semibold text-slate-600 dark:text-neutral-400">安装目标实例</span>
+            <div className="w-72 max-w-full">
               <AppSelect
                 ariaLabel="选择安装目标实例"
                 value={targetInstance.id}
@@ -390,7 +391,12 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                 }))}
               />
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-neutral-500">仅切换内容安装目标，不改变首页启动的实例</span>
+            {/* 下拉按钮文案过长时会截断，单独常驻展示版本与加载器避免误装。 */}
+            <div className="flex items-center gap-1.5 text-xs shrink-0" aria-label="目标实例兼容信息">
+              <span className="px-2 py-1 rounded-md bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 font-mono font-semibold text-slate-700 dark:text-neutral-200">MC {targetInstance.mcVersion}</span>
+              <span className="px-2 py-1 rounded-md bg-emerald-500/10 border border-emerald-500/30 font-semibold text-emerald-700 dark:text-emerald-300 uppercase">{loaderDisplayName(targetInstance.loader)}</span>
+            </div>
+            <span className="text-xs text-slate-500 dark:text-neutral-400">仅切换内容安装目标，不改变首页启动的实例</span>
           </div>
           <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1.5 flex items-center gap-1.5 flex-wrap">
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
@@ -401,7 +407,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
         </div>
 
         {/* Content kind tabs */}
-        <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-xl shadow-xs shrink-0">
+        <div className="flex items-center gap-1.5 p-1 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-xl shadow-xs shrink-0">
           {KIND_TABS.map((tab) => {
             const Icon = tab.icon;
             const selected = tab.id === kind;
@@ -419,7 +425,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{tab.label}</span>
-                <span className="text-[10px] font-mono opacity-60 hidden sm:inline">{tab.hint}</span>
+                <span className="text-[11px] font-mono opacity-60 hidden sm:inline">{tab.hint}</span>
               </button>
             );
           })}
@@ -431,7 +437,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
             <p className="font-bold">目标实例是原版，无法直接安装模组</p>
-            <p className="text-[11px] mt-0.5 opacity-90">
+            <p className="text-xs mt-0.5 opacity-90">
               仍可浏览下方兼容 {targetInstance.mcVersion} 的 Modrinth 模组；安装前请先到「版本实例 → 管理版本配置 → 加载器」为「{targetInstance.name}」安装 Fabric、Quilt、Forge 或 NeoForge。
             </p>
           </div>
@@ -444,34 +450,32 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
       <div className="flex flex-col gap-3">
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
           <div className="relative flex-1 max-w-xl">
-            <Search className="w-4 h-4 text-slate-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder={KIND_PLACEHOLDER[kind]}
               aria-label={`搜索${KIND_NOUN[kind]}`}
-              className="w-full pl-9 pr-4 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 rounded-lg text-xs text-slate-900 dark:text-neutral-200 placeholder-slate-400 dark:placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-xs"
+              className="w-full pl-9 pr-4 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-700 rounded-lg text-xs text-slate-900 dark:text-neutral-200 placeholder-slate-400 dark:placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-xs"
             />
           </div>
           <div className="flex items-center gap-2">
-            <select
+            <AppSelect
+              size="sm"
               value={sort}
-              onChange={(event) => setSort(event.target.value)}
-              aria-label="排序方式"
-              className="px-2.5 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 rounded-lg text-xs text-slate-700 dark:text-neutral-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
-            >
-              {SORT_OPTIONS.map((option) => (
-                <option key={option.id} value={option.id}>{option.label}</option>
-              ))}
-            </select>
+              onChange={setSort}
+              ariaLabel="排序方式"
+              options={SORT_OPTIONS.map((option) => ({ value: option.id, label: option.label }))}
+              className="w-32 shrink-0"
+            />
             <button
               type="button"
               onClick={() => setRefreshKey((value) => value + 1)}
               disabled={searching}
               title="重新向 Modrinth 查询"
               aria-label="刷新搜索结果"
-              className="p-2 rounded-lg bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition-colors cursor-pointer"
+              className="p-2 rounded-lg bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-700 text-slate-600 dark:text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 disabled:opacity-40 transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${searching ? 'animate-spin' : ''}`} />
             </button>
@@ -495,7 +499,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-neutral-500">
+          <span className="text-xs text-slate-500 dark:text-neutral-400">
             {searching ? `正在查询 Modrinth 的${KIND_NOUN[kind]}…` : `共 ${formatCompact(totalHits)} 个匹配结果 · 当前为${activeTab.label}`}
           </span>
         </div>
@@ -538,7 +542,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
       {searching && hits.length === 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" aria-label="正在加载搜索结果">
           {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className="p-4 rounded-xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 animate-pulse h-48">
+            <div key={index} className="p-4 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 animate-pulse h-48">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-xl bg-slate-200 dark:bg-neutral-800" />
                 <div className="flex-1 space-y-2">
@@ -563,7 +567,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               return (
                 <article
                   key={hit.projectId}
-                  className="p-4 rounded-xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 transition-all flex flex-col justify-between group shadow-xs hover:shadow-sm"
+                  className="p-4 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700 transition-all flex flex-col justify-between group shadow-xs hover:shadow-sm"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
@@ -573,10 +577,10 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                           <h3 className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors" title={hit.title}>
                             {hit.title}
                           </h3>
-                          <div className="text-[11px] text-slate-500 dark:text-neutral-500 flex items-center gap-1.5 mt-0.5 min-w-0">
+                          <div className="text-xs text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 mt-0.5 min-w-0">
                             <span className="truncate">作者: {hit.author || '未知'}</span>
                             <span>·</span>
-                            <span className="capitalize text-slate-500 dark:text-neutral-400 font-mono text-[10px]">Modrinth</span>
+                            <span className="capitalize text-slate-500 dark:text-neutral-400 font-mono text-[11px]">Modrinth</span>
                           </div>
                         </div>
                       </div>
@@ -588,7 +592,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                         }}
                         aria-label={`在浏览器打开 ${hit.title} 的 Modrinth 项目页`}
                         title="在浏览器打开 Modrinth 项目页"
-                        className="p-1.5 rounded-lg text-slate-400 dark:text-neutral-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors shrink-0"
+                        className="p-1.5 rounded-lg text-slate-400 dark:text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors shrink-0"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </button>
@@ -598,7 +602,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                       {hit.description || '该项目暂无简介。'}
                     </p>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span className="bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 px-1.5 py-0.5 rounded font-mono">
                         下载量: {formatCompact(hit.downloads)}
                       </span>
@@ -617,19 +621,24 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                           不兼容目标实例
                         </span>
                       )}
-                      {categoriesShown.map((tag) => (
-                        <span key={tag} className="px-1.5 py-0.5 rounded bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 text-slate-500 dark:text-neutral-500 font-mono">
-                          {tag}
-                        </span>
-                      ))}
+                      {categoriesShown.map((tag) => {
+                        const label = Object.values(CATEGORY_OPTIONS).flat().find((option) => option.id === tag)?.label
+                          ?? ({ performance: '性能优化', graphics: '画质增强', management: '游戏管理', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', quilt: 'Quilt' } as Record<string, string>)[tag]
+                          ?? tag;
+                        return (
+                          <span key={tag} title={tag} className="px-1.5 py-0.5 rounded bg-slate-50 dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 text-slate-600 dark:text-neutral-300">
+                            {label}
+                          </span>
+                        );
+                      })}
                     </div>
                     {!hit.compatible && hit.compatibilityNote && (
-                      <p className="mt-2 text-[10px] text-amber-700 dark:text-amber-400 leading-relaxed">{hit.compatibilityNote}</p>
+                      <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed">{hit.compatibilityNote}</p>
                     )}
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500 dark:text-neutral-500">
+                    <span className="text-xs text-slate-500 dark:text-neutral-400">
                       优先正式版 · 装前预览依赖
                     </span>
 
@@ -675,7 +684,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                 type="button"
                 onClick={() => void loadMore()}
                 disabled={loadingMore}
-                className="px-5 py-2 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-emerald-500/60 text-xs font-bold text-slate-700 dark:text-neutral-300 disabled:opacity-50 transition-colors cursor-pointer"
+                className="px-5 py-2 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:border-emerald-500/60 text-xs font-bold text-slate-700 dark:text-neutral-300 disabled:opacity-50 transition-colors cursor-pointer"
               >
                 {loadingMore ? '正在加载更多…' : `加载更多（已显示 ${hits.length} / ${formatCompact(totalHits)}）`}
               </button>
@@ -684,11 +693,11 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
         </>
       ) : !error ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-2xl mb-3">
+          <div className="w-14 h-14 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 flex items-center justify-center text-2xl mb-3">
             {kind === 'mod' ? '🧩' : kind === 'shader' ? '🌅' : '🎨'}
           </div>
           <p className="text-sm font-bold text-slate-700 dark:text-neutral-300">没有找到匹配的{KIND_NOUN[kind]}</p>
-          <p className="text-xs text-slate-500 dark:text-neutral-500 mt-1 max-w-md">
+          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 max-w-md">
             {search.trim() || category !== 'all'
               ? '试试更换关键词、切回「全部」分类，或确认项目是否支持当前 Minecraft 版本与加载器。'
               : 'Modrinth 没有返回可与当前实例组合的内容。'}
@@ -705,7 +714,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
         </div>
       ) : null}
 
-      <p className="text-[10px] text-slate-400 dark:text-neutral-600 leading-relaxed">
+      <p className="text-[11px] text-slate-400 dark:text-neutral-400 leading-relaxed">
         目录与文件由 Modrinth 提供。下载与依赖处理在本地进行，所有必需依赖会先校验文件完整性后一并安装；可选依赖与内嵌依赖不会自动安装。
         删除内容会先移入实例回收站，不会直接永久删除。
       </p>
@@ -716,9 +725,9 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
             role="dialog"
             aria-modal="true"
             aria-label={`确认安装 ${installPreview.hit.title}`}
-            className="w-full max-w-xl rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+            className="w-full max-w-xl rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
           >
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-start justify-between gap-3">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-neutral-700 flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-slate-900 dark:text-neutral-100">确认安装{KIND_NOUN[kind]}</h2>
                 <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">
@@ -736,10 +745,10 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700">
                 <p className="font-bold text-sm text-slate-900 dark:text-neutral-100">{installPreview.hit.title}</p>
                 
-                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1.5">
+                <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1.5">
                   版本策略：优先最新正式版；无正式版时取最新可用版本。
                 </p>
               </div>
@@ -749,7 +758,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               ) : installPreview.error ? (
                 <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 space-y-2">
                   <p className="font-semibold">无法准备安装内容</p>
-                  <p className="text-[11px]">{installPreview.error}</p>
+                  <p className="text-xs">{installPreview.error}</p>
                   <button
                     type="button"
                     onClick={() => void openInstallPreview(installPreview.hit)}
@@ -768,7 +777,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                   {(installPreview.plan.conflict?.length ?? 0) > 0 && (
                     <div role="alert" className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 space-y-1">
                       {installPreview.plan.conflict?.map((item) => (
-                        <p key={`${item.projectId}:${item.requiredVersionId}`} className="text-[11px]">{item.reason || '该内容存在版本冲突'}</p>
+                        <p key={`${item.projectId}:${item.requiredVersionId}`} className="text-xs">{item.reason || '该内容存在版本冲突'}</p>
                       ))}
                     </div>
                   )}
@@ -780,19 +789,19 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                     { title: '可选依赖（本次不自动安装）', items: installPreview.plan.optional, badgeTone: 'bg-amber-500/10 text-amber-700 dark:text-amber-300' },
                   ].map((section) => section.items.length > 0 && (
                     <div key={section.title} className="space-y-1.5">
-                      <p className="text-[11px] font-bold text-slate-600 dark:text-neutral-400">{section.title}（{section.items.length}）</p>
-                      <ul className="rounded-xl border border-slate-200 dark:border-neutral-800 divide-y divide-slate-100 dark:divide-neutral-800/80 max-h-40 overflow-y-auto">
+                      <p className="text-xs font-bold text-slate-600 dark:text-neutral-400">{section.title}（{section.items.length}）</p>
+                      <ul className="rounded-xl border border-slate-200 dark:border-neutral-700 divide-y divide-slate-100 dark:divide-neutral-800/80 max-h-40 overflow-y-auto">
                         {section.items.map((item) => (
                           <li key={`${section.title}:${item.projectId}:${item.versionId}`} className="px-3 py-2 flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="font-medium text-slate-800 dark:text-neutral-200 truncate font-mono text-[11px]">
+                              <p className="font-medium text-slate-800 dark:text-neutral-200 truncate font-mono text-xs">
                                 {item.versionNumber || '未知版本'}
                               </p>
                               {item.fileName && (
-                                <p className="text-[10px] text-slate-500 dark:text-neutral-500 truncate">{item.fileName}</p>
+                                <p className="text-[11px] text-slate-500 dark:text-neutral-400 truncate">{item.fileName}</p>
                               )}
                             </div>
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${section.badgeTone}`}>
+                            <span className={`px-1.5 py-0.5 rounded text-[11px] font-semibold shrink-0 ${section.badgeTone}`}>
                               {item.projectId === installPreview.hit.projectId
                                 ? '所选内容'
                                 : item.dependencyType === 'required'
@@ -808,7 +817,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               ) : null}
             </div>
 
-            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-neutral-800 flex items-center justify-end gap-2">
+            <div className="px-5 py-3.5 border-t border-slate-200 dark:border-neutral-700 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setInstallPreview(null)}
