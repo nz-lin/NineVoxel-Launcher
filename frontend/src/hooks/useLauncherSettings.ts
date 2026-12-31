@@ -213,7 +213,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
       tasks.push(async () => {
         const ok = await persistTheme(next.theme);
         if (!ok) {
-          throw new Error('主题未能写入设置库');
+          throw new Error('主题设置保存失败');
         }
       });
     }

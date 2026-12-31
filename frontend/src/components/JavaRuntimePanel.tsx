@@ -155,7 +155,7 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
       // 后端没有「执行 java -version」的接口：调用真实重新探测并回显探测事实，不编造命令行输出。
       const ok = onReload ? await onReload() : false;
       setTestResult(ok
-        ? { id: runtime.id, success: true, msg: `已重新探测：${runtime.vendor} ${runtime.versionString}（${runtime.architecture}）` }
+        ? { id: runtime.id, success: true, msg: `检测通过：${runtime.vendor} ${runtime.versionString}` }
         : { id: runtime.id, success: false, msg: '重新探测失败，请查看列表上方的错误提示。' });
     } catch (cause) {
       setTestResult({ id: runtime.id, success: false, msg: `重新探测失败：${errorMessage(cause)}` });
@@ -318,7 +318,7 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
                         )}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-neutral-500 font-mono truncate max-w-xl" title={r.binaryPath}>
-                        {r.binaryPath ? `路径: ${r.binaryPath}` : r.isDownloadedByLauncher ? '由启动器安装' : '手动指定'}
+                        {r.binaryPath ? `文件位置：${r.binaryPath}` : r.isDownloadedByLauncher ? '由启动器安装' : '手动指定'}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">

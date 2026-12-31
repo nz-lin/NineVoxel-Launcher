@@ -50,11 +50,11 @@ function describeCompat(item: VersionSummary): { text: string; ok: boolean } {
     if (item.loaderSupport?.known && item.loaderSupport.blocked?.forge === 'forge_legacy_unsupported') {
       return { text: '未支持 Forge 安装', ok: false };
     }
-    return { text: '兼容性未评估', ok: false };
+    return { text: '暂无法判断兼容性', ok: false };
   }
   if (compat.launchSupported) return { text: '可启动', ok: true };
   if (compat.installSupported) return { text: '可安装（不可启动）', ok: false };
-  if (compat.metadataSupported) return { text: '仅元数据可读', ok: false };
+  if (compat.metadataSupported) return { text: '版本信息不完整', ok: false };
   return { text: '不支持', ok: false };
 }
 
@@ -188,7 +188,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100">选择 Minecraft 版本</h3>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-neutral-400">
-              数据来自官方 version_manifest_v2 清单
+              数据来自官方版本列表
             </p>
           </div>
           <button
@@ -230,7 +230,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-50 transition-colors cursor-pointer"
             >
               {catalog.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-              刷新清单
+              刷新列表
             </button>
           </div>
 
@@ -244,7 +244,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
             />
           </div>
           {catalog.stale && catalog.items.length > 0 && (
-            <p className="text-[11px] text-amber-600 dark:text-amber-400">当前显示缓存清单，安装仍需联网获取缺失文件。</p>
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">当前显示的是缓存版本列表，安装仍需联网获取缺失文件。</p>
           )}
         </div>
 
@@ -254,7 +254,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
               <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 text-xs">
                 <div className="flex items-center gap-2 font-semibold text-rose-600 dark:text-rose-400">
                   <AlertTriangle className="w-4 h-4" />
-                  读取版本清单失败（{catalog.errorCode}）
+                  读取版本列表失败（{catalog.errorCode}）
                 </div>
                 <p className="mt-1.5 text-slate-600 dark:text-neutral-400">{catalog.errorMessage}</p>
               </div>
@@ -268,9 +268,9 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
           ) : filtered.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500 dark:text-neutral-400">
               {loadingAll
-                ? '正在检索完整版本库…'
+                ? '正在加载全部版本…'
                 : loadAllError
-                  ? '完整版本库加载失败，请点击下方重试。'
+                  ? '加载全部版本失败，请点击下方重试。'
                   : isSearching
                     ? `没有找到匹配「${search.trim()}」的版本。`
                     : '当前分类下没有版本。'}
@@ -329,9 +329,9 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
             {loadingAll
               ? '正在加载完整版本列表…'
               : isSearching
-                ? (hasFullCatalog ? `已检索全部 ${sourceItems.length} 个版本，匹配 ${filtered.length} 个` : '正在准备完整版本库用于搜索…')
+                ? (hasFullCatalog ? `已检索全部 ${sourceItems.length} 个版本，匹配 ${filtered.length} 个` : '正在加载全部版本…')
                 : hasFullCatalog
-                  ? `已显示全部 ${sourceItems.length} 个版本`
+                  ? `共 ${sourceItems.length} 个版本`
                   : `已显示 ${sourceItems.length} / ${catalog.total ?? sourceItems.length} 个版本`}
           </span>
           {loadAllError && !loadingAll ? (
@@ -381,7 +381,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
             </h4>
             <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-neutral-400">
               {javaNotice.requirementUnknown
-                ? '版本元数据暂不可用。你可以继续选择；开始安装前请确认网络可用。'
+                ? '暂时无法读取该版本信息。你可以继续选择；开始安装前请确认网络可用。'
                 : javaNotice.compatibleInstalled
                   ? `已找到兼容的 Java ${javaNotice.major}。选择该版本后可以继续创建实例。`
                   : `当前没有检测到 Java ${javaNotice.major}。请前往 Java 管理下载对应版本；安装完成后回到这里，再次选择该版本即可继续。`}

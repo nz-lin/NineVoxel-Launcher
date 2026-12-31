@@ -34,7 +34,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
     if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
   }, []);
 
-  // 真实游戏进程输出：快照恢复 + 增量事件，最新一条在最下方。
+  // 真实游戏日志：快照恢复 + 增量事件，最新一条在最下方。
   const gameLog = useGameLog(launchId);
   const logs = gameLog.entries;
 
@@ -130,7 +130,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
           <button
             onClick={gameLog.clear}
             className="p-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-600 dark:text-neutral-300 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
-            title="清空当前显示（不会删除后端日志文件）"
+            title="清空当前显示（不会删除已保存的游戏日志）"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -162,7 +162,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索日志文本..."
+              placeholder="搜索日志文本…"
               className="w-full pl-7 pr-3 py-1 bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded text-[11px] text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -217,7 +217,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
         {filteredLogs.length === 0 && (
           <div className="text-center py-16 text-neutral-600">
             {!launchId
-              ? '启动游戏后，这里会实时显示 Minecraft 的标准输出与错误输出。'
+              ? '启动游戏后，这里会实时显示游戏运行时的全部输出。'
               : gameLog.loading
                 ? '正在读取游戏日志…'
                 : gameLog.error

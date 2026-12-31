@@ -118,10 +118,10 @@ describe('ContentToolsPanel 内容回收站与本地识别入口', () => {
     fireEvent.click(screen.getByRole('button', { name: /重新扫描/ }))
     await waitFor(() => expect(reconcileInstanceContent).toHaveBeenCalledWith('inst-a'))
     await waitFor(() => expect(onContentUpdated).toHaveBeenCalled())
-    expect(await screen.findByText(/扫描完成，已对账 1 条索引问题/)).toBeTruthy()
+    expect(await screen.findByText(/已检查并修正 1 个记录不一致的文件/)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: /识别本地内容/ }))
-    expect(screen.getByText(/正在计算本地文件 SHA-512/)).toBeTruthy()
+    expect(screen.getByText('正在识别本地内容，请稍候…')).toBeTruthy()
     await waitFor(() => expect(identifyLocalContent).toHaveBeenCalledWith('inst-a'))
     expect(await screen.findByText(/本地导入 1 项，其中 1 项已关联 Modrinth 项目/)).toBeTruthy()
   })

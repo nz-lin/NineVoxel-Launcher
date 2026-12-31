@@ -112,11 +112,11 @@ export function useCoreMaintenance(
         if (removed.length === 0) {
           setCleanupMessage(
             skipped.length > 0
-              ? `没有可回收的版本（${skipped.length} 个被跳过：仍被引用、正在运行或不是启动器安装的）。`
-              : '没有可回收的版本。',
+              ? `没有可清理的版本（${skipped.length} 个被跳过：仍在使用、正在运行或不是启动器安装的）。`
+              : '没有可清理的版本。',
           );
         } else {
-          setCleanupMessage(`已回收 ${removed.length} 个版本，释放 ${megabytes} MB。`);
+          setCleanupMessage(`已清理 ${removed.length} 个版本，释放 ${megabytes} MB。`);
         }
       } catch (cause) {
         setCleanupMessage(errorMessage(cause));

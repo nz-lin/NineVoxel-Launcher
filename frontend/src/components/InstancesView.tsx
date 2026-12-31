@@ -206,7 +206,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
               className={`px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
                 viewMode === 'grouped' ? 'bg-slate-100 dark:bg-neutral-800 text-slate-900 dark:text-white font-bold' : 'text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white'
               }`}
-              title="按分组模块聚合展示"
+              title="按分组显示"
             >
               <Layers className="w-3.5 h-3.5" />
               <span>按分组</span>

@@ -153,7 +153,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
         : pendingCount === 0
           ? '这些目标已经全部存在，无需重复新建。'
           : `将新建 ${pendingCount} 个实例；已存在的 ${existingCount} 个会自动跳过。`
-      : '先生成预览确认实际会创建哪些版本；不会自动提交。'
+      : '先生成预览确认实际会创建哪些版本；不会自动开始创建。'
 
   return (
     <div className="fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
@@ -171,7 +171,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-bold">1. Minecraft 版本</h3>
-                <p className="text-[11px] text-slate-500">已选 {selectedVersions.length} 个；当前全部清单共 {catalog.length} 个版本。</p>
+                <p className="text-[11px] text-slate-500">已选 {selectedVersions.length} 个；当前共有 {catalog.length} 个版本。</p>
               </div>
               <div className="flex flex-wrap gap-1.5 text-[11px]">
                 <button type="button" disabled={busy || catalog.length === 0} onClick={() => selectType('release')} className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-neutral-700 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-40">全选正式版</button>
@@ -180,9 +180,9 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
                 <button type="button" disabled={busy || selected.size === 0} onClick={() => setSelected(new Set())} className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-neutral-700 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-40">清空</button>
               </div>
             </div>
-            <input aria-label="搜索批量版本" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="在版本清单中搜索，例如 1.12.2、1.5.2 或 26.4" className={field} />
+            <input aria-label="搜索批量版本" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索版本，例如 1.12.2、1.5.2 或 26.4" className={field} />
             {catalogLoading ? (
-              <div role="status" className="h-32 flex items-center justify-center gap-2 text-xs text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />正在读取完整 Minecraft 版本清单…</div>
+              <div role="status" className="h-32 flex items-center justify-center gap-2 text-xs text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />正在加载全部 Minecraft 版本…</div>
             ) : catalogError ? (
               <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-600 flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" /><span className="flex-1">{catalogError}</span>

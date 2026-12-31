@@ -41,7 +41,7 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">重建当前实例核心</h2>
             <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-              作用对象：{m.selectedInstanceName ? `「${m.selectedInstanceName}」` : '当前选中实例'} · 按安装清单重新生成干净的游戏文件，不影响其他实例
+              作用对象：{m.selectedInstanceName ? `「${m.selectedInstanceName}」` : '当前选中实例'} · 按安装记录重新生成游戏文件，不影响其他实例
             </p>
           </div>
         </div>
@@ -83,7 +83,7 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
       </div>
       <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
         <p>只删除由启动器安装、且没有任何实例（含回收站）使用的版本；手动放入的文件不会自动删除。</p>
-        <p>正在运行或仍被使用的版本会自动跳过；依赖库与资源不在清理范围内。</p>
+        <p>正在运行或仍被使用的版本会自动跳过；核心运行文件之外的内容不在清理范围内。</p>
       </div>
       {m.cleanupMessage && <p className="text-[11px] text-slate-600 dark:text-neutral-300">{m.cleanupMessage}</p>}
     </div>
@@ -91,11 +91,11 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
     {m.confirmRebuildOpen && (
       <ConfirmDialog
         title="重建游戏核心"
-        message={`将按${m.selectedInstanceName ? `实例「${m.selectedInstanceName}」` : '当前选中实例'}的安装清单重建该实例自己的游戏核心，其他实例与共享下载缓存不受影响。过程中请勿退出启动器；该实例正在运行时会拒绝重建。${
+        message={`将重新生成${m.selectedInstanceName ? `实例「${m.selectedInstanceName}」` : '当前选中实例'}的游戏文件，其他实例不受影响。过程中请勿退出启动器；该实例正在运行时会拒绝重建。${
           m.rebuildSpace
             ? m.rebuildSpace.unknown
               ? ' 无法读取当前磁盘可用空间，将在开始重建前再次检查。'
-              : ` 预计需要 ${(m.rebuildSpace.needBytes / 1048576).toFixed(1)} MB，当前可用 ${(m.rebuildSpace.availableBytes / 1048576).toFixed(1)} MB，${m.rebuildSpace.sufficient ? '空间充足' : `缺少 ${(m.rebuildSpace.shortfallBytes / 1048576).toFixed(1)} MB`}；独立游戏核心文件会在下载缓存之外额外占用约 ${(m.rebuildSpace.extraCacheBytes / 1048576).toFixed(1)} MB 副本。`
+              : ` 预计需要 ${(m.rebuildSpace.needBytes / 1048576).toFixed(1)} MB，当前可用 ${(m.rebuildSpace.availableBytes / 1048576).toFixed(1)} MB，${m.rebuildSpace.sufficient ? '空间充足' : `缺少 ${(m.rebuildSpace.shortfallBytes / 1048576).toFixed(1)} MB`}。`
             : ''
         }`}
         confirmLabel="开始重建"
@@ -107,7 +107,7 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
     {m.confirmCleanupOpen && (
       <ConfirmDialog
         title="清理未使用核心"
-        message="将删除没有任何实例引用的版本目录，释放磁盘空间。此操作不可撤销，但不会影响仍被引用的实例；正在运行的版本会自动跳过。"
+        message="将删除没有任何实例使用的游戏版本文件以释放磁盘空间。此操作不可撤销，但不会影响仍在使用中的实例；正在运行的版本会自动跳过。"
         confirmLabel="开始清理"
         onConfirm={m.confirmCleanupUnusedCore}
         onCancel={m.cancelCleanup}

@@ -197,7 +197,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                     placeholder={loaderCatalog.loading ? '正在加载…' : '请选择加载器版本'}
                   />
                 )}
-                <p className="text-slate-500">将基于 Minecraft {version || '所选版本'} 的官方元数据安装；Fabric/Quilt 加载器版本独立于游戏版本，Forge/NeoForge 候选版本按游戏版本筛选。</p>
+                <p className="text-slate-500">该版本将使用官方文件安装。</p>
                 {loaderCatalog.data?.sourceProvider && (
                   <p className="text-slate-500">加载器版本列表来源：{loaderCatalog.data.sourceProvider === 'bmclapi' ? 'BMCLAPI' : '官方源'}</p>
                 )}

@@ -21,11 +21,11 @@ function formatBytes(bytes: number): string {
 /** 下载队列状态按后端状态机原样说明。 */
 export function downloadStageLabel(state?: string): string {
   const labels: Record<string, string> = {
-    queued: '排队中', resolving: '解析任务', downloading: '下载中', paused: '已暂停',
-    verifying: '校验文件', committing: '写入目标目录', completed: '已完成',
+    queued: '排队中', resolving: '准备下载', downloading: '下载中', paused: '已暂停',
+    verifying: '校验文件', committing: '保存文件', completed: '已完成',
     failed: '失败', cancelled: '已取消',
   };
-  return state && Object.hasOwn(labels, state) ? labels[state] : '下载阶段未知';
+  return state && Object.hasOwn(labels, state) ? labels[state] : '状态未知';
 }
 
 /** 把后端实际来源标识映射为界面文案；未知来源不伪造。 */
@@ -190,7 +190,7 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
                   </div>
                 )}
                 {runtimeInstallProgress.phase === 'failed' && runtimeInstallProgress.errorCode && (
-                  <p className="text-[11px] break-words text-rose-700 dark:text-rose-300">错误码：{runtimeInstallProgress.errorCode}</p>
+                  <p className="text-[11px] break-words text-rose-700 dark:text-rose-300">安装未完成，请查看日志了解详情。</p>
                 )}
               </article>
             </section>

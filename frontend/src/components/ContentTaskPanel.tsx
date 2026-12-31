@@ -17,12 +17,12 @@ interface ContentTaskPanelProps {
 }
 
 const PHASE_LABELS: Record<string, string> = {
-  resolving: '解析项目',
-  checking_dependencies: '检查依赖',
+  resolving: '准备安装',
+  checking_dependencies: '准备安装',
   downloading: '下载文件',
-  verifying: '校验哈希',
-  writing: '写入实例',
-  committing: '提交索引',
+  verifying: '校验文件',
+  writing: '安装文件',
+  committing: '完成安装',
   completed: '已完成',
 }
 

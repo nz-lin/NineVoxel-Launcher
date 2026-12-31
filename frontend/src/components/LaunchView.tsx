@@ -213,13 +213,13 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
       id: 'guide-2',
       title: '在实例详情管理内容',
       category: '内容管理',
-      summary: '模组、光影包与资源包数量来自实例目录的真实扫描；可在模组工坊安装内容，并在内容回收站恢复误删文件。'
+      summary: '模组、光影包与资源包数量来自实例目录扫描；可在模组工坊安装内容，并在内容回收站恢复误删文件。'
     },
     {
       id: 'guide-3',
       title: '运行期间保护实例内容',
       category: '数据安全',
-      summary: '游戏运行时启动器会拒绝安装、删除、改名与核心修复等写入操作；请先退出游戏再修改内容。'
+      summary: '游戏运行时无法修改模组、设置或修复文件，请先退出游戏。'
     }
   ];
 
@@ -332,10 +332,10 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
 
             {/* Micro spec tags */}
             <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-neutral-300">
-                <span className="text-neutral-100 font-medium" title="该版本声明的 Java 大版本要求">Java 要求: {formatJavaRequirement(currentInstance.javaVersion)}</span>
+                <span className="text-neutral-100 font-medium" title="该版本要求的 Java 版本">Java 要求：{formatJavaRequirement(currentInstance.javaVersion)}</span>
               <span>/</span>
               <span className="text-neutral-100 font-medium">
-                内存: {formatMemoryDisplay(memoryDisplay)}
+                内存：{formatMemoryDisplay(memoryDisplay)}
                 {memoryDisplay.followsGlobal && memoryDisplay.known && (
                   <span className="text-neutral-200 font-medium">（全局）</span>
                 )}
@@ -467,7 +467,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             )}
 
             <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-950/70 px-2.5 py-1 text-[11px] text-neutral-200 shadow-xs backdrop-blur-xs">
-              <span>登录身份:</span>
+              <span>登录身份：</span>
               <span className="font-semibold text-white">{currentAccount.username}</span>
               <span className="text-neutral-300">({currentAccount.type === 'microsoft' ? '微软' : currentAccount.type === 'third_party' ? '第三方账号' : '离线'})</span>
             </div>
