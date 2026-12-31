@@ -255,6 +255,12 @@ final class OverlayRuntime {
             if (platformKind != PLATFORM_RENDERPEARL) {
                 // 只要有 GL 交换帧到达，就说明游戏仍在走 OpenGL 呈现，清零纯 RenderPearl 计数。
                 renderPearlStreak = 0;
+                // 每个 GL 交换帧都要更新窗口句柄：Forge/NeoForge 的早期显示窗口与游戏主窗口
+                // 句柄不同，若只在创建后端时赋值，主窗口阶段会继续拿着已销毁的早期窗口句柄
+                // （framebufferSize 返回 null 直接跳过绘制，也无法触发窗口变化后的上下文重建）。
+                if (window != 0L) {
+                    currentWindow = window;
+                }
                 if (platform == PLATFORM_RENDERPEARL && backend != null) {
                     // 之前按 RenderPearl 帧末钩子驱动，现在又出现 GL 交换帧：切回对应 GL 后端。
                     backend = null;
@@ -352,11 +358,19 @@ final class OverlayRuntime {
             // 新的 OpenGL 上下文。旧上下文里创建的 program/VAO/VBO/纹理名称在新上下文
             // 全部无效，继续使用会每帧触发 GL_INVALID_VALUE / GL_INVALID_OPERATION 调试
             // 错误且画不出任何内容，因此窗口句柄变化时必须重建绘制资源。
-            if (backendReady && backend.requiresReinitOnWindowChange()
-                    && backendWindow != currentWindow) {
-                backendReady = false;
-                System.err.println("[ninevoxel-overlay] window changed (" + backendWindow
-                        + " -> " + currentWindow + "), rebuilding renderer resources");
+            if (backendReady && backend.requiresReinitOnWindowChange()) {
+                boolean windowChanged = backendWindow != currentWindow;
+                boolean resourcesLost = !windowChanged && !backend.resourcesValid();
+                if (windowChanged || resourcesLost) {
+                    backendReady = false;
+                    if (windowChanged) {
+                        System.err.println("[ninevoxel-overlay] window changed (" + backendWindow
+                                + " -> " + currentWindow + "), rebuilding renderer resources");
+                    } else {
+                        System.err.println("[ninevoxel-overlay] GL context changed while window handle "
+                                + currentWindow + " was reused, rebuilding renderer resources");
+                    }
+                }
             }
             if (!backendReady) {
                 backend.init(atlas);

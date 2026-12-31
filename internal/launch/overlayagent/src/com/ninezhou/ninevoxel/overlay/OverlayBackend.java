@@ -69,6 +69,18 @@ interface OverlayBackend {
     boolean requiresReinitOnWindowChange();
 
     /**
+     * 当前帧的 GL 上下文里，先前创建的绘制资源是否仍然有效。
+     *
+     * <p>窗口重建后 SDL 可能复用同一个窗口指针地址（释放的堆块被新窗口重新分配到相同地址），
+     * 此时仅比较窗口句柄无法发现底层已经换成了新的 OpenGL 上下文；旧上下文里的
+     * program/VAO/VBO/纹理名称在新上下文里全部无效，绘制会静默失效。现代 GL 后端通过
+     * 查询 program 是否仍属于当前上下文来识别这种情况。非 GL 后端始终返回 true。</p>
+     */
+    default boolean resourcesValid() {
+        return true;
+    }
+
+    /**
      * 在 (0,0)-(width,height) 上绘制顶点批次。
      */
     void draw(VertexBatch batch, int width, int height) throws Throwable;

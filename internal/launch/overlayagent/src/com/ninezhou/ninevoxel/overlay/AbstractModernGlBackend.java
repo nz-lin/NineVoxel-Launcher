@@ -217,6 +217,11 @@ abstract class AbstractModernGlBackend implements OverlayBackend {
     }
 
     @Override
+    public boolean resourcesValid() {
+        return program != 0 && GL20.glIsProgram(program);
+    }
+
+    @Override
     public void draw(VertexBatch batch, int width, int height) {
         if (program == 0 || batch.vertices == 0) {
             return;
