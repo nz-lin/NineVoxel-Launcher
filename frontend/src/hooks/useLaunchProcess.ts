@@ -83,19 +83,19 @@ function failureNoticeMessage(status: LaunchStatus): string {
 function diagnoseLaunchLog(lines: string[]): string {
   const text = lines.join('\n')
   if (text.includes('OpenAL') && (text.includes('EXCEPTION_ACCESS_VIOLATION') || text.includes('OpenAL64.dll'))) {
-    return '检测到 OpenAL 音频原生库崩溃。可尝试更新音频驱动、切换音频设备或关闭游戏声音后再试。'
+    return '游戏音频组件异常。可尝试更新音频驱动、切换音频设备或关闭游戏声音后再试。'
   }
   if (text.includes('duplicate ASM classes')) {
-    return '检测到类路径中重复的 ASM 版本；请执行校验并修复，或重新安装该加载器版本。'
+    return '检测到模组加载器文件冲突；请执行校验并修复，或重新安装该加载器版本。'
   }
   if (text.includes('Missing forge!') || (text.includes('Invalid paths argument') && text.includes('fmlcore'))) {
-    return '检测到 Forge 运行文件不完整；请执行校验并修复，必要时重新安装对应版本的 Forge。'
+    return '检测到模组加载器运行文件不完整；请执行校验并修复，必要时重新安装对应版本。'
   }
   if (text.includes('InaccessibleObjectException') && text.includes('BootstrapLauncher')) {
-    return '检测到 Forge 引导器模块访问失败；请执行校验并修复，或更新启动器后重试。'
+    return '检测到模组加载器启动组件异常；请执行校验并修复，或更新启动器后重试。'
   }
   if (text.includes("Couldn't find") && text.includes('DetectedVersion.class')) {
-    return '检测到 NeoForge 补丁客户端未进入启动类路径；请执行校验并修复或重新安装 NeoForge。'
+    return '检测到模组加载器安装不完整；请执行校验并修复或重新安装该加载器。'
   }
   return ''
 }

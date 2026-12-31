@@ -42,7 +42,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'launch' as NavTab, label: '主页', icon: PlayCircle },
     { id: 'instances' as NavTab, label: '版本实例', icon: Layers },
     { id: 'mods' as NavTab, label: '模组工坊', icon: Package },
-    { id: 'console' as NavTab, label: '运行终端', icon: Terminal },
+    { id: 'console' as NavTab, label: '游戏日志', icon: Terminal },
     { id: 'accounts' as NavTab, label: '账号管理', icon: User },
     { id: 'settings' as NavTab, label: '全局设置', icon: Settings },
   ];
@@ -103,7 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className="text-[11px]">安全验证</span>
             {/* P3 起下载产物按官方元数据 SHA-1 校验（D-27），这里展示的是既成事实。 */}
             <span className="flex items-center gap-1 text-[11px] text-teal-600 dark:text-teal-400 font-medium">
-              <ShieldCheck className="w-3 h-3" /> SHA-1 校验
+              <ShieldCheck className="w-3 h-3" /> 文件完整性校验
             </span>
           </div>
         </div>

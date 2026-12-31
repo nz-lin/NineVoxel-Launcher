@@ -325,7 +325,7 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       if (versionId.trim() === '') {
         throw toAppError({
           code: RUNTIME_ERROR_CODE.versionMetadata,
-          message: '版本标识不能为空。',
+          message: '版本信息不能为空。',
           retryable: false,
         })
       }
@@ -428,7 +428,7 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       if (taskId.trim() === '') {
         throw toAppError({
           code: RUNTIME_ERROR_CODE.installFailed,
-          message: '缺少要取消的 Java 安装任务标识。',
+          message: '缺少要取消的 Java 安装任务。',
           retryable: false,
         })
       }
@@ -450,7 +450,7 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       if (!Number.isFinite(request.majorVersion) || request.majorVersion <= 0) {
         throw toAppError({
           code: RUNTIME_ERROR_CODE.requirementUnmet,
-          message: '要安装的 Java 大版本无效。',
+          message: '要安装的 Java 版本无效。',
           retryable: false,
         })
       }

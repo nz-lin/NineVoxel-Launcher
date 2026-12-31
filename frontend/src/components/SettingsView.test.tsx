@@ -147,7 +147,7 @@ describe('SettingsView 真实能力与未持久化提示', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /强制开启 非 arm64 Java 拒绝启动/ }))
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ lwjgl2Arm64Mode: 'on' }))
-    fireEvent.click(screen.getByRole('button', { name: /关闭 使用官方 LWJGL2/ }))
+    fireEvent.click(screen.getByRole('button', { name: /关闭 使用官方组件/ }))
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ lwjgl2Arm64Mode: 'off' }))
 
     const widthInput = document.querySelector('input[value="854"]') as HTMLInputElement

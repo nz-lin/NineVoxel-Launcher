@@ -396,7 +396,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Modrinth 官方数据
             </span>
-            <span>· 按目标实例版本与加载器筛选 · 安装前预览依赖 · 下载后校验 SHA-512</span>
+            <span>· 按目标实例版本与加载器筛选 · 安装前预览依赖 · 下载后校验文件完整性</span>
           </p>
         </div>
 
@@ -706,8 +706,8 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
       ) : null}
 
       <p className="text-[10px] text-slate-400 dark:text-neutral-600 leading-relaxed">
-        目录与文件由 Modrinth 提供。下载与依赖解析在本地进行，所有必需依赖会先校验 SHA-512 后一并写入实例；可选依赖与内嵌依赖不会自动安装。
-        删除内容会先移入实例内 <code className="font-mono">.nv-content-trash</code> 回收目录，不会直接永久删除。
+        目录与文件由 Modrinth 提供。下载与依赖处理在本地进行，所有必需依赖会先校验文件完整性后一并安装；可选依赖与内嵌依赖不会自动安装。
+        删除内容会先移入实例回收站，不会直接永久删除。
       </p>
 
       {installPreview && (
@@ -738,37 +738,37 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800">
                 <p className="font-bold text-sm text-slate-900 dark:text-neutral-100">{installPreview.hit.title}</p>
-                <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-0.5 font-mono">{installPreview.hit.slug}</p>
+                
                 <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1.5">
-                  版本策略：优先最新正式版（release）构建；无正式版时取最新可用构建。
+                  版本策略：优先最新正式版；无正式版时取最新可用版本。
                 </p>
               </div>
 
               {installPreview.loading ? (
-                <p className="py-6 text-center text-slate-500 dark:text-neutral-400">正在解析版本与依赖关系…</p>
+                <p className="py-6 text-center text-slate-500 dark:text-neutral-400">正在准备安装内容…</p>
               ) : installPreview.error ? (
                 <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 space-y-2">
-                  <p className="font-semibold">依赖计划解析失败，未开始下载</p>
+                  <p className="font-semibold">无法准备安装内容</p>
                   <p className="text-[11px]">{installPreview.error}</p>
                   <button
                     type="button"
                     onClick={() => void openInstallPreview(installPreview.hit)}
                     className="px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-rose-500/30 font-bold cursor-pointer"
                   >
-                    重试解析
+                    重试
                   </button>
                 </div>
               ) : installPreview.plan ? (
                 <div className="space-y-3">
                   <p className="font-semibold text-slate-700 dark:text-neutral-300">
-                    将写入 {installPreview.plan.install.length + installPreview.plan.replace.length} 个文件
-                    {installPreview.plan.replace.length > 0 ? `（含替换 ${installPreview.plan.replace.length} 个）` : ''}
-                    ，已满足依赖保留 {installPreview.plan.keep.length} 个
+                    将安装 {installPreview.plan.install.length + installPreview.plan.replace.length} 个文件
+                    {installPreview.plan.replace.length > 0 ? `（替换 ${installPreview.plan.replace.length} 个）` : ''}
+                    ，已安装并保留 {installPreview.plan.keep.length} 个
                   </p>
                   {(installPreview.plan.conflict?.length ?? 0) > 0 && (
                     <div role="alert" className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 space-y-1">
                       {installPreview.plan.conflict?.map((item) => (
-                        <p key={`${item.projectId}:${item.requiredVersionId}`} className="text-[11px]">{item.reason || `${item.projectId} 存在版本冲突`}</p>
+                        <p key={`${item.projectId}:${item.requiredVersionId}`} className="text-[11px]">{item.reason || '该内容存在版本冲突'}</p>
                       ))}
                     </div>
                   )}
@@ -786,7 +786,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                           <li key={`${section.title}:${item.projectId}:${item.versionId}`} className="px-3 py-2 flex items-center justify-between gap-2">
                             <div className="min-w-0">
                               <p className="font-medium text-slate-800 dark:text-neutral-200 truncate font-mono text-[11px]">
-                                {item.versionNumber || item.versionId}
+                                {item.versionNumber || '未知版本'}
                               </p>
                               {item.fileName && (
                                 <p className="text-[10px] text-slate-500 dark:text-neutral-500 truncate">{item.fileName}</p>

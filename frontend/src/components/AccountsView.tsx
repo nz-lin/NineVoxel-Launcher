@@ -159,7 +159,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
   const [activeKind, setActiveKind] = useState<AccountKind | null>(null);
   /** 离线账号玩家名。 */
   const [offlineName, setOfflineName] = useState('');
-  /** Yggdrasil API 地址。 */
+  /** Yggdrasil 服务器地址。 */
   const [yggUrl, setYggUrl] = useState('');
   /** Yggdrasil 用户名/邮箱。 */
   const [yggUser, setYggUser] = useState('');
@@ -490,8 +490,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
               {host
                 ? `站点 ${host}`
                 : account.profile?.name
-                  ? `档案 ${account.profile.name}`
-                  : `档案 ${account.profile?.id ?? '未知'}`}
+                  ? `游戏档案 ${account.profile.name}`
+                  : '未选择游戏档案'}
             </div>
           </div>
         </div>
@@ -524,7 +524,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
               onClick={() => void handleRefreshAccount(account.id)}
               disabled={isRefreshing || isDeleting}
               aria-label={`刷新账号凭证 ${account.displayName}`}
-              title="调用后端刷新账号凭证"
+              title="重新获取登录状态"
               className="px-2 py-1 rounded-md text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer bg-slate-100 dark:bg-neutral-800 hover:bg-slate-200 dark:hover:bg-neutral-700 text-slate-700 dark:text-neutral-300 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <RefreshCw
@@ -656,7 +656,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
               className="w-3 h-3 animate-spin"
               aria-hidden="true"
             />
-            与账号服务通信中…
+            正在连接账号服务…
           </span>
         )}
       </div>
@@ -778,7 +778,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
               className="font-mono text-xl font-bold tracking-[0.18em] text-emerald-600 dark:text-emerald-400 select-all break-all"
               title="点击可全选设备码"
             >
-              {userCode || '后端未返回设备码'}
+              {userCode || '未获取到设备码，请重试'}
             </span>
             <button
               type="button"
@@ -892,7 +892,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                 onClick={() => void controller.selectProfile(profile.id)}
                 disabled={controller.loginBusy}
                 aria-label={`选择游戏档案 ${profile.name}`}
-                title={`档案 UUID：${profile.id}`}
+                title={`选择游戏档案：${profile.name}`}
                 className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950/40 hover:border-emerald-500/50 hover:bg-emerald-500/5 flex items-center gap-3 text-left transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {renderAvatar(
@@ -918,7 +918,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
           </div>
           {profiles.length === 0 && (
             <p className="text-[11px] text-slate-500 dark:text-neutral-500">
-              后端没有返回可选档案，请取消后重试。
+              没有获取到可用的游戏档案，请取消后重试。
             </p>
           )}
           <button
@@ -951,7 +951,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
               : '登录成功'}
           </div>
           <p className="text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">
-            账号已保存，左侧列表会由后端事件自动刷新。
+            账号已保存。
           </p>
           <button
             type="button"
@@ -1108,8 +1108,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
           />
           <p className="text-[11px] text-slate-500 dark:text-neutral-400">
             {controller.loading
-              ? '正在从后端加载账号来源…'
-              : '后端尚未返回任何账号来源'}
+              ? '正在加载登录方式…'
+              : '暂未获取到可用的登录方式'}
           </p>
         </div>
       );
@@ -1164,7 +1164,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             onClick={() => void startMicrosoftPkce()}
             disabled={controller.loginBusy}
             aria-label="使用 Microsoft 登录（浏览器）"
-            title="后端会打开系统浏览器并监听本地回环，无需输入设备码"
+            title="会打开系统浏览器，登录完成后自动返回，无需输入设备码"
             className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {controller.loginBusy ? (
@@ -1208,7 +1208,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             />
             <p className="text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">
               离线账号只用于局域网联机与单机测试，不会连接任何认证服务器；
-              UUID 由后端生成。
+              玩家标识由启动器自动生成。
             </p>
           </div>
           <div>
@@ -1541,7 +1541,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                     aria-hidden="true"
                   />
                   <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                    正在从后端读取账号列表…
+                    正在读取账号列表…
                   </p>
                 </div>
               ) : controller.accounts.length === 0 ? (

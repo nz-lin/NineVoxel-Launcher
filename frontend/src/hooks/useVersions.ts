@@ -66,13 +66,13 @@ function toErrorInfo(error: unknown): { code: string; message: string } {
     const code = typeof candidate.code === 'string' ? candidate.code : ''
     const message = typeof candidate.message === 'string' ? candidate.message : ''
     if (code) {
-      return { code, message: message || '读取版本清单失败，请稍后重试。' }
+      return { code, message: message || '读取版本列表失败，请稍后重试。' }
     }
     if (message) {
       return { code: 'VERSION_UNKNOWN', message }
     }
   }
-  return { code: 'VERSION_UNKNOWN', message: '读取版本清单失败，请稍后重试。' }
+  return { code: 'VERSION_UNKNOWN', message: '读取版本列表失败，请稍后重试。' }
 }
 
 /**
@@ -132,7 +132,7 @@ export function useVersions(pageSize = DEFAULT_LIMIT, initialType: VersionTypeFi
           setFetchedAtMs(0)
           setWarningCode('')
           setErrorCode(current.lastErrorCode || 'VERSION_MANIFEST_003')
-          setErrorMessage('暂时没有可用的版本清单，请检查网络后重试。')
+          setErrorMessage('暂时无法获取版本列表，请检查网络后重试。')
           return
         }
 

@@ -173,7 +173,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
     const value = Number(raw);
     if (raw.trim() === '' || !Number.isInteger(value) || value < bounds.min || value > bounds.max) {
       setResolutionDraft((prev) => ({ ...prev, [field]: String(settings[field === 'width' ? 'resolutionWidth' : 'resolutionHeight']) }));
-      setResolutionError(`${bounds.label}必须是 ${bounds.min}–${bounds.max} 之间的整数，已恢复上次有效值。`);
+      setResolutionError(`${bounds.label}必须是 ${bounds.min}–${bounds.max} 之间的整数，已改回上一次的有效值。`);
       return;
     }
     setResolutionError('');
@@ -222,8 +222,8 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">内存与 JVM</h2>
             <p className="text-[11px] text-slate-500 dark:text-neutral-400">
               {totalMemoryMb && totalMemoryMb > 0
-                ? `本机物理内存总计: ${totalMemoryMb} MB (${(totalMemoryMb / 1024).toFixed(1)} GB)`
-                : '本机物理内存: 未知（按 8 GB 保守上限显示）'}
+                ? `本机内存：${(totalMemoryMb / 1024).toFixed(1)} GB`
+                : '本机内存：未知（按 8 GB 保守上限显示）'}
             </p>
           </div>
         </div>
@@ -323,7 +323,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
         <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-neutral-800">
           <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block">
             JVM 预设
-            {unsupported.has('jvmPreset') && <span className="ml-2 font-normal text-amber-600 dark:text-amber-400">尚未支持（仅本次会话）</span>}
+            {unsupported.has('jvmPreset') && <span className="ml-2 font-normal text-amber-600 dark:text-amber-400">尚未支持（重启后不保留）</span>}
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {[
@@ -341,12 +341,12 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
         </div>
 
         <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-neutral-800">
-          <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block">旧版 LWJGL2 ARM 原生适配</label>
+          <label className="text-xs font-semibold text-slate-700 dark:text-neutral-300 block">旧版本 ARM 兼容（macOS）</label>
           <div className="grid grid-cols-3 gap-2">
             {[
               { id: 'auto' as const, name: '自动', desc: '按目标 Java 架构' },
               { id: 'on' as const, name: '强制开启', desc: '非 arm64 Java 拒绝启动' },
-              { id: 'off' as const, name: '关闭', desc: '使用官方 LWJGL2' },
+              { id: 'off' as const, name: '关闭', desc: '使用官方组件' },
             ].map((mode) => (
               <button key={mode.id} type="button" onClick={() => onSave({ ...settings, lwjgl2Arm64Mode: mode.id })}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.lwjgl2Arm64Mode === mode.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
@@ -356,7 +356,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
             ))}
           </div>
           <p className="text-[11px] text-slate-500 dark:text-neutral-500">
-            为 1.12.2 及更早版本替换带 arm64 原生库的 LWJGL2 与 JInput（仅在 macOS 上注入）。文件存放在独立目录，不修改实例 core 文件。
+            为 1.12.2 及更早版本补充 ARM 兼容组件（仅 macOS），文件存放在独立目录，不修改实例游戏文件。
           </p>
         </div>
       </div>
@@ -413,7 +413,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
           <Gamepad2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">游戏内覆盖</h2>
-            <p className="text-[11px] text-slate-500 dark:text-neutral-400">启动时注入覆盖层，并集中设置面板开关与快捷键</p>
+            <p className="text-[11px] text-slate-500 dark:text-neutral-400">在游戏内显示悬浮面板，并集中设置开关与快捷键</p>
           </div>
         </div>
 
@@ -424,7 +424,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
               {unsupported.has('inGameOverlay') && <em className="not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}
             </div>
             <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
-              启动游戏时注入覆盖层 Agent，按快捷键打开面板；目前仅支持 OpenGL 呈现，暂不适配 26.4+。
+              启动游戏后可在游戏内打开悬浮面板；支持 1.13 及以上版本，26.4 及以上版本采用新的合成方式（实验性）。
             </p>
           </div>
           <button

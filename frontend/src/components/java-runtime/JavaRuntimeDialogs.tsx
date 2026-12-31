@@ -119,7 +119,7 @@ export const BindJavaModal: React.FC<BindJavaModalProps> = ({
             onClick={onChoose}
             disabled={choosing || !canChoose}
             className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-neutral-950 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            title="选择一个 java 可执行文件；选定后会校验可执行性并写入设置"
+            title="选择一个 java 可执行文件；选定后会校验并保存"
           >
             <FolderOpen className="w-3.5 h-3.5" />
             <span>{choosing ? '选择中…' : '选择 Java…'}</span>
@@ -244,7 +244,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
                 {javaVersions.length > 0 && (
                   <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-500">
                     {runtimesMajorVersions.includes(selectedMajor)
-                      ? '该版本已安装，下载会按来源侧最新构建更新。'
+                      ? '该版本已安装，下载时会更新到该来源的最新版本。'
                       : '该版本尚未安装。'}
                   </p>
                 )}
@@ -261,7 +261,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
             />
             <span>
               我已阅读并同意该发行版的许可条款（Azul Zulu，GPLv2 + Classpath Exception）。
-              未勾选时后端会拒绝安装。
+              请先阅读并同意许可条款。
             </span>
           </label>
 

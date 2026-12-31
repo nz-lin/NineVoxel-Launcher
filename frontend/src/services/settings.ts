@@ -261,7 +261,7 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
   if (sourceMode !== 'auto' && sourceMode !== 'official' && sourceMode !== 'bmclapi') {
     throw toAppError({
       code: SETTINGS_FIELD_MISMATCH_CODE,
-      message: '设置快照缺少合法的下载源模式字段，请更新后端或重新生成绑定后再试。',
+      message: '当前版本不兼容，请更新启动器。',
       retryable: false,
     })
   }
@@ -554,7 +554,7 @@ export function validateWindowWidth(value: number): FieldValidationResult {
   if (value < WINDOW_LIMITS.minWidth || value > WINDOW_LIMITS.maxWidth) {
     return {
       valid: false,
-      message: `取值范围 ${WINDOW_LIMITS.minWidth}–${WINDOW_LIMITS.maxWidth}。`,
+      message: `请输入 ${WINDOW_LIMITS.minWidth}–${WINDOW_LIMITS.maxWidth} 之间的数字。`,
     }
   }
   return { valid: true, message: '' }

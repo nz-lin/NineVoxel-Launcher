@@ -92,23 +92,18 @@ const ContentSourceBadges: React.FC<{ item: ContentItem }> = ({ item }) => {
         {originLabel}
       </span>
       {item.status === 'modified' && (
-        <span title="文件内容与安装时索引不一致（大小变化）" className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
+        <span title="文件内容与安装时不一致（大小变化）" className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-500/10 border border-amber-500/30 px-1.5 py-0.5 rounded">
           已修改
         </span>
       )}
       {item.status === 'damaged' && (
-        <span title="文件哈希与索引不一致或无法读取，建议重新安装" className="text-[10px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-500/10 border border-rose-500/30 px-1.5 py-0.5 rounded">
+        <span title="文件可能已损坏或无法读取，建议重新安装" className="text-[10px] font-semibold text-rose-700 dark:text-rose-300 bg-rose-500/10 border border-rose-500/30 px-1.5 py-0.5 rounded">
           文件损坏
         </span>
       )}
       {(item.status === 'unrecognized' || (origin === 'imported' && !item.projectId)) && (
-        <span title="尚未通过 Modrinth 哈希接口识别项目；可点击“识别本地内容”" className="text-[10px] font-semibold text-slate-600 dark:text-neutral-300 bg-slate-500/10 border border-slate-400/30 px-1.5 py-0.5 rounded">
+        <span title="尚未识别来源，可点击“识别本地内容”" className="text-[10px] font-semibold text-slate-600 dark:text-neutral-300 bg-slate-500/10 border border-slate-400/30 px-1.5 py-0.5 rounded">
           未识别
-        </span>
-      )}
-      {item.projectId && (
-        <span title={`projectId: ${item.projectId}${item.versionId ? `\nversionId: ${item.versionId}` : ''}`} className="text-[10px] font-mono text-slate-500 dark:text-neutral-400 bg-slate-100 dark:bg-neutral-800 px-1.5 py-0.5 rounded break-all">
-          {item.projectId}{item.versionId ? `@${item.versionId}` : ''}
         </span>
       )}
     </>
@@ -204,7 +199,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
   const [lwjgl2Arm64Mode, setLwjgl2Arm64Mode] = useState<'global' | 'on' | 'off'>(
     instance.lwjgl2Arm64Mode === 'on' || instance.lwjgl2Arm64Mode === 'off' ? instance.lwjgl2Arm64Mode : 'global',
   );
-  /** 版本声明覆盖：只作用于实例当前版本，不进共享核心。 */
+  /** 版本参数自定义：只作用于实例当前版本，不进共享核心。 */
   const [patchContent, setPatchContent] = useState('');
   const [patchExists, setPatchExists] = useState(false);
   const [patchVersionId, setPatchVersionId] = useState(instance.versionId || instance.mcVersion);
@@ -585,7 +580,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
           fileName: target.fileName,
         });
         applyContentSnapshot(updated);
-        showNotify(`已将 ${target.name} 移入实例内容回收目录`);
+        showNotify(`已将 ${target.name} 移入实例回收站`);
       } catch (cause) {
         setContentActionError(`无法移除 ${target.name}：${contentFailureMessage(cause)}`);
       } finally {
@@ -743,12 +738,12 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                 key={tab.id}
                 type="button"
                 title={
-                  tab.id === 'settings' ? '修改持久化实例配置'
+                  tab.id === 'settings' ? '修改实例设置'
                     : tab.id === 'loaders' ? '安装、更新或卸载模组加载器'
-                      : tab.id === 'mods' ? '查看、启停或移除实例 mods/ 中的真实模组文件'
-                        : tab.id === 'shaders' ? '管理实例 shaderpacks/ 中的光影包与 Iris 当前启用项'
-                          : tab.id === 'resourcepacks' ? '管理实例 resourcepacks/ 中的资源包与优先级'
-                            : '用实例级 JSON 覆盖版本声明'
+                      : tab.id === 'mods' ? '管理这个实例的模组'
+                        : tab.id === 'shaders' ? '管理这个实例的光影包'
+                          : tab.id === 'resourcepacks' ? '管理这个实例的资源包'
+                            : '自定义游戏版本参数'
                 }
                 onClick={() => setActiveTab(tab.id)}
                 className={`py-3 px-3.5 border-b-2 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap ${
@@ -965,9 +960,9 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
 
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/40 border border-slate-200 dark:border-neutral-800 text-xs text-slate-600 dark:text-neutral-400 space-y-2">
                 <p className="font-semibold text-slate-800 dark:text-neutral-200">关于加载器版本</p>
-                <p>版本列表来自 Fabric、Quilt、Forge 与 NeoForge 官方元数据。安装与更新会真实下载依赖；Forge/NeoForge 还会执行官方安装器。</p>
-                <p>Fabric/Quilt 的加载器版本独立于游戏版本，官方目录会为当前 Minecraft 版本生成对应 profile；Forge/NeoForge 的候选版本则按游戏版本筛选。</p>
-                <p>新加载器安装成功前不会删除旧版本目录；卸载加载器会移除加载器专属版本文件，并把 .jar 模组重命名停用，不会删除存档。</p>
+                <p>安装与更新需要联网下载所需文件；Forge/NeoForge 会执行官方安装器。</p>
+                <p>Fabric/Quilt 的加载器版本独立于游戏版本；Forge/NeoForge 的候选版本按游戏版本筛选。</p>
+                <p>安装失败可重试；卸载加载器会停用相关模组文件，不会删除存档。</p>
               </div>
             </div>
           )}
@@ -1048,9 +1043,9 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
               {modsList.length === 0 && !contentLoading ? (
                 <div className="text-center py-12 px-4">
                   <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-xl mx-auto mb-3">🧩</div>
-                  <p className="text-xs font-semibold text-slate-600 dark:text-neutral-300">当前实例的 mods/ 目录还没有模组</p>
+                  <p className="text-xs font-semibold text-slate-600 dark:text-neutral-300">这个实例还没有模组</p>
                   <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1 max-w-md mx-auto leading-relaxed">
-                    可前往模组工坊从 Modrinth 一键安装（自动解析必需依赖并校验 SHA-512），也可以手动把 .jar 放入实例目录后回来查看。
+                    可在模组工坊一键安装，或把模组文件放进实例文件夹后回来查看。
                   </p>
                   <button
                     type="button"
@@ -1083,7 +1078,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-xs font-bold text-slate-900 dark:text-neutral-200 break-all">{mod.name}</span>
                               <span className="text-[10px] font-mono text-slate-600 dark:text-neutral-400 bg-slate-200 dark:bg-neutral-800 px-1.5 py-0.5 rounded">
-                                {mod.version ? `v${mod.version}` : '版本未知'}
+                                {mod.version ? `v${mod.version}` : '版本信息不完整'}
                               </span>
                               {mod.source === 'modrinth' && (
                                 <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-1.5 py-0.5 rounded">
@@ -1124,7 +1119,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                             onClick={() => requestRemoveContent('mod', mod)}
                             disabled={contentBusy}
                             className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="移入实例内容回收目录"
+                            title="移入实例回收站"
                             aria-label={`移除模组 ${mod.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1143,7 +1138,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                 <div>
-                  <span className="text-slate-700 dark:text-neutral-200 font-semibold">专属光影目录: </span>
+                  <span className="text-slate-700 dark:text-neutral-200 font-semibold">光影包位置：</span>
                   <code className="text-emerald-600 dark:text-emerald-400 font-mono break-all">{instance.folderPath}/shaderpacks/</code>
                 </div>
                 <button
@@ -1157,14 +1152,14 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
               </div>
 
               <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-600 dark:text-neutral-400 leading-relaxed">
-                启用状态写入实例的 <code className="font-mono">config/iris.properties</code>（Iris 同一时间只生效一个光影包）；需要 Iris 或 OptiFine 加载器在游戏内渲染。压缩包缺少 <code className="font-mono">shaders/</code> 目录时会标记为结构无效，仍可删除。
+                启用后会写入游戏配置（同一时间只生效一个光影包）；需要 Iris 或 OptiFine 加载器在游戏内渲染。压缩包结构不正确时会标记为无效，仍可删除。
               </div>
 
               {shaderList.length === 0 && !contentLoading ? (
                 <div className="text-center py-12 px-4">
                   <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 flex items-center justify-center text-xl mx-auto mb-3">🌅</div>
                   <p className="text-xs font-semibold text-slate-600 dark:text-neutral-300">还没有光影包</p>
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1">可从模组工坊从 Modrinth 安装，或把光影 .zip 放入 shaderpacks/ 后刷新。</p>
+                  <p className="text-[11px] text-slate-500 dark:text-neutral-500 mt-1">可从模组工坊安装，或把光影压缩包放进实例文件夹后刷新。</p>
                 </div>
               ) : shaderList.length > 0 && (
                 <div className="space-y-2.5">
@@ -1225,7 +1220,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                             onClick={() => requestRemoveContent('shader', shader)}
                             disabled={contentBusy}
                             className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="移入实例内容回收目录"
+                            title="移入实例回收站"
                             aria-label={`移除光影包 ${shader.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1357,7 +1352,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                             onClick={() => requestRemoveContent('resourcepack', pack)}
                             disabled={contentBusy}
                             className="p-1.5 text-slate-400 dark:text-neutral-500 hover:text-red-500 dark:hover:text-red-400 rounded hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                            title="移入实例内容回收目录"
+                            title="移入实例回收站"
                             aria-label={`移除资源包 ${pack.name}`}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1377,8 +1372,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-1.5">
                 <p className="text-xs font-semibold text-slate-700 dark:text-neutral-300">版本声明覆盖</p>
                 <p className="text-[11px] text-slate-500 dark:text-neutral-400">
-                  覆盖只影响启动参数解析（主类、依赖库、参数等），不会重装或修复文件；
-                  依赖库与资源仍从共享核心读取。保存前会先校验，改错不会写入。
+                  这里可以自定义该版本的启动参数，不会重装或修复文件。保存前会自动校验，格式错误不会写入。
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-neutral-500">
                   当前版本：<span className="font-mono">{patchVersionId || '未安装'}</span>
@@ -1420,7 +1414,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
                         disabled={patchBusy}
                         className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-neutral-800 dark:hover:bg-neutral-700 disabled:opacity-60 text-slate-700 dark:text-neutral-200 text-xs transition-colors cursor-pointer"
                       >
-                        删除覆盖，恢复核心声明
+                        删除覆盖，恢复默认参数
                       </button>
                     )}
                   </div>
@@ -1786,7 +1780,7 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
               </div>
 
               <div className="p-3 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-600 dark:text-neutral-400">
-                将基于 Minecraft {instance.mcVersion} 的官方元数据真实下载并安装。Forge/NeoForge 需要可用的 Java 来运行官方安装器；新版本成功前不会删除当前加载器。
+                将基于 Minecraft {instance.mcVersion} 下载并安装对应加载器。Forge/NeoForge 需要可用的 Java 来运行官方安装器；新版本安装成功前不会删除当前加载器。
               </div>
 
               <button
@@ -1805,8 +1799,8 @@ export const InstanceDetailModal: React.FC<InstanceDetailModalProps> = ({
       {pendingRemoveContent && (
         <ConfirmDialog
           title="移除实例内容"
-          message={`确认将${pendingRemoveContent.kind === 'mod' ? '模组' : pendingRemoveContent.kind === 'shader' ? '光影包' : '资源包'}「${pendingRemoveContent.name}」移入实例内容回收目录吗？文件不会立即永久删除，但游戏将不再加载它。`}
-          confirmLabel="移入回收目录"
+          message={`确认将${pendingRemoveContent.kind === 'mod' ? '模组' : pendingRemoveContent.kind === 'shader' ? '光影包' : '资源包'}「${pendingRemoveContent.name}」移入实例回收站吗？文件不会立即永久删除，但游戏将不再加载它。`}
+          confirmLabel="移入回收站"
           danger
           onConfirm={confirmRemoveContent}
           onCancel={() => setPendingRemoveContent(null)}
