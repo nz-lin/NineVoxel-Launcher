@@ -14,6 +14,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/logging"
+	"example.com/ninevoxel/launcher/internal/source"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -24,12 +25,17 @@ import (
 type Deps struct {
 	// PlanSource 按版本 ID 解析下载计划（由 version 模块提供，避免 download 依赖 version）。
 	PlanSource PlanSource
+	// Selector 是共享来源选择器（与 version 模块共用同一实例）；nil 时使用固定仅官方选择器。
+	Selector *source.Selector
 }
 
 // Module 是下载模块实例：持有队列生命周期、事件发射器与日志器。
 type Module struct {
 	// planSource 是 New 注入的计划来源；为空时「按版本创建下载」返回计划未接入错误。
 	planSource PlanSource
+
+	// selector 是 New 注入的来源选择器（原 source.DefaultSelector 已移除）。
+	selector *source.Selector
 
 	// logger 带固定组件标签 download：日志检索面板按组件过滤，名字漂移会让过滤失效。
 	logger *logging.Logger
@@ -47,8 +53,15 @@ type Module struct {
 // 构造阶段不访问磁盘、不启动队列：队列在第一次使用（或启动钩子恢复）时惰性建立，
 // 数据根不可用等失败按既有语义通过返回值错误暴露。
 func New(deps Deps) *Module {
+	selector := deps.Selector
+	if selector == nil {
+		selector = source.NewSelector(source.SelectorOptions{
+			ModeProvider: func() source.Mode { return source.ModeOfficial },
+		})
+	}
 	return &Module{
 		planSource: deps.PlanSource,
+		selector:   selector,
 		logger:     logging.Default.WithComponent("download"),
 	}
 }
@@ -133,8 +146,9 @@ func (m *Module) sharedDownloadQueue() (*Queue, *Error) {
 			return
 		}
 		transport := NewHTTPTransport(HTTPTransportOptions{
-			Sink:   NewStagingSink(root),
-			Logger: m.log(),
+			Sink:     NewStagingSink(root),
+			Logger:   m.log(),
+			Selector: m.selector,
 		})
 		committer := NewCommitter(CommitOptions{DataRoot: root})
 		queue := NewQueue(QueueOptions{

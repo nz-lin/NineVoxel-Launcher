@@ -80,7 +80,7 @@ func TestPlanForgeInstallAcceptsEmbeddedMavenSpecZero(t *testing.T) {
 	}
 	root, vanillaJar := prepareRoot(t, mc)
 	installer := writeEmbeddedForgeInstaller(t, profile, version, map[string][]byte{"maven/" + artifactPath: payload})
-	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if planErr != nil {
 		t.Fatalf("1.12.2 内嵌 Maven 安装器应可规划：%s", planErr.Message)
 	}
@@ -119,7 +119,7 @@ func TestPlanForgeInstallRejectsEmbeddedLibraryHashMismatch(t *testing.T) {
 	}
 	root, vanillaJar := prepareRoot(t, mc)
 	installer := writeEmbeddedForgeInstaller(t, profile, version, map[string][]byte{"maven/" + artifactPath: []byte("tampered")})
-	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if planErr == nil || !strings.Contains(planErr.Message, "校验失败") {
 		t.Fatalf("声明的内嵌库 SHA-1 不符必须拒绝，实际 %v", planErr)
 	}

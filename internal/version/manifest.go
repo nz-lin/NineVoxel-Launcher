@@ -235,7 +235,7 @@ func (s *Service) GetManifestStatus() (ManifestStatus, *AppError) {
 	defer s.stateMu.Unlock()
 
 	var stale *manifestSnapshot
-	for _, provider := range manifestProviderOrder() {
+	for _, provider := range s.manifestProviderOrder() {
 		snapshot := s.cachedSnapshotLocked(root, provider)
 		if snapshot == nil {
 			continue
@@ -272,7 +272,7 @@ func (s *Service) RefreshManifest() (ManifestStatus, *AppError) {
 
 	startedAt := nowFunc()
 	var lastErr *AppError
-	for _, provider := range manifestProviderOrder() {
+	for _, provider := range s.manifestProviderOrder() {
 		fresh, fetchErr := s.fetchManifest(context.Background(), root, provider)
 		if fetchErr == nil {
 			s.setSnapshotForProvider(provider, fresh)
@@ -300,7 +300,7 @@ func (s *Service) RefreshManifest() (ManifestStatus, *AppError) {
 		},
 	})
 	var fallback *manifestSnapshot
-	for _, provider := range manifestProviderOrder() {
+	for _, provider := range s.manifestProviderOrder() {
 		if existing := s.cachedSnapshotLocked(root, provider); existing != nil {
 			if fallback == nil || existing.fetchedAtMs > fallback.fetchedAtMs {
 				fallback = existing
@@ -324,7 +324,7 @@ func (s *Service) ensureSnapshotLocked(root string) (*manifestSnapshot, *AppErro
 	now := nowFunc()
 	var stale *manifestSnapshot
 	var lastErr *AppError
-	for _, provider := range manifestProviderOrder() {
+	for _, provider := range s.manifestProviderOrder() {
 		snapshot := s.cachedSnapshotLocked(root, provider)
 		if snapshot != nil && !expiredAt(snapshot, now) {
 			return snapshot, nil
@@ -494,7 +494,7 @@ func (s *Service) fetchManifest(ctx context.Context, root string, provider sourc
 
 	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, location.URL, nil)
 	if err != nil {
-		markMetadataFailure(provider, 0, 0)
+		s.markMetadataFailure(provider, 0, 0)
 		return nil, newExternalError(ErrorCodeManifestFetch, messageManifestNetworkFailed, true)
 	}
 	request.Header.Set("Accept", "application/json")
@@ -504,7 +504,7 @@ func (s *Service) fetchManifest(ctx context.Context, root string, provider sourc
 
 	response, err := client.Do(request)
 	if err != nil {
-		markMetadataFailure(provider, 0, 0)
+		s.markMetadataFailure(provider, 0, 0)
 		var rejected *redirectRejectedError
 		if errors.As(err, &rejected) {
 			return nil, rejected.appErr
@@ -516,28 +516,28 @@ func (s *Service) fetchManifest(ctx context.Context, root string, provider sourc
 	}()
 
 	if response.StatusCode == http.StatusNotModified {
-		markMetadataSuccess(provider)
+		s.markMetadataSuccess(provider)
 		return s.useNotModifiedSnapshot(root, provider, etag)
 	}
 
 	if response.StatusCode != http.StatusOK {
-		markMetadataFailure(provider, response.StatusCode, source.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now()))
+		s.markMetadataFailure(provider, response.StatusCode, source.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now()))
 		return nil, newExternalError(ErrorCodeManifestFetch, messageManifestStatusFailed, true)
 	}
 
 	raw, readErr := io.ReadAll(io.LimitReader(response.Body, manifestMaxBodyBytes+1))
 	if readErr != nil {
-		markMetadataFailure(provider, 0, 0)
+		s.markMetadataFailure(provider, 0, 0)
 		return nil, newExternalError(ErrorCodeManifestFetch, messageManifestNetworkFailed, true)
 	}
 	if len(raw) > manifestMaxBodyBytes {
-		markMetadataFailure(provider, response.StatusCode, 0)
+		s.markMetadataFailure(provider, response.StatusCode, 0)
 		return nil, newExternalError(ErrorCodeManifestInvalid, messageManifestTooLarge, false)
 	}
 
 	snapshot, appErr := parseManifest(raw)
 	if appErr != nil {
-		markMetadataFailure(provider, response.StatusCode, 0)
+		s.markMetadataFailure(provider, response.StatusCode, 0)
 		return nil, appErr
 	}
 
@@ -563,7 +563,7 @@ func (s *Service) fetchManifest(ctx context.Context, root string, provider sourc
 	snapshot.sourceProvider = string(provider)
 	snapshot.stale = false
 	snapshot.warningCode = ""
-	markMetadataSuccess(provider)
+	s.markMetadataSuccess(provider)
 	return snapshot, nil
 }
 

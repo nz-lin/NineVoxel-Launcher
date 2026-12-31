@@ -36,6 +36,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/logging"
 
+	"example.com/ninevoxel/launcher/internal/source"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -198,17 +199,16 @@ func (runtimeTransportLogger) Warn(message string, fields logging.Fields) {
 	runtimeLog().Warn(message, fields)
 }
 
-// runtimeSourceRegistry 返回官方来源白名单，并读取当前的镜像开关（D-57）。
+// runtimeSourceRegistry 按注入的来源选择器构造注册表（D-57）。
 //
-// 为什么是函数而不是包级变量：包级 var 只在 init 时求值一次，
-// 用户在设置里打开镜像后，已经构造好的注册表不会跟着变化——开关就等于失效。
-// 改为每次使用时构造，代价只是几次 map 查找，换来的是一致的行为。
-func runtimeSourceRegistry() *download.SourceRegistry {
-	return download.NewSourceRegistryFromProvider()
+// 每次使用时按选择器现查模式，用户切换镜像开关后立即生效（原 source 包级默认
+// 选择器已移除，改为组合根共享选择器经 Deps 注入）。
+func runtimeSourceRegistry(selector *source.Selector) *download.SourceRegistry {
+	return download.NewSourceRegistryFromSelector(selector)
 }
 
 // runtimeDocumentFetcherFunc 是「取元数据 JSON」的接缝，测试可替换。
-type runtimeDocumentFetcherFunc func(ctx context.Context, rawURL string, maxBytes int) ([]byte, *AppError)
+type runtimeDocumentFetcherFunc func(ctx context.Context, rawURL string, maxBytes int, selector *source.Selector) ([]byte, *AppError)
 
 // runtimeDocumentFetcher 取回一份 JSON 文档（默认实现见 fetchRuntimeDocument）。
 var runtimeDocumentFetcher runtimeDocumentFetcherFunc = fetchRuntimeDocument
@@ -219,7 +219,7 @@ var runtimeHTTPClientFactory = newRuntimeHTTPClient
 // newRuntimeHTTPClient 构造取元数据用的客户端。
 //
 // 不设 Proxy（与 D-30 一致：不复用系统代理）；重定向最多 3 跳且每跳都要过白名单。
-func newRuntimeHTTPClient() *http.Client {
+func newRuntimeHTTPClient(selector *source.Selector) *http.Client {
 	return &http.Client{
 		Timeout: runtimeDocumentTimeout,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
@@ -229,7 +229,7 @@ func newRuntimeHTTPClient() *http.Client {
 			if request == nil || request.URL == nil {
 				return fmt.Errorf("runtime: empty redirect target")
 			}
-			if appErr := runtimeSourceRegistry().ValidateURL(request.URL.String()); appErr != nil {
+			if appErr := runtimeSourceRegistry(selector).ValidateURL(request.URL.String()); appErr != nil {
 				return appErr
 			}
 			return nil
@@ -240,12 +240,12 @@ func newRuntimeHTTPClient() *http.Client {
 // fetchRuntimeDocument 下载一份 JSON 文档并施加大小上限。
 //
 // 这是本卡唯一的「取元数据」网络点：只允许官方白名单 host、只读内存、不落盘。
-func fetchRuntimeDocument(ctx context.Context, rawURL string, maxBytes int) ([]byte, *AppError) {
+func fetchRuntimeDocument(ctx context.Context, rawURL string, maxBytes int, selector *source.Selector) ([]byte, *AppError) {
 	target := strings.TrimSpace(rawURL)
 	if target == "" {
 		return nil, newInputError(ErrorCodeRuntimeInstall, messageRuntimeSourceRejected)
 	}
-	if appErr := runtimeSourceRegistry().ValidateURL(target); appErr != nil {
+	if appErr := runtimeSourceRegistry(selector).ValidateURL(target); appErr != nil {
 		// 不把原始地址写进日志（可能带查询串），只记「被拒绝」。
 		runtimeLog().Warn("Runtime 元数据地址被拒绝", logging.Fields{
 			Event:     "runtime.manifest.rejected",
@@ -260,7 +260,7 @@ func fetchRuntimeDocument(ctx context.Context, rawURL string, maxBytes int) ([]b
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Accept-Encoding", "identity")
 
-	client := runtimeHTTPClientFactory()
+	client := runtimeHTTPClientFactory(selector)
 	response, doErr := client.Do(request)
 	if doErr != nil {
 		return nil, newExternalError(ErrorCodeRuntimeInstall, messageRuntimeManifestUnreachable, true)
@@ -283,11 +283,12 @@ func fetchRuntimeDocument(ctx context.Context, rawURL string, maxBytes int) ([]b
 }
 
 // runtimeTransferFactory 构造传输函数，测试可替换。
-var runtimeTransferFactory = func(stagingRoot string) download.TransferFunc {
+var runtimeTransferFactory = func(stagingRoot string, selector *source.Selector) download.TransferFunc {
 	transport := download.NewHTTPTransport(download.HTTPTransportOptions{
 		Sink:       &runtimeStagingSink{stagingRoot: stagingRoot},
 		Logger:     runtimeTransportLogger{},
 		AppVersion: runtimeAppVersionForTransport,
+		Selector:   selector,
 	})
 	return transport.Transfer
 }
@@ -452,7 +453,7 @@ func (s *Service) installRuntime(ctx context.Context, req InstallRuntimeRequest)
 		return download.TaskAccepted{}, rootErr
 	}
 
-	allPayload, allErr := runtimeDocumentFetcher(ctx, runtimeAllManifestURL, runtimeManifestMaxBytes)
+	allPayload, allErr := runtimeDocumentFetcher(ctx, runtimeAllManifestURL, runtimeManifestMaxBytes, s.selector)
 	if allErr != nil {
 		return download.TaskAccepted{}, allErr
 	}
@@ -465,7 +466,7 @@ func (s *Service) installRuntime(ctx context.Context, req InstallRuntimeRequest)
 		return download.TaskAccepted{}, newInputError(ErrorCodeRuntimeNotFound, messageRuntimeComponentUnsupported)
 	}
 
-	componentPayload, componentErr := runtimeDocumentFetcher(ctx, entry.Manifest.URL, runtimeComponentManifestMaxBytes)
+	componentPayload, componentErr := runtimeDocumentFetcher(ctx, entry.Manifest.URL, runtimeComponentManifestMaxBytes, s.selector)
 	if componentErr != nil {
 		return download.TaskAccepted{}, componentErr
 	}
@@ -569,7 +570,7 @@ func (s *Service) installRuntime(ctx context.Context, req InstallRuntimeRequest)
 	progress := newInstallProgress(taskID, totalBytes, stats.fileCount, s.emitProgress)
 	progress.report(runtimeEventStateDownloading, "")
 
-	transfer := runtimeTransferFactory(stagingDir)
+	transfer := runtimeTransferFactory(stagingDir, s.selector)
 	if downloadErr := downloadManifestFiles(ctx, transfer, stagingDir, files, progress); downloadErr != nil {
 		_ = os.RemoveAll(stagingDir)
 		progress.report(runtimeEventStateFailed, downloadErr.Code)

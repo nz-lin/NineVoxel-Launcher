@@ -96,23 +96,24 @@ func Options(in Bootstrap) application.Options {
 	// 数据根解析在组合根显式注入（原 version.SetDataRootProvider 包级 setter 已移除）：
 	// internal/version 在编译期不依赖 internal/artifact，internal/artifact 才是数据根
 	// 的唯一权威（便携版 data 优先、回退用户数据目录，见其 DataRoot）。
-	versionService := version.New(version.Deps{DataRoot: artifactDataRoot})
+	// 下载源模式由共享 source 选择器承载：版本元数据、加载器元数据、下载传输共用同一份
+	// 健康度与模式，闭包只读设置服务内存快照（不做磁盘 IO），每次选择候选地址前取最新开关。
+	// 原 source.SetDefaultModeProvider 包级 setter 已移除（W2-5）。
+	sourceSelector := source.NewSelector(source.SelectorOptions{
+		ModeProvider: func() source.Mode {
+			mode, ok := source.ParseMode(settings.StringSetting(settings.KeyDownloadSourceMode, string(source.ModeAuto)))
+			if !ok {
+				return source.ModeAuto
+			}
+			return mode
+		},
+	})
+	versionService := version.New(version.Deps{DataRoot: artifactDataRoot, Selector: sourceSelector})
 	in.Services = append(in.Services, version.NewWailsService(versionService))
 	// P3-04：在版本服务之后装配下载模块（只追加注册，不改变已有顺序）。
 	//
-	// 下载源模式注入共享 source 选择器，文件与元数据共用。为什么用 Provider
-	// 而不是让 internal/download import internal/settings：下载是能力层，依赖
-	// 设置服务会把「业务配置」的依赖方向倒置。闭包只读设置服务的内存快照
-	// （不做磁盘 IO），每次选择候选地址前调用都能拿到用户最新的开关值。
-	source.SetDefaultModeProvider(func() source.Mode {
-		mode, ok := source.ParseMode(settings.StringSetting(settings.KeyDownloadSourceMode, string(source.ModeAuto)))
-		if !ok {
-			return source.ModeAuto
-		}
-		return mode
-	})
-	// 下载模块经构造注入：计划生成器由版本子系统提供，下载队列不再依赖包级 setter。
-	downloadModule := download.New(download.Deps{PlanSource: versionService.DownloadPlan})
+	// 下载模块经构造注入：计划生成器由版本子系统提供，共享同一来源选择器。
+	downloadModule := download.New(download.Deps{PlanSource: versionService.DownloadPlan, Selector: sourceSelector})
 	rootShutdowns = append(rootShutdowns, downloadModule.Shutdown)
 	in.Services = append(in.Services, downloadModule.WailsService())
 	// P3-08：在下载服务之后追加运行时探测服务（只追加注册，不改变已有顺序）。
@@ -143,11 +144,12 @@ func Options(in Bootstrap) application.Options {
 			return nil
 		},
 		Versions: versionService,
+		Selector: sourceSelector,
 	})
 	in.Services = append(in.Services, runtime.NewWailsService(runtimeService))
 	// 账号 SPI 首期：在运行时服务之后追加账号服务（只追加注册，不改变已有顺序）。
 	in = RegisterAccountService(in)
-	in.Services = append(in.Services, loader.NewWailsService())
+	in.Services = append(in.Services, loader.NewWailsService(sourceSelector))
 	// 内容服务：依赖由组合根显式构造（内容模块不再有包级 setter），
 	// 实例活跃查询由启动子系统提供，避免 internal/content 直接依赖 internal/launch。
 	contentService := content.New(content.Deps{
@@ -162,6 +164,7 @@ func Options(in Bootstrap) application.Options {
 		Downloads:   downloadModule,
 		InstallJava: resolveInstallJava(runtimeService),
 		Versions:    versionService,
+		Selector:    sourceSelector,
 	})
 	in.Services = append(in.Services, application.NewService(instanceService))
 	rootShutdowns = append(rootShutdowns, func() { _ = instanceService.ServiceShutdown() })

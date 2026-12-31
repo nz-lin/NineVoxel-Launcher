@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/source"
 	"example.com/ninevoxel/launcher/internal/version"
 )
 
@@ -48,6 +49,21 @@ type Deps struct {
 	InstallJava InstallJavaResolver
 	// Versions 是版本子系统；nil 时安装/修复/元数据获取路径返回明确错误。
 	Versions Versions
+	// Selector 是共享来源选择器（与 version/download 模块共用）；nil 时使用固定仅官方选择器。
+	Selector *source.Selector
+}
+
+// defaultInstanceSelector 是未注入选择器时（单测直接构造 &InstanceService{}）使用的固定仅官方选择器。
+var defaultInstanceSelector = source.NewSelector(source.SelectorOptions{
+	ModeProvider: func() source.Mode { return source.ModeOfficial },
+})
+
+// sourceSelector 返回实例模块使用的来源选择器；未注入时退回固定仅官方选择器。
+func (s *InstanceService) sourceSelector() *source.Selector {
+	if s != nil && s.selector != nil {
+		return s.selector
+	}
+	return defaultInstanceSelector
 }
 
 // ensureMinecraftMetadata 确保 Minecraft 版本元数据就位（供 loader.EnsureProfile 使用）。

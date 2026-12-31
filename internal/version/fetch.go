@@ -222,7 +222,7 @@ func (s *Service) cachedManifest(root string) (*manifestSnapshot, source.Provide
 	s.stateMu.Lock()
 	defer s.stateMu.Unlock()
 
-	for _, provider := range manifestProviderOrder() {
+	for _, provider := range s.manifestProviderOrder() {
 		if snapshot := s.cachedSnapshotLocked(root, provider); snapshot != nil {
 			return snapshot, provider, nil
 		}
@@ -253,7 +253,7 @@ func (s *Service) lookupManifestEntryForProvider(root string, provider source.Pr
 // downloadVersionJSONChain 先按主 provider 的清单哈希尝试版本 JSON，失败时
 // 回退到另一 provider 的完整 manifest+版本 JSON 链，不混用不同来源的哈希。
 func (s *Service) downloadVersionJSONChain(ctx context.Context, root, versionID string, primaryEntry manifestVersion, primaryProvider source.ProviderID) ([]byte, source.ProviderID, *AppError) {
-	providers := manifestProviderOrder()
+	providers := s.manifestProviderOrder()
 	ordered := make([]source.ProviderID, 0, len(providers)+1)
 	ordered = append(ordered, primaryProvider)
 	for _, provider := range providers {
@@ -274,7 +274,7 @@ func (s *Service) downloadVersionJSONChain(ctx context.Context, root, versionID 
 				continue
 			}
 		}
-		raw, provider, fetchErr := downloadVersionJSONForManifest(ctx, entry, manifestProvider)
+		raw, provider, fetchErr := s.downloadVersionJSONForManifest(ctx, entry, manifestProvider)
 		if fetchErr == nil {
 			return raw, provider, nil
 		}
@@ -288,21 +288,21 @@ func (s *Service) downloadVersionJSONChain(ctx context.Context, root, versionID 
 
 // downloadVersionJSON 下载并校验单个版本 JSON（官方清单哈希基准），供内部
 // 单测与兼容调用使用。
-func downloadVersionJSON(ctx context.Context, entry manifestVersion) ([]byte, *AppError) {
+func (s *Service) downloadVersionJSON(ctx context.Context, entry manifestVersion) ([]byte, *AppError) {
 	if appErr := validateManifestURL(entry.url); appErr != nil {
 		return nil, appErr
 	}
-	raw, _, fetchErr := downloadVersionJSONForManifest(ctx, entry, source.ProviderOfficial)
+	raw, _, fetchErr := s.downloadVersionJSONForManifest(ctx, entry, source.ProviderOfficial)
 	return raw, fetchErr
 }
 
 // downloadVersionJSONForManifest 按当前模式的候选顺序下载版本 JSON，并始终
 // 使用 manifestProvider 给出的清单 SHA-1/声明大小校验。
-func downloadVersionJSONForManifest(ctx context.Context, entry manifestVersion, manifestProvider source.ProviderID) ([]byte, source.ProviderID, *AppError) {
+func (s *Service) downloadVersionJSONForManifest(ctx context.Context, entry manifestVersion, manifestProvider source.ProviderID) ([]byte, source.ProviderID, *AppError) {
 	if appErr := validateManifestURL(entry.url); appErr != nil {
 		return nil, "", appErr
 	}
-	selector := source.DefaultSelector()
+	selector := s.selector
 	locations := source.Locate(entry.url, selector.Mode())
 	locations = prioritizeProviderLocations(locations, manifestProvider)
 	locations = selector.Order(locations, source.CategoryMetadata)

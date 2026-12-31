@@ -252,7 +252,7 @@ type forgeLibraryArtifact struct {
 //
 // 参数 minecraftJarPath 是原版客户端 jar 的绝对路径；processor 会拿到它的
 // 隔离副本，见 ForgeInstallPlan.MinecraftJarSource。
-func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minecraftJarPath string) (ForgeInstallPlan, *Error) {
+func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minecraftJarPath string, selector *source.Selector) (ForgeInstallPlan, *Error) {
 	if !filepath.IsAbs(minecraftJarPath) {
 		return ForgeInstallPlan{}, installerError("原版客户端文件路径无效，无法安装加载器。", false)
 	}
@@ -280,7 +280,7 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 		if profile.Install == nil || !presentJSON(profile.VersionInfo) {
 			return ForgeInstallPlan{}, installerError("官方安装器的安装配置格式异常：缺少 processors 声明或旧版 install/versionInfo。", false)
 		}
-		return planLegacyForgeInstall(ctx, kind, root, profile, archive.File)
+		return planLegacyForgeInstall(ctx, kind, root, profile, archive.File, selector)
 	}
 
 	versionBody, readErr := readArchiveEntry(archive.File, "version.json", forgeVersionJSONMaxBytes)
@@ -302,7 +302,7 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 		// 1.12.2 的官方 spec 0 安装器没有 processors，但包含 version.json 与
 		// 内嵌 maven/ 加载器库；有库声明时走内嵌库适配，其余格式仍拒绝。
 		if len(versionDocument.Libraries) > 0 {
-			return planEmbeddedMavenForgeInstall(kind, root, profile, versionBody, archive.File)
+			return planEmbeddedMavenForgeInstall(kind, root, profile, versionBody, archive.File, selector)
 		}
 		return ForgeInstallPlan{}, installerError("该加载器版本使用旧的安装格式，暂不支持。", false)
 	}
@@ -364,7 +364,7 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 	// 失败路径由调用方通过 plan.TempDir 清理；这里不 defer，
 	// 因为成功时临时目录还要留给执行阶段使用。
 
-	if err := planLoaderLibraries(&plan, kind, profile); err != nil {
+	if err := planLoaderLibraries(&plan, kind, profile, selector); err != nil {
 		return ForgeInstallPlan{}, err
 	}
 
@@ -383,7 +383,7 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 		if _, exists := jarIndex[coordinate]; exists {
 			return nil
 		}
-		jar, jarErr := resolveProcessorJarDep(ctx, root, kind, profile.Minecraft, coordinate, bases)
+		jar, jarErr := resolveProcessorJarDep(ctx, root, kind, profile.Minecraft, coordinate, bases, selector)
 		if jarErr != nil {
 			return jarErr
 		}
@@ -430,7 +430,7 @@ func PlanForgeInstall(ctx context.Context, kind Kind, root, installerPath, minec
 // 归一化到 `libraries/net/neoforged/...`——classpath 指向的就是这个位置。
 // 直接把 path 当目标路径会下载到 `<数据根>/net/...`，表现为「库明明下载了，
 // 启动却说加载器 jar 缺失」。
-func planLoaderLibraries(plan *ForgeInstallPlan, kind Kind, profile forgeInstallProfile) *Error {
+func planLoaderLibraries(plan *ForgeInstallPlan, kind Kind, profile forgeInstallProfile, selector *source.Selector) *Error {
 	seen := make(map[string]struct{}, len(plan.Libraries))
 
 	var document forgeVersionDocument
@@ -445,7 +445,7 @@ func planLoaderLibraries(plan *ForgeInstallPlan, kind Kind, profile forgeInstall
 	sources := [][]forgeLibraryDocument{document.Libraries, profile.Libraries}
 	for _, libraries := range sources {
 		for _, library := range libraries {
-			item, err := loaderLibraryPlanItem(library)
+			item, err := loaderLibraryPlanItem(library, selector)
 			if err != nil {
 				return err
 			}
@@ -510,7 +510,7 @@ func isNeoForgeUniversalLibrary(name string) bool {
 //
 // 缺失下载地址的条目是 processor 的产出（例如 Forge 的 client jar），
 // 由执行阶段生成，不能当作规划失败——这正是官方安装器同样处理的情形。
-func loaderLibraryPlanItem(library forgeLibraryDocument) (*download.PlanItem, *Error) {
+func loaderLibraryPlanItem(library forgeLibraryDocument, selector *source.Selector) (*download.PlanItem, *Error) {
 	if library.Downloads == nil || library.Downloads.Artifact == nil {
 		return nil, nil
 	}
@@ -523,7 +523,7 @@ func loaderLibraryPlanItem(library forgeLibraryDocument) (*download.PlanItem, *E
 	if pathErr != nil {
 		return nil, installerError("加载器依赖库的路径无效，文件可能已损坏。", false)
 	}
-	if err := validateDownloadTarget(entry.URL); err != nil {
+	if err := validateDownloadTarget(entry.URL, selector); err != nil {
 		return nil, installerError("加载器依赖库的下载地址不在允许的来源列表中。", false)
 	}
 	if entry.Size <= 0 {
@@ -591,7 +591,7 @@ var resolveProcessorJarDep = resolveProcessorJar
 //
 // 逐个探测 `.sha1`：官方 Maven 对每个构件都发布校验值，能取到就说明该仓库
 // 有这个 jar。取不到时换下一个候选，全部失败才报错。
-func resolveProcessorJar(ctx context.Context, root string, kind Kind, minecraftVersion, coordinate string, bases []string) (ProcessorJar, *Error) {
+func resolveProcessorJar(ctx context.Context, root string, kind Kind, minecraftVersion, coordinate string, bases []string, selector *source.Selector) (ProcessorJar, *Error) {
 	relative, pathErr := mavenArtifactPath(coordinate)
 	if pathErr != nil {
 		return ProcessorJar{}, installerError("官方安装配置包含无效的处理器坐标，文件可能已损坏。", false)
@@ -604,12 +604,13 @@ func resolveProcessorJar(ctx context.Context, root string, kind Kind, minecraftV
 	var lastErr error
 	for _, base := range bases {
 		artifactURL := strings.TrimRight(base, "/") + "/" + relative
-		if err := validateDownloadTarget(artifactURL); err != nil {
+		if err := validateDownloadTarget(artifactURL, selector); err != nil {
 			lastErr = err
 			continue
 		}
 		body, _, _, fetchErr := fetchRuntimeMetadataDocument(
 			ctx, root, kind, minecraftVersion, "processor-sha1-"+coordinate, artifactURL+".sha1", profileLibrarySHA1MaxBytes, source.CategoryChecksum, acceptSHA1Body,
+			selector,
 		)
 		if fetchErr != nil {
 			lastErr = fetchErr
@@ -620,7 +621,7 @@ func resolveProcessorJar(ctx context.Context, root string, kind Kind, minecraftV
 			lastErr = parseErr
 			continue
 		}
-		size, sizeErr := probeMetadataFileSize(ctx, artifactURL)
+		size, sizeErr := probeMetadataFileSize(ctx, artifactURL, selector)
 		if sizeErr != nil || size <= 0 {
 			lastErr = errors.New("size unavailable")
 			continue
@@ -681,8 +682,8 @@ func readArchiveEntry(files []*zip.File, name string, maxBytes int64) ([]byte, e
 // 复用 download 包的源注册表而不是 loader 自己的元数据白名单：库文件与
 // 元数据来自不同的域名集合（`libraries.minecraft.net` 提供库、但不提供任何
 // 加载器元数据），各写一份必然会漏。
-func validateDownloadTarget(raw string) error {
-	registry := download.NewSourceRegistryFromProvider()
+func validateDownloadTarget(raw string, selector *source.Selector) error {
+	registry := download.NewSourceRegistryFromSelector(selector)
 	if appErr := registry.ValidateURL(raw); appErr != nil {
 		return errors.New(appErr.Code)
 	}

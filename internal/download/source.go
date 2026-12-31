@@ -31,7 +31,7 @@ type SourceRegistry struct {
 
 // NewSourceRegistry 用旧布尔语义构造固定模式：false=official，true=bmclapi。
 //
-// 生产路径应使用 NewSourceRegistryFromProvider；保留该构造函数便于测试与历史代码。
+// 生产路径应使用 NewSourceRegistryFromSelector 注入共享选择器；保留该构造函数便于测试与历史代码。
 func NewSourceRegistry(mirrorEnabled bool) *SourceRegistry {
 	mode := source.ModeOfficial
 	if mirrorEnabled {
@@ -45,9 +45,9 @@ func NewSourceRegistryForMode(mode source.Mode) *SourceRegistry {
 	return &SourceRegistry{fixedMode: &mode}
 }
 
-// NewSourceRegistryFromProvider 用进程共享的 source.Selector 构造动态注册表。
-func NewSourceRegistryFromProvider() *SourceRegistry {
-	return &SourceRegistry{selector: source.DefaultSelector()}
+// NewSourceRegistryFromSelector 用注入的来源选择器构造动态注册表。
+func NewSourceRegistryFromSelector(selector *source.Selector) *SourceRegistry {
+	return &SourceRegistry{selector: selector}
 }
 
 func (r *SourceRegistry) currentSelector() *source.Selector {
@@ -61,7 +61,7 @@ func (r *SourceRegistry) currentSelector() *source.Selector {
 			BMCLAPIInterval: -1,
 		})
 	}
-	return source.DefaultSelector()
+	return source.NewSelector(source.SelectorOptions{})
 }
 
 // Mode 返回注册表当前的下载源模式。

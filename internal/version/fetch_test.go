@@ -346,7 +346,7 @@ func TestDownloadVersionJSONRejectsURLOutsideWhitelist(t *testing.T) {
 		return nil, fmt.Errorf("非法地址不应发起请求")
 	})
 
-	_, err := downloadVersionJSON(context.Background(), manifestVersion{
+	_, err := svc.downloadVersionJSON(context.Background(), manifestVersion{
 		id:   fetchTestVersionID,
 		url:  "https://evil.example.com/v1/packages/" + fetchTestVersionID + ".json",
 		sha1: strings.Repeat("a", 40),

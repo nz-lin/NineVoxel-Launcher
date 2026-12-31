@@ -86,7 +86,7 @@ func TestLegacyFMLGameLibrariesFor152(t *testing.T) {
 
 func TestPrepareInstallerStopsUnavailableForgeBeforeNetwork(t *testing.T) {
 	appErr := func() *Error {
-		_, result := PrepareInstaller(context.Background(), KindForge, "1.5.1", "7.7.2.682")
+		_, result := PrepareInstaller(context.Background(), KindForge, "1.5.1", "7.7.2.682", testSelector)
 		return result
 	}()
 	if appErr == nil || appErr.Code != ErrorCodeUnavailable || appErr.Retryable {
@@ -102,7 +102,7 @@ func TestPrepareInstallerMapsOfficial404ToUnavailable(t *testing.T) {
 	metadataTestStatusClient(t, map[string]metadataReply{
 		forgeMavenMetadataURL: {status: http.StatusOK, body: `<metadata><versioning><versions></versions></versioning></metadata>`},
 	})
-	_, appErr := PrepareInstaller(context.Background(), KindForge, "1.5.2", "7.8.1.738")
+	_, appErr := PrepareInstaller(context.Background(), KindForge, "1.5.2", "7.8.1.738", testSelector)
 	if appErr == nil || appErr.Code != ErrorCodeUnavailable || appErr.Retryable {
 		t.Fatalf("官方 Maven 404 应标为不可用而非网络重试，实际 %+v", appErr)
 	}
@@ -152,9 +152,9 @@ func TestPrepareInstallerResolvesLegacyForgePromotionAliases(t *testing.T) {
 			})
 
 			for _, requested := range []string{item.alias, item.canonical} {
-				installer, appErr := PrepareInstaller(context.Background(), KindForge, item.mc, requested)
+				installer, appErr := PrepareInstaller(context.Background(), KindForge, item.mc, requested, testSelector)
 				if appErr != nil {
-					t.Fatalf("PrepareInstaller(%q) 失败：%v", requested, appErr)
+					t.Fatalf("PrepareInstaller(%q, testSelector) 失败：%v", requested, appErr)
 				}
 				if installer.LoaderVersion != item.canonical {
 					t.Fatalf("LoaderVersion = %q，期望 %q", installer.LoaderVersion, item.canonical)

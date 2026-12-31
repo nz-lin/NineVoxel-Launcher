@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/events"
+	"example.com/ninevoxel/launcher/internal/source"
 	"example.com/ninevoxel/launcher/internal/version"
 )
 
@@ -31,6 +32,8 @@ type Deps struct {
 	ClearLegacyJavaPath func() error
 	// Versions 是版本子系统；用于解析 Java 需求时按需补齐版本元数据。
 	Versions VersionMetadataEnsurer
+	// Selector 是共享来源选择器（与 version/download/loader/instance 共用）；nil 时使用固定仅官方选择器。
+	Selector *source.Selector
 }
 
 // Service 是运行时模块实例：持有外部依赖与进程内状态。
@@ -39,6 +42,8 @@ type Deps struct {
 // 旧路径迁移提供者）全部收进本结构体；生产路径只在组合根构造一份。
 type Service struct {
 	deps Deps
+	// selector 是共享来源选择器；由组合根经 Deps 注入，nil 时在 New 中回退为固定仅官方选择器。
+	selector *source.Selector
 
 	// probeCache 保存最近一次探测结果（进程内缓存，5 分钟有效）。
 	probeCache struct {
@@ -69,8 +74,15 @@ type Service struct {
 
 // New 按显式依赖构造运行时模块实例。
 func New(deps Deps) *Service {
+	selector := deps.Selector
+	if selector == nil {
+		selector = source.NewSelector(source.SelectorOptions{
+			ModeProvider: func() source.Mode { return source.ModeOfficial },
+		})
+	}
 	return &Service{
-		deps: deps,
+		deps:     deps,
+		selector: selector,
 		cancels: &runtimeInstallCancelRegistry{
 			active: make(map[string]map[*runtimeInstallCancelHandle]context.CancelFunc),
 		},

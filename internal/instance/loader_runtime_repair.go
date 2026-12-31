@@ -62,7 +62,7 @@ func (s *InstanceService) ensureLegacyForgeRuntimeArtifacts(
 		return false, nil
 	}
 
-	installer, appErr := prepareLoaderInstaller(ctx, kind, mcVersion, loaderVersion)
+	installer, appErr := prepareLoaderInstaller(ctx, kind, mcVersion, loaderVersion, s.sourceSelector())
 	if appErr != nil {
 		return false, errors.New(appErr.Message)
 	}
@@ -70,7 +70,7 @@ func (s *InstanceService) ensureLegacyForgeRuntimeArtifacts(
 	if jarErr != nil {
 		return false, jarErr
 	}
-	plan, planErr := loader.PlanForgeInstall(ctx, kind, s.root, installer.InstallerPath, vanillaJar)
+	plan, planErr := loader.PlanForgeInstall(ctx, kind, s.root, installer.InstallerPath, vanillaJar, s.sourceSelector())
 	if planErr != nil {
 		return false, errors.New(planErr.Message)
 	}

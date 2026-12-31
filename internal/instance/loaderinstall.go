@@ -80,7 +80,7 @@ func (s *InstanceService) installProfileLoader(ctx context.Context, item Instanc
 	loaderLog("instance.loader.metadata.start", "读取加载器元数据", map[string]string{
 		"instanceId": item.ID, "loader": string(kind), "mcVersion": item.MCVersion, "loaderVersion": item.LoaderVersion,
 	})
-	versionID, appErr := ensureLoaderProfile(ctx, kind, item.MCVersion, item.LoaderVersion, s.ensureMinecraftMetadata)
+	versionID, appErr := ensureLoaderProfile(ctx, kind, item.MCVersion, item.LoaderVersion, s.ensureMinecraftMetadata, s.sourceSelector())
 	if appErr != nil {
 		loaderLog("instance.loader.metadata.failed", "读取加载器元数据失败", map[string]string{"instanceId": item.ID})
 		return appErr
@@ -126,7 +126,7 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	if err := s.reportInstallationStage(item.ID, installResolvingLoader, 0, 0, 0); err != nil {
 		return err
 	}
-	installer, appErr := prepareLoaderInstaller(ctx, kind, item.MCVersion, item.LoaderVersion)
+	installer, appErr := prepareLoaderInstaller(ctx, kind, item.MCVersion, item.LoaderVersion, s.sourceSelector())
 	if appErr != nil {
 		return appErr
 	}
@@ -158,7 +158,7 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	if jarErr != nil {
 		return jarErr
 	}
-	plan, planErr := planForgeInstall(ctx, kind, s.root, installer.InstallerPath, vanillaJar)
+	plan, planErr := planForgeInstall(ctx, kind, s.root, installer.InstallerPath, vanillaJar, s.sourceSelector())
 	if planErr != nil {
 		loaderLog("instance.loader.processor_plan.failed", "生成 processor 安装计划失败", map[string]string{
 			"instanceId": item.ID, "loader": string(kind),

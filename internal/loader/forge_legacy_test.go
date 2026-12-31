@@ -140,7 +140,7 @@ func TestPlanForgeInstallLegacyDoesNotProbeMissingChecksums(t *testing.T) {
 		}
 		return legacyTestResponse(request, http.StatusNotFound, "", 0), nil
 	})
-	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if planErr != nil {
 		t.Fatalf("旧 Forge 无校验和依赖不应阻止规划：%s", planErr.Message)
 	}
@@ -205,7 +205,7 @@ func TestPlanForgeInstallLegacyExtractsUniversalAndNormalizesLibraries(t *testin
 	root, vanillaJar := prepareRoot(t, mc)
 	legacyMockMetadata(t, universalArtifactURL, universalBytes)
 
-	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if planErr != nil {
 		t.Fatalf("旧版规划失败：%s", planErr.Message)
 	}
@@ -350,7 +350,7 @@ func TestPlanForgeInstallLegacyAcceptsVersionInfoIDMatchingInstallTarget(t *test
 	root, vanillaJar := prepareRoot(t, mc)
 	legacyMockMetadata(t, "", universalBytes)
 
-	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if planErr != nil {
 		t.Fatalf("1.6.1 官方旧格式应可规划：%s", planErr.Message)
 	}
@@ -380,7 +380,7 @@ func TestPlanForgeInstallLegacyUsesEmbeddedUniversalInsteadOfRemoteClassifierHas
 	installer := buildLegacyForgeInstaller(t, profile, entry, universalBytes)
 	root, vanillaJar := prepareRoot(t, mc)
 
-	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if planErr != nil {
 		t.Fatalf("官方安装器内嵌 universal 不应再与远程 classifier 哈希比较: %v", planErr)
 	}
@@ -446,7 +446,7 @@ func TestPlanForgeInstallLegacyRejectsUnsafeOrInconsistentProfile(t *testing.T) 
 			profile, entry, _, _ := legacyProfile(mc, loaderVersion, "1.7.10-Forge10.13.4.1614-1.7.10", libraries)
 			item.mutate(profile)
 			installer := buildLegacyForgeInstaller(t, profile, entry, universalBytes)
-			_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+			_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 			if planErr == nil || !strings.Contains(planErr.Message, item.message) {
 				t.Fatalf("期望错误包含 %q，实际 %v", item.message, planErr)
 			}
@@ -480,7 +480,7 @@ func TestPlanForgeInstallRejectsMalformedInstallProfile(t *testing.T) {
 	for _, item := range cases {
 		t.Run(item.name, func(t *testing.T) {
 			installer := buildLegacyForgeInstaller(t, item.profile, "", nil)
-			_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+			_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 			if planErr == nil || !strings.Contains(planErr.Message, item.message) {
 				t.Fatalf("期望错误包含 %q，实际 %v", item.message, planErr)
 			}
@@ -496,7 +496,7 @@ func TestPlanForgeInstallLegacyRejectsNonForgeKind(t *testing.T) {
 	profile, entry, _, _ := legacyProfile(mc, loaderVersion, "1.7.10-Forge10.13.4.1614-1.7.10", libraries)
 	installer := buildLegacyForgeInstaller(t, profile, entry, universalBytes)
 	root, vanillaJar := prepareRoot(t, mc)
-	_, planErr := PlanForgeInstall(context.Background(), KindNeoForge, root, installer, vanillaJar)
+	_, planErr := PlanForgeInstall(context.Background(), KindNeoForge, root, installer, vanillaJar, testSelector)
 	if planErr == nil || !strings.Contains(planErr.Message, "旧的安装格式") {
 		t.Fatalf("NeoForge 不应走旧版 Forge 流程，实际 %v", planErr)
 	}

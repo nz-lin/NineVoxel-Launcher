@@ -460,12 +460,12 @@ func TestTransferFallsBackToOfficialAfterMirrorFailure(t *testing.T) {
 
 func TestTransferReadsMirrorSettingForEachTask(t *testing.T) {
 	mode := source.ModeOfficial
-	source.SetDefaultModeProvider(func() source.Mode { return mode })
-	t.Cleanup(func() { source.SetDefaultModeProvider(func() source.Mode { return source.ModeOfficial }) })
+	testSourceSelector.SetModeProvider(func() source.Mode { return mode })
+	t.Cleanup(func() { testSourceSelector.SetModeProvider(func() source.Mode { return source.ModeOfficial }) })
 	roundTripper := &stubRoundTripper{fn: func(*http.Request) (*http.Response, error) {
 		return stubResponse(200, "ok", 2, nil), nil
 	}}
-	transport := NewHTTPTransport(HTTPTransportOptions{RoundTripper: roundTripper, Sink: &fakeStagingSink{}})
+	transport := NewHTTPTransport(HTTPTransportOptions{RoundTripper: roundTripper, Sink: &fakeStagingSink{}, Selector: testSourceSelector})
 	for _, state := range []source.Mode{source.ModeOfficial, source.ModeBMCLAPI} {
 		mode = state
 		result := transport.Transfer(context.Background(), Task{SourceURI: officialLibraryURL, ExpectedSize: 2})

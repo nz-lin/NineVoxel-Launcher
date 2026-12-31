@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // planEmbeddedMavenForgeInstall 解析 1.12.2 这类官方 spec 0 安装器：
@@ -13,7 +14,7 @@ import (
 // 安装器内嵌的 maven/ 目录。安装器 ZIP 已通过官方 SHA-1 校验，因此只需把
 // 被引用的内嵌库安全解出并按 version.json 声明再次校验，其余运行库仍从
 // 官方地址下载。该格式不需要安装器 Java。
-func planEmbeddedMavenForgeInstall(kind Kind, root string, profile forgeInstallProfile, versionBody []byte, files []*zip.File) (ForgeInstallPlan, *Error) {
+func planEmbeddedMavenForgeInstall(kind Kind, root string, profile forgeInstallProfile, versionBody []byte, files []*zip.File, selector *source.Selector) (ForgeInstallPlan, *Error) {
 	if kind != KindForge {
 		return ForgeInstallPlan{}, installerError("该加载器版本使用旧的安装格式，暂不支持。", false)
 	}
@@ -59,7 +60,7 @@ func planEmbeddedMavenForgeInstall(kind Kind, root string, profile forgeInstallP
 
 	seen := make(map[string]bool, len(document.Libraries))
 	for _, library := range document.Libraries {
-		item, itemErr := loaderLibraryPlanItem(library)
+		item, itemErr := loaderLibraryPlanItem(library, selector)
 		if itemErr != nil {
 			return ForgeInstallPlan{}, itemErr
 		}

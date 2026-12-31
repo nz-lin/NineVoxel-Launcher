@@ -16,6 +16,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/core"
 	"example.com/ninevoxel/launcher/internal/download"
 	"example.com/ninevoxel/launcher/internal/loader"
+	"example.com/ninevoxel/launcher/internal/source"
 	"example.com/ninevoxel/launcher/internal/version"
 )
 
@@ -136,7 +137,7 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 	})
 
 	var requestedLoaderVersion string
-	prepareLoaderInstaller = func(_ context.Context, kind loader.Kind, mc, loaderVersion string) (loader.Installer, *loader.Error) {
+	prepareLoaderInstaller = func(_ context.Context, kind loader.Kind, mc, loaderVersion string, _ *source.Selector) (loader.Installer, *loader.Error) {
 		if kind != loader.KindForge || mc != "1.7.10" {
 			t.Fatalf("unexpected installer request: %s %s %s", kind, mc, loaderVersion)
 		}
@@ -165,8 +166,8 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 		return errors.New("旧版安装不应执行 processor")
 	}
 	var planSeen loader.ForgeInstallPlan
-	planForgeInstall = func(ctx context.Context, kind loader.Kind, root, installerPath, minecraftJar string) (loader.ForgeInstallPlan, *loader.Error) {
-		plan, planErr := originalPlanForgeInstall(ctx, kind, root, installerPath, minecraftJar)
+	planForgeInstall = func(ctx context.Context, kind loader.Kind, root, installerPath, minecraftJar string, selector *source.Selector) (loader.ForgeInstallPlan, *loader.Error) {
+		plan, planErr := originalPlanForgeInstall(ctx, kind, root, installerPath, minecraftJar, selector)
 		planSeen = plan
 		return plan, planErr
 	}

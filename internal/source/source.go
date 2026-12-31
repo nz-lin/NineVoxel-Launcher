@@ -283,35 +283,6 @@ func NewSelector(options SelectorOptions) *Selector {
 	}
 }
 
-var (
-	defaultSelectorMu sync.RWMutex
-	// 默认在未装配设置服务时保持最保守的仅官方行为；生产装配层会注入
-	// settings 中的 auto/official/bmclapi，新用户默认得到 auto。
-	defaultSelector = NewSelector(SelectorOptions{ModeProvider: func() Mode { return ModeOfficial }})
-)
-
-// DefaultSelector 返回进程共享的默认选择器。
-func DefaultSelector() *Selector {
-	defaultSelectorMu.RLock()
-	defer defaultSelectorMu.RUnlock()
-	return defaultSelector
-}
-
-// SetDefaultSelector 替换进程共享选择器（装配/测试使用）。
-func SetDefaultSelector(selector *Selector) {
-	if selector == nil {
-		return
-	}
-	defaultSelectorMu.Lock()
-	defaultSelector = selector
-	defaultSelectorMu.Unlock()
-}
-
-// SetDefaultModeProvider 注入读取当前模式的函数。
-func SetDefaultModeProvider(provider func() Mode) {
-	DefaultSelector().SetModeProvider(provider)
-}
-
 // SetModeProvider 更新选择器的模式读取函数。
 func (s *Selector) SetModeProvider(provider func() Mode) {
 	if s == nil {

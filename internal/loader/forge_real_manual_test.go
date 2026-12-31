@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"example.com/ninevoxel/launcher/internal/source"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,7 +28,7 @@ func TestManualRealForgeProcessors(t *testing.T) {
 	}
 	original := resolveProcessorJarDep
 	t.Cleanup(func() { resolveProcessorJarDep = original })
-	resolveProcessorJarDep = func(_ context.Context, root string, _ Kind, _, coordinate string, _ []string) (ProcessorJar, *Error) {
+	resolveProcessorJarDep = func(_ context.Context, root string, _ Kind, _, coordinate string, _ []string, _ *source.Selector) (ProcessorJar, *Error) {
 		relative, err := mavenArtifactPath(coordinate)
 		if err != nil {
 			return ProcessorJar{}, installerError("bad coordinate", false)
@@ -54,7 +55,7 @@ func TestManualRealForgeProcessors(t *testing.T) {
 
 	installer := filepath.Join(root, "artifacts", "objects", "f0", "f0cc7ca229a7df939e17357ebf8078401879bd29")
 	minecraftJar := filepath.Join(root, "versions", "1.20.1", "1.20.1.jar")
-	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, minecraftJar)
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, minecraftJar, testSelector)
 	if planErr != nil {
 		t.Fatalf("plan failed: %v", planErr)
 	}

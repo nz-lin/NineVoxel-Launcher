@@ -72,7 +72,7 @@ var allowedEdges = map[string][]string{
 	"internal/fsutil":         {},
 	"internal/gamejava":       {},
 	"internal/httpclient":     {},
-	"internal/instance":       {"internal/artifact", "internal/core", "internal/database", "internal/download", "internal/events", "internal/fsutil", "internal/launch", "internal/loader", "internal/logging", "internal/platform", "internal/settings", "internal/version"},
+	"internal/instance":       {"internal/artifact", "internal/core", "internal/database", "internal/download", "internal/events", "internal/fsutil", "internal/launch", "internal/loader", "internal/logging", "internal/platform", "internal/settings", "internal/source", "internal/version"},
 	"internal/javaversion":    {},
 	"internal/launch":         {"internal/artifact", "internal/buildinfo", "internal/core", "internal/database", "internal/events", "internal/gamejava", "internal/httpclient", "internal/javaversion", "internal/libresolve", "internal/logging", "internal/lwjgl2arm64", "internal/mcmeta", "internal/platform", "internal/settings", "internal/skin", "internal/textsafe"},
 	"internal/libresolve":     {},
@@ -82,7 +82,7 @@ var allowedEdges = map[string][]string{
 	"internal/lwjgl2arm64":    {},
 	"internal/mcmeta":         {"internal/libresolve"},
 	"internal/platform":       {},
-	"internal/runtime":        {"internal/artifact", "internal/database", "internal/download", "internal/events", "internal/httpclient", "internal/javaversion", "internal/logging", "internal/platform", "internal/textsafe", "internal/version"},
+	"internal/runtime":        {"internal/artifact", "internal/database", "internal/download", "internal/events", "internal/httpclient", "internal/javaversion", "internal/logging", "internal/platform", "internal/source", "internal/textsafe", "internal/version"},
 	"internal/settings":       {"internal/artifact", "internal/database", "internal/events", "internal/platform", "internal/source"},
 	"internal/skin":           {},
 	"internal/source":         {},
@@ -101,8 +101,6 @@ var nonInjectionSets = map[string]string{
 // key 形如 `internal/<包>.<函数名>`。每收敛一个包就从中删掉对应条目，
 // 门禁会阻止再把包级注入写回来。条目含义见 docs/重构/模块化改造方案.md W2/W3。
 var injectionPoints = map[string]string{
-	"internal/source.SetDefaultSelector":            "W2-5 source：改为构造注入",
-	"internal/source.SetDefaultModeProvider":        "W2-5 source：改为构造注入",
 	"internal/launch.Configure":                     "W2-7 launch：改为构造注入",
 	"internal/launch.SetAccountIdentityResolver":    "W2-7 launch：改为构造注入",
 	"internal/launch.SetInstanceLaunchResolver":     "W2-7 launch：改为构造注入",

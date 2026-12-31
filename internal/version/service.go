@@ -3,6 +3,8 @@ package version
 import (
 	"strings"
 	"sync"
+
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // DataRootProvider 由外部注入数据根解析函数，避免本包在编译期依赖 artifact 包。
@@ -16,6 +18,8 @@ type DataRootProvider func() (string, error)
 type Deps struct {
 	// DataRoot 解析数据根目录；nil 时缓存读写返回 VERSION_LAYOUT_001。
 	DataRoot DataRootProvider
+	// Selector 是共享的来源选择器（模式与短期健康状态）；nil 时使用固定的仅官方选择器。
+	Selector *source.Selector
 }
 
 // Service 是版本模块实例：持有数据根依赖与清单内存快照。
@@ -31,6 +35,9 @@ type Service struct {
 	// dataRoot 为数据根解析函数；未注入时为 nil。
 	dataRoot DataRootProvider
 
+	// selector 是来源选择器（原包级 source.DefaultSelector 已移除，经 Deps 注入）。
+	selector *source.Selector
+
 	// currentSnapshot 为官方清单槽的内存副本；nil 表示尚未加载。
 	currentSnapshot *manifestSnapshot
 
@@ -45,8 +52,15 @@ type Service struct {
 }
 
 // New 按显式依赖构造版本模块实例。
+//
+// 未注入 Selector 时退化为固定的仅官方选择器（与改造前未装配设置服务时的行为一致）。
 func New(deps Deps) *Service {
-	return &Service{dataRoot: deps.DataRoot}
+	if deps.Selector == nil {
+		deps.Selector = source.NewSelector(source.SelectorOptions{
+			ModeProvider: func() source.Mode { return source.ModeOfficial },
+		})
+	}
+	return &Service{dataRoot: deps.DataRoot, selector: deps.Selector}
 }
 
 // resolveDataRoot 解析数据根目录。

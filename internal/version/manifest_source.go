@@ -14,8 +14,8 @@ import (
 	"example.com/ninevoxel/launcher/internal/source"
 )
 
-func manifestProviderOrder() []source.ProviderID {
-	selector := source.DefaultSelector()
+func (s *Service) manifestProviderOrder() []source.ProviderID {
+	selector := s.selector
 	locations := selector.Order(source.Locate(manifestURL, selector.Mode()), source.CategoryMetadata)
 	result := make([]source.ProviderID, 0, len(locations))
 	seen := make(map[source.ProviderID]bool, len(locations))
@@ -77,12 +77,12 @@ func (s *Service) cachedSnapshotLocked(root string, provider source.ProviderID) 
 	return cached
 }
 
-func markMetadataSuccess(provider source.ProviderID) {
-	source.DefaultSelector().MarkSuccess(provider, source.CategoryMetadata)
+func (s *Service) markMetadataSuccess(provider source.ProviderID) {
+	s.selector.MarkSuccess(provider, source.CategoryMetadata)
 }
 
-func markMetadataFailure(provider source.ProviderID, status int, retryAfter time.Duration) {
-	selector := source.DefaultSelector()
+func (s *Service) markMetadataFailure(provider source.ProviderID, status int, retryAfter time.Duration) {
+	selector := s.selector
 	switch {
 	case status == 0 || status >= 500:
 		selector.MarkFailure(provider, source.CategoryMetadata, 0)

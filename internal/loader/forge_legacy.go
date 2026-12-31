@@ -14,6 +14,7 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // 本文件实现旧版 Forge 安装器的规划路径。
@@ -126,7 +127,7 @@ func sameLegacyMavenCoordinate(left, right string) bool {
 //   - versionInfo 的每个库补全 downloads.artifact / downloads.classifiers，写回
 //     plan.VersionJSON；需要下载的官方库进入 Libraries；
 //   - plan.VersionID 与 versionInfo.id 统一为规范的加载器版本目录名。
-func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile forgeInstallProfile, files []*zip.File) (ForgeInstallPlan, *Error) {
+func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile forgeInstallProfile, files []*zip.File, selector *source.Selector) (ForgeInstallPlan, *Error) {
 	if kind != KindForge {
 		return ForgeInstallPlan{}, installerError("该加载器版本使用旧的安装格式，暂不支持。", false)
 	}
@@ -214,7 +215,7 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 		return ForgeInstallPlan{}, installerError("旧版加载器安装器缺少加载器本体的依赖声明，文件可能已损坏。", false)
 	}
 	universalLibrary := document.Libraries[universalIndex]
-	universalURLs := legacyUniversalSourceURLs(universalLibrary, installPath)
+	universalURLs := legacyUniversalSourceURLs(universalLibrary, installPath, selector)
 	if len(universalURLs) == 0 {
 		return ForgeInstallPlan{}, installerError("旧版加载器安装器的加载器下载地址无效，文件可能已损坏。", false)
 	}
@@ -303,7 +304,7 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 				if urlErr != nil {
 					return ForgeInstallPlan{}, installerError("旧版加载器的依赖库下载地址无效，文件可能已损坏。", false)
 				}
-				if validationErr := validateDownloadTarget(artifactURL); validationErr != nil {
+				if validationErr := validateDownloadTarget(artifactURL, selector); validationErr != nil {
 					return ForgeInstallPlan{}, installerError("旧版加载器的依赖库下载地址不在允许的来源列表中。", false)
 				}
 				// 旧版 versionInfo 大量依赖没有 checksums/downloads.sha1，且其中
@@ -314,7 +315,7 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 				}
 				size = existingArtifact.Size
 				if size <= 0 {
-					size, universalSHAErr = probeLegacyArtifactSize(ctx, artifactURL)
+					size, universalSHAErr = probeLegacyArtifactSize(ctx, artifactURL, selector)
 					if universalSHAErr != nil {
 						return ForgeInstallPlan{}, universalSHAErr
 					}
@@ -354,7 +355,7 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 			if classifierURLErr != nil {
 				return ForgeInstallPlan{}, installerError("旧版加载器的本地库下载地址无效，文件可能已损坏。", false)
 			}
-			if validationErr := validateDownloadTarget(classifierURL); validationErr != nil {
+			if validationErr := validateDownloadTarget(classifierURL, selector); validationErr != nil {
 				return ForgeInstallPlan{}, installerError("旧版加载器的本地库下载地址不在允许的来源列表中。", false)
 			}
 			classifierSHA1 := strings.ToLower(strings.TrimSpace(existingClassifier.SHA1))
@@ -363,7 +364,7 @@ func planLegacyForgeInstall(ctx context.Context, kind Kind, root string, profile
 			}
 			classifierSize := existingClassifier.Size
 			if classifierSize <= 0 {
-				classifierSize, universalSHAErr = probeLegacyArtifactSize(ctx, classifierURL)
+				classifierSize, universalSHAErr = probeLegacyArtifactSize(ctx, classifierURL, selector)
 				if universalSHAErr != nil {
 					return ForgeInstallPlan{}, universalSHAErr
 				}
@@ -455,10 +456,10 @@ func resolveLegacyLibraryURL(rawBase, relative, defaultBase string) (string, err
 // classifier 的 `forge-<version>-universal.jar`（安装器内嵌文件与 classpath
 // 使用的裸 jar 都是它的内容）。优先请求 `-universal.jar.sha1`，找不到时再
 // 试裸 jar，兼容少数以裸 jar 发布的旧版本；已有 downloads.artifact.url 则优先。
-func legacyUniversalSourceURLs(library forgeLibraryDocument, installPath string) []string {
+func legacyUniversalSourceURLs(library forgeLibraryDocument, installPath string, selector *source.Selector) []string {
 	urls := make([]string, 0, 3)
 	appendUnique := func(raw string) {
-		if raw == "" || validateDownloadTarget(raw) != nil {
+		if raw == "" || validateDownloadTarget(raw, selector) != nil {
 			return
 		}
 		for _, existing := range urls {
@@ -576,8 +577,8 @@ func legacyLibraryRuleMatches(rule forgeLibraryRule) bool {
 }
 
 // probeLegacyArtifactSize 通过 HEAD/Range 探测官方库文件大小。
-func probeLegacyArtifactSize(ctx context.Context, artifactURL string) (int64, *Error) {
-	size, sizeErr := probeMetadataFileSize(ctx, artifactURL)
+func probeLegacyArtifactSize(ctx context.Context, artifactURL string, selector *source.Selector) (int64, *Error) {
+	size, sizeErr := probeMetadataFileSize(ctx, artifactURL, selector)
 	if sizeErr != nil || size <= 0 {
 		return 0, installerError("无法获取旧版 Forge 加载器文件的文件大小，请检查网络后重试。", true)
 	}

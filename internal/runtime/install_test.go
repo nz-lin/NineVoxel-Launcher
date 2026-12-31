@@ -28,6 +28,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/database"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // runtimeTestComponent 是测试使用的官方组件名。
@@ -72,7 +73,7 @@ type runtimeInstallFixture struct {
 	oldDataRoot     func() (string, *AppError)
 	oldDBProvider   func(context.Context) (*sql.DB, error)
 	oldFetcher      runtimeDocumentFetcherFunc
-	oldTransfer     func(stagingRoot string) download.TransferFunc
+	oldTransfer     func(stagingRoot string, selector *source.Selector) download.TransferFunc
 	oldProgressSink func(taskID, state string, progress float64, errorCode string)
 	oldProbeList    func() (RuntimeList, *AppError)
 }
@@ -128,7 +129,7 @@ func newRuntimeInstallFixture(t *testing.T, files map[string]fakeRuntimeFile) *r
 		}
 		return db, nil
 	}
-	runtimeDocumentFetcher = func(_ context.Context, rawURL string, _ int) ([]byte, *AppError) {
+	runtimeDocumentFetcher = func(_ context.Context, rawURL string, _ int, _ *source.Selector) ([]byte, *AppError) {
 		switch rawURL {
 		case runtimeAllManifestURL:
 			return fixture.allPayload, nil
@@ -138,7 +139,7 @@ func newRuntimeInstallFixture(t *testing.T, files map[string]fakeRuntimeFile) *r
 			return nil, newInputError(ErrorCodeRuntimeInstall, "测试未准备该地址："+rawURL)
 		}
 	}
-	runtimeTransferFactory = func(stagingRoot string) download.TransferFunc {
+	runtimeTransferFactory = func(stagingRoot string, _ *source.Selector) download.TransferFunc {
 		return fixture.transfer(stagingRoot)
 	}
 	svc.progressSink = func(taskID, state string, progress float64, errorCode string) {

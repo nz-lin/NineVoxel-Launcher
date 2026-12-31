@@ -7,10 +7,15 @@ import (
 	"example.com/ninevoxel/launcher/internal/source"
 )
 
+// testSourceSelector 是 download 包单测共享的来源选择器（原 source 包级默认选择器已移除）。
+var testSourceSelector = source.NewSelector(source.SelectorOptions{
+	ModeProvider: func() source.Mode { return source.ModeOfficial },
+})
+
 func resetSourceMode(t *testing.T) {
 	t.Helper()
-	source.SetDefaultModeProvider(func() source.Mode { return source.ModeOfficial })
-	t.Cleanup(func() { source.SetDefaultModeProvider(func() source.Mode { return source.ModeOfficial }) })
+	testSourceSelector.SetModeProvider(func() source.Mode { return source.ModeOfficial })
+	t.Cleanup(func() { testSourceSelector.SetModeProvider(func() source.Mode { return source.ModeOfficial }) })
 }
 
 func TestSourceRegistryMapsLibrariesAndAssets(t *testing.T) {
@@ -38,8 +43,8 @@ func TestSourceRegistryMapsLibrariesAndAssets(t *testing.T) {
 
 func TestSourceRegistryAutoOfficialFirstAndUnknownOnly(t *testing.T) {
 	resetSourceMode(t)
-	source.SetDefaultModeProvider(func() source.Mode { return source.ModeAuto })
-	registry := NewSourceRegistryFromProvider()
+	testSourceSelector.SetModeProvider(func() source.Mode { return source.ModeAuto })
+	registry := NewSourceRegistryFromSelector(testSourceSelector)
 
 	official := "https://maven.minecraftforge.net/com/example/lib.jar"
 	candidates, appErr := registry.Candidates(official)

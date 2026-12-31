@@ -33,7 +33,7 @@ type Installer struct {
 // PrepareInstaller resolves the official Forge/NeoForge installer, its SHA-1
 // checksum and the deterministic cache target. The installer is never executed
 // until the download queue has verified the file.
-func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVersion string) (Installer, *Error) {
+func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVersion string, selector *source.Selector) (Installer, *Error) {
 	if kind != KindForge && kind != KindNeoForge {
 		return Installer{}, inputError("该加载器不需要官方安装器。")
 	}
@@ -73,6 +73,7 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 		body, _, _, fetchErr := fetchRuntimeMetadataDocument(
 			ctx, root, kind, mc, "installer-checksum-"+version,
 			url+".sha1", installerChecksumMaxBytes, source.CategoryChecksum, acceptSHA1Body,
+			selector,
 		)
 		return body, fetchErr
 	}
@@ -84,7 +85,7 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 			// installer 与 .sha1 都会 404；以官方 Maven 元数据解析真实 coordinate
 			// （10.13.4.1614-1.7.10）后再请求一次。元数据不可用或没有对应项时保留
 			// 原始错误，不猜测地址。
-			if resolved := resolveForgeLoaderVersionAlias(ctx, root, mc, loaderVersion); resolved != resolvedVersion {
+			if resolved := resolveForgeLoaderVersionAlias(ctx, root, mc, loaderVersion, selector); resolved != resolvedVersion {
 				resolvedID, resolvedURL, targetErr := installerTarget(resolved)
 				if targetErr == nil {
 					resolvedVersion, expectedID, installerURL = resolved, resolvedID, resolvedURL
@@ -108,7 +109,7 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 	if err != nil {
 		return Installer{}, installerError("官方安装器校验和格式不正确。", false)
 	}
-	installerSize, sizeErr := probeMetadataFileSize(ctx, installerURL)
+	installerSize, sizeErr := probeMetadataFileSize(ctx, installerURL, selector)
 	if sizeErr != nil {
 		return Installer{}, installerError("无法获取官方安装器文件大小，请检查网络后重试。", true)
 	}
