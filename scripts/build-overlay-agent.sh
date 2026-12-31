@@ -82,7 +82,19 @@ java -cp "${work_dir}/tools:${relocate_cp}" RelocateAsm "${classes}" "${asm_clas
 
 cp -R "${resources}/." "${final_classes}/com/ninezhou/ninevoxel/overlay/"
 
-# 3.1) 写入内嵌 ASM 的版权与许可声明（BSD-3-Clause 要求二进制再分发时保留）。
+# 3.1) 拆出引导类路径桥接 Jar。
+# Forge/NeoForge 的 ModuleClassLoader 对非模块包回退到平台类加载器，看不到挂在
+# AppClassLoader 上的 `-javaagent` 主 Jar；因此把只含 AgentHooks 及其内部类 OverlayClassLoader
+# 的桥接 Jar 内嵌进主 Jar，由 premain 解出后 appendToBootstrapClassLoaderSearch。主 Jar 本身
+# 不再包含 AgentHooks*.class，避免同一类同时出现在引导类路径与应用类路径造成双份定义。
+bridge_classes="${work_dir}/bridge-classes"
+mkdir -p "${bridge_classes}/com/ninezhou/ninevoxel/overlay" "${final_classes}/META-INF/ninevoxel"
+cp "${final_classes}/com/ninezhou/ninevoxel/overlay"/AgentHooks*.class \
+    "${bridge_classes}/com/ninezhou/ninevoxel/overlay/"
+jar cf "${final_classes}/META-INF/ninevoxel/overlay-bridge.jar" -C "${bridge_classes}" .
+rm -f "${final_classes}/com/ninezhou/ninevoxel/overlay"/AgentHooks*.class
+
+# 3.2) 写入内嵌 ASM 的版权与许可声明（BSD-3-Clause 要求二进制再分发时保留）。
 mkdir -p "${final_classes}/META-INF"
 cat > "${final_classes}/META-INF/LICENSE-ASM.txt" <<'ASM_LICENSE'
 ASM: a very small and fast Java bytecode manipulation framework

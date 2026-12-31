@@ -12,11 +12,6 @@ import java.nio.IntBuffer;
 import java.util.Arrays;
 import java.util.OptionalDouble;
 
-import org.lwjgl.sdl.SDLKeyboard;
-import org.lwjgl.sdl.SDLMouse;
-import org.lwjgl.sdl.SDLScancode;
-import org.lwjgl.sdl.SDLVideo;
-
 /**
  * Minecraft 26.4+ 的 RenderPearl 渲染后端（帧末 Hook）。
  *
@@ -238,6 +233,12 @@ final class RenderPearlBackend implements OverlayBackend {
     }
 
     @Override
+    public boolean requiresReinitOnWindowChange() {
+        // RenderPearl 资源挂在游戏 GPU 设备上，不依赖 OpenGL 上下文。
+        return false;
+    }
+
+    @Override
     public void draw(VertexBatch batch, int width, int height) throws Throwable {
         if (pipeline == null) {
             if (atlas == null) {
@@ -296,19 +297,20 @@ final class RenderPearlBackend implements OverlayBackend {
 
     @Override
     public int pollKeys(long window) {
-        ByteBuffer state = SDLKeyboard.SDL_GetKeyboardState();
+        // 输入状态必须走第 4 层为 SDLVideo 记录的模块类加载器；直接引用 SDLKeyboard
+        // 会被父委托解析到 app 类路径上未绑定 native 状态的副本，键盘状态永远是全零。
+        ByteBuffer state = AgentHooks.sdlKeyboardState();
         if (state == null) {
             return 0;
         }
         int keys = 0;
-        if (pressed(state, SDLScancode.SDL_SCANCODE_LSHIFT)
-                || pressed(state, SDLScancode.SDL_SCANCODE_RSHIFT)) {
+        if (pressed(state, 225) || pressed(state, 229)) {
             keys |= BIT_SHIFT;
         }
-        if (pressed(state, SDLScancode.SDL_SCANCODE_TAB)) {
+        if (pressed(state, 43)) {
             keys |= BIT_TAB;
         }
-        if (pressed(state, SDLScancode.SDL_SCANCODE_ESCAPE)) {
+        if (pressed(state, 41)) {
             keys |= BIT_ESCAPE;
         }
         return keys;
@@ -320,7 +322,7 @@ final class RenderPearlBackend implements OverlayBackend {
 
     @Override
     public boolean isKeyDown(long window, String keyToken) {
-        ByteBuffer state = SDLKeyboard.SDL_GetKeyboardState();
+        ByteBuffer state = AgentHooks.sdlKeyboardState();
         if (state == null) {
             return false;
         }
@@ -388,10 +390,10 @@ final class RenderPearlBackend implements OverlayBackend {
         try {
             cursorXScratch.clear();
             cursorYScratch.clear();
-            int buttons = SDLMouse.SDL_GetMouseState(cursorXScratch, cursorYScratch);
+            int buttons = AgentHooks.sdlMouseState(cursorXScratch, cursorYScratch);
             windowWidthScratch.clear();
             windowHeightScratch.clear();
-            if (!SDLVideo.SDL_GetWindowSize(window, windowWidthScratch, windowHeightScratch)) {
+            if (!AgentHooks.sdlWindowSize(window, windowWidthScratch, windowHeightScratch)) {
                 return null;
             }
             int winWidth = windowWidthScratch.get(0);
@@ -403,7 +405,7 @@ final class RenderPearlBackend implements OverlayBackend {
             float cursorY = cursorYScratch.get(0);
             int x = (int) (cursorX * fbWidth / winWidth);
             int y = (int) (cursorY * fbHeight / winHeight);
-            int left = (buttons & SDLMouse.SDL_BUTTON_LMASK) != 0 ? 1 : 0;
+            int left = (buttons & 1) != 0 ? 1 : 0;
             return new int[]{x, y, left};
         } catch (Throwable ignored) {
             return null;
@@ -417,12 +419,12 @@ final class RenderPearlBackend implements OverlayBackend {
                 if (window == 0L || cursorModeSaved) {
                     return;
                 }
-                savedRelativeMouseMode = SDLMouse.SDL_GetWindowRelativeMouseMode(window);
+                savedRelativeMouseMode = AgentHooks.sdlGetWindowRelativeMouseMode(window);
                 cursorModeSaved = true;
-                SDLMouse.SDL_SetWindowRelativeMouseMode(window, false);
-                SDLMouse.SDL_ShowCursor();
+                AgentHooks.sdlSetWindowRelativeMouseMode(window, false);
+                AgentHooks.sdlShowCursor();
             } else if (cursorModeSaved) {
-                SDLMouse.SDL_SetWindowRelativeMouseMode(window, savedRelativeMouseMode);
+                AgentHooks.sdlSetWindowRelativeMouseMode(window, savedRelativeMouseMode);
                 cursorModeSaved = false;
             }
         } catch (Throwable ignored) {
