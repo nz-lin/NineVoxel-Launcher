@@ -63,17 +63,20 @@ func normalizeLWJGL2Arm64InstanceMode(mode launch.LWJGL2Arm64Mode) launch.LWJGL2
 // deleted the instance folder, the launch must fail explicitly instead of
 // launching a path remembered only by an old index row.
 func ResolveLaunchConfig(instanceID string) (LaunchConfig, error) {
-	return resolveLaunchConfig(instanceID, verifyLaunchConfig)
+	return resolveLaunchConfig(nil, instanceID, verifyLaunchConfig)
 }
 
 // ResolveLaunchConfigForStart 抢占同实例的后台核验，并执行正式启动的权威检查。
-func ResolveLaunchConfigForStart(instanceID string) (LaunchConfig, error) {
-	return resolveLaunchConfig(instanceID, prioritizeLaunchConfig)
+//
+// 作为 *InstanceService 的方法，由组合根在装配启动解析器时绑定到当前实例服务，
+// 不再依赖包级默认实例单例。
+func (s *InstanceService) ResolveLaunchConfigForStart(instanceID string) (LaunchConfig, error) {
+	return resolveLaunchConfig(s, instanceID, prioritizeLaunchConfig)
 }
 
 // ResolveJavaLaunchConfig 只读取启动配置与安装标记，Java 预检不扫描核心或迁移文件。
 func ResolveJavaLaunchConfig(instanceID string) (LaunchConfig, error) {
-	return resolveLaunchConfig(instanceID, readLaunchConfig)
+	return resolveLaunchConfig(nil, instanceID, readLaunchConfig)
 }
 
 type launchConfigMode uint8
@@ -84,7 +87,7 @@ const (
 	prioritizeLaunchConfig
 )
 
-func resolveLaunchConfig(instanceID string, mode launchConfigMode) (LaunchConfig, error) {
+func resolveLaunchConfig(service *InstanceService, instanceID string, mode launchConfigMode) (LaunchConfig, error) {
 	id := strings.TrimSpace(instanceID)
 	if !validateInstanceID(id) {
 		return LaunchConfig{}, errors.New("实例标识无效")
@@ -97,7 +100,7 @@ func resolveLaunchConfig(instanceID string, mode launchConfigMode) (LaunchConfig
 	var reservation *coreLaunchVerification
 	if mode == prioritizeLaunchConfig {
 		var acquired bool
-		reservation, acquired = prioritizeCoreVerification(root, id)
+		reservation, acquired = service.prioritizeCoreVerification(root, id)
 		if !acquired {
 			return LaunchConfig{}, errors.New("实例核心核验已取消，请重试启动")
 		}

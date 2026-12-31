@@ -97,9 +97,6 @@ func TestLaunchPriorityGateWaitReturnsWhenServiceShutsDown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previousService := defaultInstanceService
-	defaultInstanceService = s
-	t.Cleanup(func() { defaultInstanceService = previousService })
 
 	gate := s.verificationGate(item.ID)
 	gate <- struct{}{}
@@ -109,7 +106,7 @@ func TestLaunchPriorityGateWaitReturnsWhenServiceShutsDown(t *testing.T) {
 	}
 	resultCh := make(chan result, 1)
 	go func() {
-		reservation, acquired := prioritizeCoreVerification(s.root, item.ID)
+		reservation, acquired := s.prioritizeCoreVerification(s.root, item.ID)
 		var release func()
 		if acquired {
 			release = reservation.release

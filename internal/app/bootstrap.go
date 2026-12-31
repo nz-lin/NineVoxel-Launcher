@@ -72,7 +72,6 @@ func RegisterSettingsService(in Bootstrap) Bootstrap {
 func RegisterVersionService(in Bootstrap) Bootstrap {
 	// 只在装配阶段注入一次数据根解析：SetDataRootProvider 是包级状态，
 	// 重复注入会覆盖前一次，而 Options 在进程生命周期内只调用一次。
-	download.SetPlanSource(version.DownloadPlan)
 	version.SetDataRootProvider(func() (string, error) {
 		root, err := artifact.DataRoot()
 		// 必须显式判空后返回 nil：artifact.DataRoot 返回的是 *artifact.Error，
@@ -87,35 +86,6 @@ func RegisterVersionService(in Bootstrap) Bootstrap {
 	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService
 	// 的注册顺序保持不变（Wails 按注册顺序调用 ServiceStartup）。
 	in.Services = append(in.Services, version.NewWailsService())
-	return in
-}
-
-// RegisterDownloadService 把下载队列服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P3-04 在共享装配文件中的**唯一**改动点：卡面只授权追加一行注册，
-// 因此下载模块的数据根解析与事件发射都在包内自行惰性完成（见
-// internal/download/store.go 与 wails.go），不在这里再接线。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加下载服务后的副本。
-func RegisterDownloadService(in Bootstrap) Bootstrap {
-	// 把单一三态下载源模式注入共享 source 选择器，文件与元数据共用。
-	//
-	// 为什么用 Provider 而不是让 internal/download import internal/settings：
-	// 下载是能力层，依赖设置服务会把「业务配置」的依赖方向倒置。这里注入的
-	// 是一个闭包，读的是设置服务的内存快照（不做磁盘 IO），因此下载在每次
-	// 选择候选地址前调用它都能拿到用户最新的开关值。
-	//
-	source.SetDefaultModeProvider(func() source.Mode {
-		mode, ok := source.ParseMode(settings.StringSetting(settings.KeyDownloadSourceMode, string(source.ModeAuto)))
-		if !ok {
-			return source.ModeAuto
-		}
-		return mode
-	})
-
-	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService、
-	// VersionService 的注册顺序保持不变（Wails 按注册顺序调用 ServiceStartup）。
-	in.Services = append(in.Services, download.NewWailsService())
 	return in
 }
 
@@ -196,8 +166,23 @@ func Options(in Bootstrap) application.Options {
 	in = RegisterLaunchService(in)
 	// P3-01：在启动服务之后追加版本清单服务，并注入数据根解析。
 	in = RegisterVersionService(in)
-	// P3-04：在版本服务之后追加下载队列服务（只追加注册，不改变已有顺序）。
-	in = RegisterDownloadService(in)
+	// P3-04：在版本服务之后装配下载模块（只追加注册，不改变已有顺序）。
+	//
+	// 下载源模式注入共享 source 选择器，文件与元数据共用。为什么用 Provider
+	// 而不是让 internal/download import internal/settings：下载是能力层，依赖
+	// 设置服务会把「业务配置」的依赖方向倒置。闭包只读设置服务的内存快照
+	// （不做磁盘 IO），每次选择候选地址前调用都能拿到用户最新的开关值。
+	source.SetDefaultModeProvider(func() source.Mode {
+		mode, ok := source.ParseMode(settings.StringSetting(settings.KeyDownloadSourceMode, string(source.ModeAuto)))
+		if !ok {
+			return source.ModeAuto
+		}
+		return mode
+	})
+	// 下载模块经构造注入：计划生成器由版本子系统提供，下载队列不再依赖包级 setter。
+	downloadModule := download.New(download.Deps{PlanSource: version.DownloadPlan})
+	rootShutdowns = append(rootShutdowns, downloadModule.Shutdown)
+	in.Services = append(in.Services, downloadModule.WailsService())
 	// P3-08：在下载服务之后追加运行时探测服务（只追加注册，不改变已有顺序）。
 	in = RegisterRuntimeService(in)
 	// 账号 SPI 首期：在运行时服务之后追加账号服务（只追加注册，不改变已有顺序）。
@@ -210,7 +195,11 @@ func Options(in Bootstrap) application.Options {
 	})
 	in.Services = append(in.Services, application.NewService(contentService))
 	rootShutdowns = append(rootShutdowns, contentService.ServiceShutdown)
-	in.Services = append(in.Services, instance.NewWailsService())
+	// 实例服务：安装/修复使用的下载队列由组合根注入（原 download 包级调用已移除），
+	// 实例服务不再依赖包级默认实例，关闭由组合根登记的钩子负责。
+	instanceService := instance.New(instance.Deps{Downloads: downloadModule})
+	in.Services = append(in.Services, application.NewService(instanceService))
+	rootShutdowns = append(rootShutdowns, func() { _ = instanceService.ServiceShutdown() })
 
 	// 账号子系统与启动链路的唯一衔接点：集中注入 launch 的全部外部解析器。
 	// 解析器本身只读，凭证只在本进程内流转，不经过前端；绝对游戏目录与
@@ -218,7 +207,7 @@ func Options(in Bootstrap) application.Options {
 	launch.Configure(launch.Resolvers{
 		Identity: accountIdentityResolver{},
 		InstanceLaunch: func(instanceID string) (launch.InstanceLaunchConfig, error) {
-			config, err := instance.ResolveLaunchConfigForStart(instanceID)
+			config, err := instanceService.ResolveLaunchConfigForStart(instanceID)
 			if err != nil {
 				return launch.InstanceLaunchConfig{}, err
 			}
@@ -236,6 +225,14 @@ func Options(in Bootstrap) application.Options {
 		SelectedJavaRuntime: runtime.ResolveSelectedRuntimeExecutable,
 		// 严格按版本要求的大版本自动匹配：缺失时如实报错并触发下载流程，不静默用更高版本替代。
 		JavaForMajor: runtime.ResolveRuntimeExecutableExactMajor,
+		// 真实游玩统计：launch 在 Cmd.Wait() 返回并完成 finalize 后回调持久化。
+		// 由实例服务负责写入 instance.json 与 SQLite 索引，避免 launch 反向依赖。
+		PlaySession: func(record launch.PlaySessionRecord) {
+			if err := instanceService.RecordPlaySession(record); err != nil {
+				// 统计写入失败不影响游戏退出与后续操作，仅忽略由调用方日志系统处理。
+				_ = err
+			}
+		},
 	})
 	instance.SetInstallJavaResolver(func(customPath, customRuntimeID, mcVersion string) (string, error) {
 		if customRuntimeID != "" {
@@ -406,10 +403,10 @@ var rootShutdowns []func()
 // 游戏进程、实例安装 worker、内容任务、下载队列全部取消，避免关窗后残留
 // 进程/连接/文件句柄。等待有硬上限，防止异常 goroutine 永久阻塞退出。
 func shutdownApplicationServices(timeout time.Duration) {
+	// 模块实例（content/download/instance 等）的关闭钩子由 Options 装配时登记到
+	// rootShutdowns，这里只保留尚无实例归属的进程级关闭项。
 	shutdowns := []func(){
 		launch.ShutdownActiveLaunch,
-		instance.ShutdownDefaultInstanceService,
-		download.ShutdownDownloadQueue,
 	}
 	shutdowns = append(shutdowns, rootShutdowns...)
 	done := make(chan struct{})

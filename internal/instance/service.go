@@ -19,11 +19,9 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/database"
-	"example.com/ninevoxel/launcher/internal/download"
 	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/loader"
 	"example.com/ninevoxel/launcher/internal/platform"
-	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 // Config contains editable instance settings; file paths and state are backend-owned.
@@ -175,32 +173,18 @@ type InstanceService struct {
 	reconciledNames string
 	// verification 聚合核心完整性核验的缓存、代数与调度队列（见 verification.go）。
 	verification verificationState
+	// downloads 是安装/修复流程使用的下载队列；由组合根经 Deps 注入。
+	downloads Downloads
 }
 
 var openInstanceDirectory = func(target string) error { return platform.Current.Directory.OpenDirectory(target) }
 
-// defaultInstanceService 供应用退出钩子取消并等待所有安装 worker。
-var defaultInstanceService *InstanceService
-
-func NewWailsService() application.Service {
-	service := &InstanceService{dbProvider: database.Default}
-	defaultInstanceService = service
-	// 真实游玩统计：launch 在 Cmd.Wait() 返回并完成 finalize 后回调持久化。
-	// 由实例服务负责写入 instance.json 与 SQLite 索引，避免 launch 反向依赖。
-	launch.Configure(launch.Resolvers{PlaySession: func(record launch.PlaySessionRecord) {
-		if err := service.RecordPlaySession(record); err != nil {
-			// 统计写入失败不影响游戏退出与后续操作，仅记录告警由调用方日志系统处理。
-			_ = err
-		}
-	}})
-	return application.NewService(service)
-}
-
-// ShutdownDefaultInstanceService 取消安装/下载并等待实例服务工作协程退出。
-func ShutdownDefaultInstanceService() {
-	if service := defaultInstanceService; service != nil {
-		_ = service.ServiceShutdown()
-	}
+// New 按显式依赖构造实例服务实例（供组合根与测试使用）。
+//
+// 生产路径的数据库连接使用进程级共享池（database.Default），由组合根在打开
+// 共享池并完成迁移之后调用；测试可直接构造 &InstanceService{root: ...} 隔离数据根。
+func New(deps Deps) *InstanceService {
+	return &InstanceService{dbProvider: database.Default, downloads: deps.Downloads}
 }
 
 func (s *InstanceService) openLocked() error {
@@ -1037,7 +1021,7 @@ func (s *InstanceService) DeleteInstance(req IDRequest) (List, error) {
 	if item.InstallationState == "installing" || done != nil {
 		s.mu.Unlock()
 		// 先取消该实例的下载计划，再取消安装上下文，避免协程卡在轮询里。
-		_ = download.CancelDownloadOperation(item.ID)
+		s.cancelInstanceDownloads(item.ID)
 		if cancel != nil {
 			cancel()
 		}
@@ -1291,7 +1275,7 @@ func (s *InstanceService) startInstallLocked(item Instance, highPriority bool) (
 		// 安装失败或取消时，安装器可能已经排入了后续下载计划。必须在 worker
 		// 结束前取消整个操作组，否则父任务已失败、子任务却仍 queued，重试还会
 		// 叠加旧任务。CancelOperation 幂等，删除实例路径重复取消是安全的。
-		_ = download.CancelDownloadOperation(item.ID)
+		s.cancelInstanceDownloads(item.ID)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		latest, readErr := s.getLocked(item.ID)
@@ -1359,7 +1343,7 @@ func (s *InstanceService) CancelInstall(req IDRequest) (Instance, error) {
 	// 持锁取消，避免 worker 在「正在取消」保存后、收到上下文信号前记为成功。
 	cancel()
 	s.mu.Unlock()
-	_ = download.CancelDownloadOperation(item.ID)
+	s.cancelInstanceDownloads(item.ID)
 	return item, nil
 }
 

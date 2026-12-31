@@ -81,7 +81,7 @@ func runStartupRecovery() {
 	dataRoot, rootErr := startupRecoveryDataRoot()
 	if rootErr != nil {
 		// 数据根不可用时没有任何可恢复的文件，直接跳过。
-		downloadLog().Warn("启动期下载恢复已跳过：数据根不可用", logging.Fields{
+		moduleLog().Warn("启动期下载恢复已跳过：数据根不可用", logging.Fields{
 			Event:     "download.recovery.skipped",
 			ErrorCode: rootErr.Code,
 		})
@@ -90,7 +90,7 @@ func runStartupRecovery() {
 	store, storeErr := startupRecoveryStore(ctx)
 	if storeErr != nil {
 		// 存储不可用（例如迁移失败降级）时同样跳过：没有持久化记录就无从判断。
-		downloadLog().Warn("启动期下载恢复已跳过：任务存储不可用", logging.Fields{
+		moduleLog().Warn("启动期下载恢复已跳过：任务存储不可用", logging.Fields{
 			Event:     "download.recovery.skipped",
 			ErrorCode: storeErr.Code,
 		})
@@ -111,7 +111,7 @@ func runStartupRecovery() {
 		result, recoverErr := startupRecoveryRun(ctx, RecoveryOptions{
 			DataRoot: dataRoot,
 			Store:    store,
-			Logger:   downloadLog(),
+			Logger:   moduleLog(),
 		})
 		done <- recoveryOutcome{result: result, err: recoverErr}
 	}()
@@ -119,14 +119,14 @@ func runStartupRecovery() {
 	select {
 	case <-ctx.Done():
 		// 超时：放弃本次恢复，状态与文件保持原样，下次启动再试。
-		downloadLog().Warn("启动期下载恢复超时，已放弃并继续启动", logging.Fields{
+		moduleLog().Warn("启动期下载恢复超时，已放弃并继续启动", logging.Fields{
 			Event:      "download.recovery.timeout",
 			Attributes: map[string]string{"timeoutMs": strconv.FormatInt(startupRecoveryTimeout.Milliseconds(), 10)},
 		})
 		return
 	case outcome := <-done:
 		if outcome.err != nil {
-			downloadLog().Warn("启动期下载恢复失败，已继续启动", logging.Fields{
+			moduleLog().Warn("启动期下载恢复失败，已继续启动", logging.Fields{
 				Event:     "download.recovery.failed",
 				ErrorCode: outcome.err.Code,
 				Attributes: map[string]string{
@@ -135,7 +135,7 @@ func runStartupRecovery() {
 			})
 			return
 		}
-		downloadLog().Info("启动期下载恢复完成", logging.Fields{
+		moduleLog().Info("启动期下载恢复完成", logging.Fields{
 			Event: "download.recovery.completed",
 			Attributes: map[string]string{
 				"recovered": strconv.FormatInt(int64(outcome.result.Recovered), 10),

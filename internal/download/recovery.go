@@ -198,6 +198,10 @@ type RecoveryOptions struct {
 
 	// Now 可选，返回当前毫秒时间戳，便于测试注入。
 	Now func() int64
+
+	// EmitTask 可选：任务状态被恢复改写后回调，用于推送 download.task.changed.v1。
+	// 为 nil 时不推送——启动期恢复先于窗口创建，此时没有订阅者，不推送是预期行为。
+	EmitTask func(task Task, progress float64)
 }
 
 // RecoveryResult 汇总一次恢复执行的结果。
@@ -302,7 +306,9 @@ func Recover(ctx context.Context, options RecoveryOptions) (RecoveryResult, *Err
 		result.Recovered++
 		logRecoveryTask(options.Logger, updated, decision)
 		// 先落库再生效事件：与队列的「先落状态再发事件」保持一致。
-		emitTaskChanged(updated, 0)
+		if options.EmitTask != nil {
+			options.EmitTask(updated, 0)
+		}
 	}
 
 	orphans, orphanErr := cleanOrphanStaging(stagingRoot, liveTaskIDs, terminalTaskIDs)

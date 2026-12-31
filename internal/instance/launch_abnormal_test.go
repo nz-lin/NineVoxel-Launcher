@@ -13,9 +13,6 @@ func TestAbnormalLaunchMarkerTriggersFullVerifyOnce(t *testing.T) {
 	s := testService(t)
 	redirectLaunchDataRoot(t, s)
 	item, _, _ := setupLargeCoreInstance(t, s, "异常退出后全量校验", 4)
-	previousService := defaultInstanceService
-	defaultInstanceService = s
-	t.Cleanup(func() { defaultInstanceService = previousService })
 
 	var mu sync.Mutex
 	var levels []core.VerifyLevel
@@ -29,7 +26,7 @@ func TestAbnormalLaunchMarkerTriggersFullVerifyOnce(t *testing.T) {
 	t.Cleanup(func() { verifyCoreWithSnapshot = originalVerify })
 
 	MarkInstanceLaunchAbnormal(item.ID)
-	if _, err := ResolveLaunchConfigForStart(item.ID); err != nil {
+	if _, err := s.ResolveLaunchConfigForStart(item.ID); err != nil {
 		t.Fatalf("异常标记后的启动解析失败: %v", err)
 	}
 	mu.Lock()
@@ -40,7 +37,7 @@ func TestAbnormalLaunchMarkerTriggersFullVerifyOnce(t *testing.T) {
 		t.Fatalf("异常退出后的首次启动应执行完整校验，实际 %v", first)
 	}
 	// 标记已被消费，下一次启动恢复轻量校验。
-	if _, err := ResolveLaunchConfigForStart(item.ID); err != nil {
+	if _, err := s.ResolveLaunchConfigForStart(item.ID); err != nil {
 		t.Fatalf("第二次启动解析失败: %v", err)
 	}
 	mu.Lock()
@@ -55,9 +52,6 @@ func TestLaunchSkipsAbnormalMarkerWhenFileCheckDisabled(t *testing.T) {
 	s := testService(t)
 	redirectLaunchDataRoot(t, s)
 	item, _, _ := setupLargeCoreInstance(t, s, "关闭启动前检查", 2)
-	previousService := defaultInstanceService
-	defaultInstanceService = s
-	t.Cleanup(func() { defaultInstanceService = previousService })
 	originalSetting := settingBoolForLaunch
 	settingBoolForLaunch = func(key string, fallback bool) bool {
 		if key == "launch.skipFileCheck" {
@@ -68,7 +62,7 @@ func TestLaunchSkipsAbnormalMarkerWhenFileCheckDisabled(t *testing.T) {
 	t.Cleanup(func() { settingBoolForLaunch = originalSetting })
 
 	MarkInstanceLaunchAbnormal(item.ID)
-	if _, err := ResolveLaunchConfigForStart(item.ID); err != nil {
+	if _, err := s.ResolveLaunchConfigForStart(item.ID); err != nil {
 		t.Fatalf("跳过文件检查时启动解析失败: %v", err)
 	}
 	// 跳过检查时不应消费异常标记，便于用户重新开启检查后补做完整校验。

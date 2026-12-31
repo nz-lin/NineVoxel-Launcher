@@ -223,9 +223,12 @@ func (s *InstanceService) runPlanWithProgress(ctx context.Context, id string, pl
 	if err := ctx.Err(); err != nil {
 		return errors.New("安装已中断，请重试")
 	}
+	if s.downloads == nil {
+		return errors.New("下载队列尚未接入，无法执行安装或修复下载")
+	}
 	// 同一次实例安装会拆成多个计划：用实例 ID 作为操作组，界面据此合并下载条目。
 	plan.OperationID = id
-	accepted, err := download.StartTransferPlan(ctx, plan)
+	accepted, err := s.downloads.StartTransferPlan(ctx, plan)
 	if err != nil {
 		return err
 	}
@@ -236,15 +239,15 @@ func (s *InstanceService) runPlanWithProgress(ctx context.Context, id string, pl
 		return s.progress(id, accepted.TaskID, base+span*ratio, 0)
 	}
 	if err := report(0); err != nil {
-		_ = download.CancelDownloadOperation(id)
+		s.cancelInstanceDownloads(id)
 		return err
 	}
 	ticker := time.NewTicker(400 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		task, err := download.GetTransferTask(accepted.TaskID)
+		task, err := s.downloads.GetTransferTask(accepted.TaskID)
 		if err != nil {
-			_ = download.CancelDownloadOperation(id)
+			s.cancelInstanceDownloads(id)
 			return err
 		}
 		ratio := float64(0)
@@ -252,7 +255,7 @@ func (s *InstanceService) runPlanWithProgress(ctx context.Context, id string, pl
 			ratio = *task.Progress
 		}
 		if err := report(ratio); err != nil {
-			_ = download.CancelDownloadOperation(id)
+			s.cancelInstanceDownloads(id)
 			return err
 		}
 		switch task.State {
@@ -270,7 +273,7 @@ func (s *InstanceService) runPlanWithProgress(ctx context.Context, id string, pl
 		case <-ctx.Done():
 			// 安装器/应用退出时主动取消该实例仍在队列中的下载任务，释放
 			// 网络请求与工作协程，避免后台继续占用连接导致进程无法退出。
-			_ = download.CancelDownloadOperation(id)
+			s.cancelInstanceDownloads(id)
 			return errors.New("安装已中断，请重试")
 		case <-ticker.C:
 		}

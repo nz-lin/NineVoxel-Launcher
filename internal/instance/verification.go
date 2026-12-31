@@ -574,9 +574,11 @@ type coreLaunchVerification struct {
 //
 // 尚未开始执行的后台任务直接从队列移除，不能让它排在其它实例的核验之后
 // 才轮到自己退出；只有已经在运行的任务才取消并等待其快速中止。
-func prioritizeCoreVerification(root, instanceID string) (*coreLaunchVerification, bool) {
+// 由实例服务自身承载：调用方经 (*InstanceService).ResolveLaunchConfigForStart
+// 传入当前服务实例，不再依赖包级默认实例单例。
+func (s *InstanceService) prioritizeCoreVerification(root, instanceID string) (*coreLaunchVerification, bool) {
 	withoutGate := &coreLaunchVerification{ctx: context.Background(), release: func() {}}
-	service := defaultInstanceService
+	service := s
 	if service == nil {
 		return withoutGate, true
 	}
