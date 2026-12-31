@@ -47,7 +47,7 @@ import type {
   SiteInfoView,
 } from '../types/account';
 
-interface AccountsViewProps {
+export interface AccountsViewProps {
   controller: AccountsController;
 }
 

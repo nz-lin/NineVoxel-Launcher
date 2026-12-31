@@ -19,7 +19,7 @@ import {
   formatHistoryFileLabel
 } from '../utils/gameLogFormat';
 
-interface ConsoleViewProps {
+export interface ConsoleViewProps {
   currentInstance: Instance;
   launchId: string;
   /** 游戏是否处于活动运行流程；仅有历史 launchId 不代表正在运行。 */

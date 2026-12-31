@@ -54,7 +54,7 @@ export function preparingStageLabel(state: LaunchState, locallyPreparing: boolea
   }
 }
 
-interface LaunchViewProps {
+export interface LaunchViewProps {
   currentInstance: Instance;
   allInstances: Instance[];
   currentAccount: Account;

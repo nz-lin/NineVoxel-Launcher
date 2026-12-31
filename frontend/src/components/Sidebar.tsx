@@ -1,18 +1,10 @@
 import React from 'react';
 import { AccountAvatar } from './AccountAvatar';
-import {
-  PlayCircle,
-  Layers,
-  Package,
-  Terminal,
-  User,
-  Settings,
-  ShieldCheck,
-  Globe
-} from 'lucide-react';
+import { ShieldCheck, Globe } from 'lucide-react';
 import { Account, Instance } from '../types/launcher';
+import { VIEW_REGISTRY, type NavTab } from '../views/registry';
 
-export type NavTab = 'launch' | 'instances' | 'mods' | 'console' | 'accounts' | 'settings';
+export type { NavTab } from '../views/registry';
 
 interface SidebarProps {
   currentTab: NavTab;
@@ -38,14 +30,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   instanceCount,
   sourceMode = null
 }) => {
-  const navItems = [
-    { id: 'launch' as NavTab, label: '主页', icon: PlayCircle },
-    { id: 'instances' as NavTab, label: '版本实例', icon: Layers },
-    { id: 'mods' as NavTab, label: '模组工坊', icon: Package },
-    { id: 'console' as NavTab, label: '游戏日志', icon: Terminal },
-    { id: 'accounts' as NavTab, label: '账号管理', icon: User },
-    { id: 'settings' as NavTab, label: '全局设置', icon: Settings },
-  ];
+  /** 侧栏导航项由视图注册表派生，新增页签只改 VIEW_REGISTRY。 */
+  const navItems = VIEW_REGISTRY.map(({ id, label, icon }) => ({ id, label, icon }));
 
   return (
     <aside className="w-56 bg-slate-50/90 dark:bg-neutral-900/70 border-r border-slate-200/80 dark:border-neutral-800/70 backdrop-blur-xl flex flex-col justify-between p-3 select-none shrink-0 z-20 transition-colors duration-150">
