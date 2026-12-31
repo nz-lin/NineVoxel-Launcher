@@ -37,7 +37,7 @@ import { instanceService, type InstanceConfig } from './services/instance';
 import { launchInstanceFromMenu } from './services/instanceLaunch';
 import { useAccounts } from './hooks/useAccounts';
 import { runtimeService } from './services/runtime';
-import { pickJavaExecutable, validateJavaPath } from './services/launch';
+import { openGameLogFolder, pickJavaExecutable, validateJavaPath } from './services/launch';
 import { minimizeLauncherWindowIfRequested } from './services/window';
 
 /** 未登录时的展示占位：只用于顶栏/侧栏文案，不参与任何启动逻辑。 */
@@ -671,6 +671,10 @@ export default function App() {
       void runtimeService.openDataFolder().catch(reportError);
       return;
     }
+    if (folderPathOrId === 'Ninevoxel/logs') {
+      void openGameLogFolder().catch(reportError);
+      return;
+    }
     const inst = instances.find(item => item.id === folderPathOrId || item.folderPath === folderPathOrId);
     if (inst) { void instanceService.openFolder(inst.id).catch(reportError); }
     else { showToast('无法打开该目录。'); }
@@ -929,6 +933,7 @@ export default function App() {
               currentInstance={launchInstance ?? currentInstance}
               launchId={launchProcess.status?.launchId ?? ''}
               isRunning={launchActive}
+              onOpenLogFolder={() => handleOpenFolder('Ninevoxel/logs')}
             />
           )}
 
