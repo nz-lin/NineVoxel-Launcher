@@ -17,11 +17,14 @@
 package launch
 
 import (
+	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"sync"
 
 	"example.com/ninevoxel/launcher/internal/logging"
+	"example.com/ninevoxel/launcher/internal/platform"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -558,7 +561,7 @@ func (s *LaunchService) PreviewLaunchPlan(req LaunchPlanPreviewRequest) (LaunchP
 //
 // 日志行已由通道在采集时脱敏（`RedactForDisplay`），本方法不再二次处理。
 func (s *LaunchService) GetGameLog(req GameLogQueryRequest) (GameLogQueryResult, error) {
-	snapshot, queryErr := queryGameLog(req.LaunchID, req.BeforeMs, req.Limit)
+	snapshot, queryErr := queryGameLog(req.LaunchID, req.BeforeMs, req.BeforeSeq, req.Limit)
 
 	result := GameLogQueryResult{
 		// 初始化为空切片而不是 nil：JSON 序列化为 `[]` 而不是 `null`。
@@ -584,6 +587,8 @@ func (s *LaunchService) GetGameLog(req GameLogQueryRequest) (GameLogQueryResult,
 		})
 	}
 	result.NextBeforeMs = snapshot.nextBeforeMs
+	result.NextBeforeSeq = snapshot.nextBeforeSeq
+	result.TotalLines = snapshot.totalLines
 	result.DroppedLines = snapshot.droppedLines
 	result.HasMore = snapshot.hasMore
 
@@ -598,6 +603,80 @@ func (s *LaunchService) GetGameLog(req GameLogQueryRequest) (GameLogQueryResult,
 	})
 
 	return result, nil
+}
+
+// ListGameLogHistory 列出落盘的历史游戏日志文件（最多保留 gameLogRetainFiles 个）。
+//
+// 文件名是唯一标识，不含绝对路径；读取时把文件名原样传给 ReadGameLogHistory。
+// 目录不可用或读取失败时在结果里返回稳定错误码，不返回 error。
+func (s *LaunchService) ListGameLogHistory() (GameLogHistoryResult, error) {
+	result := GameLogHistoryResult{Files: []GameLogHistoryFile{}}
+	files, err := listGameLogHistory()
+	if err != nil {
+		result.ErrorCode = ErrorCodeLaunchLog
+		result.ErrorMessage = messageGameLogDirUnavailable
+		logger().Warn("读取历史游戏日志列表失败", logging.Fields{
+			Event:     "launch.gamelog.history.list.failed",
+			ErrorCode: ErrorCodeLaunchLog,
+		})
+		return result, nil
+	}
+	for _, file := range files {
+		result.Files = append(result.Files, GameLogHistoryFile{
+			Name:         file.Name(),
+			ModifiedAtMs: file.ModTime().UTC().UnixMilli(),
+			SizeBytes:    file.Size(),
+		})
+	}
+	return result, nil
+}
+
+// ReadGameLogHistory 读取一个历史游戏日志文件的一页（按时间倒序，最新在前）。
+//
+// 参数 req.Name 必须是 ListGameLogHistory 返回的文件名；其它形态一律拒绝。
+// 读取失败与实时日志一致：返回带稳定错误码的结果而不是 error。
+func (s *LaunchService) ReadGameLogHistory(req GameLogHistoryReadRequest) (GameLogQueryResult, error) {
+	snapshot, readErr := readGameLogHistoryPage(req.Name, req.BeforeSeq, req.Limit)
+
+	result := GameLogQueryResult{
+		Lines: []GameLogLineResult{},
+	}
+	if readErr != nil {
+		result.ErrorCode = readErr.Code
+		result.ErrorMessage = readErr.Message
+		return result, nil
+	}
+
+	for _, line := range snapshot.lines {
+		result.Lines = append(result.Lines, GameLogLineResult{
+			Sequence:    line.Sequence,
+			TimestampMs: line.TimestampMs,
+			Stream:      line.Stream,
+			Text:        line.Text,
+		})
+	}
+	result.NextBeforeMs = snapshot.nextBeforeMs
+	result.NextBeforeSeq = snapshot.nextBeforeSeq
+	result.TotalLines = snapshot.totalLines
+	result.HasMore = snapshot.hasMore
+	return result, nil
+}
+
+// OpenGameLogFolder 用系统文件管理器打开游戏日志目录。
+//
+// 目录不存在时先创建；不向前端返回绝对路径。
+func (s *LaunchService) OpenGameLogFolder() error {
+	dir := platform.LogDirectory()
+	if dir == "" {
+		return fmt.Errorf("%s: %s", ErrorCodeLaunchLog, messageGameLogDirUnavailable)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("%s: %s", ErrorCodeLaunchLog, messageGameLogDirUnavailable)
+	}
+	if err := platform.Current.Directory.OpenDirectory(dir); err != nil {
+		return fmt.Errorf("%s: 无法打开游戏日志目录", ErrorCodeLaunchLog)
+	}
+	return nil
 }
 
 // ===== P2-06 启动生命周期（本卡追加，不修改上方既有方法）=====

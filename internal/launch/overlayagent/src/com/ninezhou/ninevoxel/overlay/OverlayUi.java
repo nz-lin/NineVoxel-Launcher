@@ -1714,8 +1714,10 @@ final class OverlayUi {
 
         int capacity = logLineCapacity(fbWidth, fbHeight);
         if (d.modalLines.isEmpty()) {
+            String emptyText = (!d.modalCrash && d.modalFilter > 0)
+                    ? "当前筛选下没有匹配的日志" : "暂无日志内容";
             p.textCentered(bodyW / 2f, bodyY + bodyH / 2f - 8f, 12f,
-                    DIM_R, DIM_G, DIM_B, 1f, "暂无日志内容");
+                    DIM_R, DIM_G, DIM_B, 1f, emptyText);
         } else {
             int first = clampInt(d.modalFirstLine, 0, Math.max(0, d.modalLines.size() - 1));
             int last = Math.min(d.modalLines.size(), first + capacity);
@@ -1759,30 +1761,36 @@ final class OverlayUi {
                     error ? RED_B : MUTED_B, 1f, shown);
             return;
         }
-        int tagStart = shown.indexOf('[');
-        int tagEnd = tagStart >= 0 ? shown.indexOf(']', tagStart) : -1;
-        if (tagStart >= 0 && tagEnd > tagStart) {
-            String tag = shown.substring(tagStart, tagEnd + 1);
+        // 行格式为 `[时间] [线程/级别]: 正文`，级别标签不是第一个方括号里的时间戳；
+        // 先解析出级别，再把前缀（时间 + 线程/级别标签）整体着色。
+        String level = OverlayRuntime.gameLogLevel(shown);
+        if (!level.isEmpty()) {
             float r = MUTED_R;
             float g = MUTED_G;
             float b = MUTED_B;
-            if (tag.contains("ERROR") || tag.contains("FATAL")) {
+            if ("ERROR".equals(level) || "FATAL".equals(level)) {
                 r = RED_R;
                 g = RED_G;
                 b = RED_B;
-            } else if (tag.contains("WARN")) {
+            } else if ("WARN".equals(level)) {
                 r = AMBER_R;
                 g = AMBER_G;
                 b = AMBER_B;
-            } else if (tag.contains("INFO")) {
+            } else if ("INFO".equals(level)) {
                 r = GREEN_R;
                 g = GREEN_G;
                 b = GREEN_B;
             }
-            String prefix = shown.substring(0, tagEnd + 1);
-            p.text(x, y, 10.8f, r, g, b, 0.92f, prefix);
-            String rest = shown.substring(tagEnd + 1);
-            p.text(x + p.textWidth(prefix, 10.8f), y, 10.8f, TEXT_R, TEXT_G, TEXT_B, 0.95f, rest);
+            int levelAt = shown.indexOf(level);
+            int tagEnd = levelAt >= 0 ? shown.indexOf(']', levelAt) : -1;
+            if (tagEnd > 0) {
+                String prefix = shown.substring(0, tagEnd + 1);
+                p.text(x, y, 10.8f, r, g, b, 0.92f, prefix);
+                String rest = shown.substring(tagEnd + 1);
+                p.text(x + p.textWidth(prefix, 10.8f), y, 10.8f, TEXT_R, TEXT_G, TEXT_B, 0.95f, rest);
+            } else {
+                p.text(x, y, 10.8f, r, g, b, 0.95f, shown);
+            }
         } else {
             p.text(x, y, 10.8f, MUTED_R, MUTED_G, MUTED_B, 0.95f, shown);
         }

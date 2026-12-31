@@ -3,6 +3,7 @@ import type { LogEntry } from '../types/launcher'
 import type { GameLogLineResult } from '../types/launch'
 import { fetchGameLog, subscribeLaunchLogAppended } from '../services/launch'
 import { toAppError } from '../services/errors'
+import { toGameLogEntry } from '../utils/gameLogFormat'
 
 const GAME_LOG_PAGE_SIZE = 1000
 
@@ -13,26 +14,11 @@ export interface GameLogState {
   error: string | null
   droppedLines: number
   hasMore: boolean
+  /** 实时通道环形缓冲里的总行数；用于展示已加载进度。 */
+  totalLines: number
   reload: () => Promise<void>
   loadOlder: () => Promise<void>
   clear: () => void
-}
-
-function formatTimestamp(timestampMs: number): string {
-  const date = new Date(timestampMs)
-  const pad = (value: number, width = 2) => String(value).padStart(width, '0')
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`
-}
-
-function toLogEntry(line: GameLogLineResult, fallbackSequence: number): LogEntry {
-  const identity = line.sequence > 0 ? String(line.sequence) : String(fallbackSequence)
-  return {
-    id: `game-${line.timestampMs}-${identity}`,
-    timestamp: formatTimestamp(line.timestampMs),
-    level: line.stream === 'stderr' ? 'WARN' : 'INFO',
-    source: line.stream,
-    message: line.text,
-  }
 }
 
 /**
@@ -41,7 +27,8 @@ function toLogEntry(line: GameLogLineResult, fallbackSequence: number): LogEntry
  *
  * The two paths can overlap when a snapshot is in flight. Every line carries a
  * channel-local sequence, so the hook can merge buffered events without
- * rendering duplicate rows.
+ * rendering duplicate rows. Paging uses the same sequence as cursor: timestamps
+ * only have millisecond precision and would skip lines sharing a millisecond.
  */
 export function useGameLog(launchId: string): GameLogState {
   const [entries, setEntries] = useState<LogEntry[]>([])
@@ -50,12 +37,14 @@ export function useGameLog(launchId: string): GameLogState {
   const [error, setError] = useState<string | null>(null)
   const [droppedLines, setDroppedLines] = useState(0)
   const [hasMore, setHasMore] = useState(false)
-  const nextBeforeMsRef = useRef(0)
+  const [totalLines, setTotalLines] = useState(0)
+  const nextBeforeSeqRef = useRef(0)
   const fallbackSequenceRef = useRef(0)
   const seenSequencesRef = useRef<Set<number>>(new Set())
   const seenEventsRef = useRef<Set<string>>(new Set())
   const pendingLinesRef = useRef<GameLogLineResult[]>([])
   const syncingRef = useRef(false)
+  const loadingMoreRef = useRef(false)
   const generationRef = useRef(0)
   const currentLaunchIdRef = useRef('')
   const mountedRef = useRef(false)
@@ -73,7 +62,7 @@ export function useGameLog(launchId: string): GameLogState {
   }, [])
 
   const toEntries = useCallback((lines: GameLogLineResult[]): LogEntry[] => {
-    return lines.map((line) => toLogEntry(line, ++fallbackSequenceRef.current))
+    return lines.map((line) => toGameLogEntry(line, ++fallbackSequenceRef.current, 'game'))
   }, [])
 
   const appendLines = useCallback((lines: GameLogLineResult[]) => {
@@ -91,10 +80,11 @@ export function useGameLog(launchId: string): GameLogState {
       seenEventsRef.current = new Set()
       pendingLinesRef.current = []
       fallbackSequenceRef.current = 0
-      nextBeforeMsRef.current = 0
+      nextBeforeSeqRef.current = 0
       setEntries([])
       setDroppedLines(0)
       setHasMore(false)
+      setTotalLines(0)
     }
 
     if (!launchId) {
@@ -113,6 +103,7 @@ export function useGameLog(launchId: string): GameLogState {
       const result = await fetchGameLog({
         launchId,
         beforeMs: 0,
+        beforeSeq: 0,
         limit: GAME_LOG_PAGE_SIZE,
       })
       if (!mountedRef.current || generation !== generationRef.current) return
@@ -130,7 +121,8 @@ export function useGameLog(launchId: string): GameLogState {
       setEntries([...snapshotEntries, ...toEntries(pending)])
       setDroppedLines(result.droppedLines)
       setHasMore(result.hasMore)
-      nextBeforeMsRef.current = result.nextBeforeMs
+      setTotalLines(result.totalLines)
+      nextBeforeSeqRef.current = result.nextBeforeSeq
     } catch (cause) {
       if (!mountedRef.current || generation !== generationRef.current) return
       // A failed refresh must not discard live lines that arrived meanwhile.
@@ -162,19 +154,23 @@ export function useGameLog(launchId: string): GameLogState {
         pendingLinesRef.current.push(...payload.lines)
         return
       }
+      // 缓冲总行数随增量同步增长：已加载数 + 新到的行数不会超过它太多，
+      // 这里只在后端快照里读取准确值，不在前端估算。
       appendLines(payload.lines)
     })
     return unsubscribe
   }, [appendLines, launchId])
 
   const loadOlder = useCallback(async () => {
-    if (!launchId || loadingMore || !hasMore || nextBeforeMsRef.current <= 0 || syncingRef.current) return
+    if (!launchId || loadingMoreRef.current || !hasMore || nextBeforeSeqRef.current <= 0 || syncingRef.current) return
     const generation = generationRef.current
+    loadingMoreRef.current = true
     setLoadingMore(true)
     try {
       const result = await fetchGameLog({
         launchId,
-        beforeMs: nextBeforeMsRef.current,
+        beforeMs: 0,
+        beforeSeq: nextBeforeSeqRef.current,
         limit: GAME_LOG_PAGE_SIZE,
       })
       if (!mountedRef.current || generation !== generationRef.current) return
@@ -185,21 +181,27 @@ export function useGameLog(launchId: string): GameLogState {
       }
       setDroppedLines(result.droppedLines)
       setHasMore(result.hasMore)
-      nextBeforeMsRef.current = result.nextBeforeMs
+      setTotalLines(result.totalLines)
+      nextBeforeSeqRef.current = result.nextBeforeSeq
       setError(null)
     } catch (cause) {
       if (mountedRef.current && generation === generationRef.current) {
         setError(toAppError(cause).message)
       }
     } finally {
+      loadingMoreRef.current = false
       if (mountedRef.current && generation === generationRef.current) setLoadingMore(false)
     }
-  }, [hasMore, launchId, loadingMore, takeUnseen, toEntries])
+  }, [hasMore, launchId, takeUnseen, toEntries])
 
   const clear = useCallback(() => {
     setEntries([])
     setError(null)
+    // 清空的是当前显示：翻页状态一并重置，避免清空后还能把旧行“加载更早”回来。
+    setHasMore(false)
+    setTotalLines(0)
+    nextBeforeSeqRef.current = 0
   }, [])
 
-  return { entries, loading, loadingMore, error, droppedLines, hasMore, reload, loadOlder, clear }
+  return { entries, loading, loadingMore, error, droppedLines, hasMore, totalLines, reload, loadOlder, clear }
 }

@@ -492,8 +492,11 @@ export interface GameLogQueryRequest {
   /** 要查询的启动标识；空字符串表示当前活动启动。 */
   launchId: string
 
-  /** 时间游标（UTC Unix 毫秒），只返回早于该时间的行；0 表示从最新开始。 */
+  /** 时间游标（UTC Unix 毫秒），只返回早于该时间的行；0 表示从最新开始。兼容保留。 */
   beforeMs: number
+
+  /** 序号游标，只返回序号小于该值的行；0 表示从最新开始。非 0 时优先于 beforeMs。 */
+  beforeSeq: number
 
   /** 最大行数；<=0 用默认 200，超过 1000 被裁剪。 */
   limit: number
@@ -504,13 +507,19 @@ export interface GameLogQueryResult {
   /** 本页行，按时间**倒序**（最新在前）。 */
   lines: GameLogLineResult[]
 
-  /** 继续往更早翻的游标；0 表示没有更早的行。 */
+  /** 继续往更早翻的时间游标；0 表示没有更早的行。 */
   nextBeforeMs: number
+
+  /** 继续往更早翻的序号游标；0 表示没有更早的行。 */
+  nextBeforeSeq: number
+
+  /** 数据源的可见总行数（实时通道为缓冲行数，历史日志为文件总行数）。 */
+  totalLines: number
 
   /** **累计**被丢弃的行数（内存缓冲溢出 + 落盘队列溢出）。 */
   droppedLines: number
 
-  /** 缓冲中是否还有更早的行。 */
+  /** 是否还有更早的行。 */
   hasMore: boolean
 
   /** 读取失败时的稳定错误码；成功时为空字符串。 */
@@ -518,6 +527,42 @@ export interface GameLogQueryResult {
 
   /** 失败时的中文文案；成功时为空字符串。 */
   errorMessage: string
+}
+
+/** 历史游戏日志文件（对应 Go 侧 `GameLogHistoryFile`）。 */
+export interface GameLogHistoryFile {
+  /** 文件名，读取时原样传回；不含路径。 */
+  name: string
+
+  /** 最后修改时间，UTC Unix 毫秒。 */
+  modifiedAtMs: number
+
+  /** 文件字节数。 */
+  sizeBytes: number
+}
+
+/** 历史游戏日志列表（对应 Go 侧 `GameLogHistoryResult`）。 */
+export interface GameLogHistoryResult {
+  /** 按修改时间从新到旧排列的文件列表。 */
+  files: GameLogHistoryFile[]
+
+  /** 读取失败时的稳定错误码；成功时为空字符串。 */
+  errorCode: string
+
+  /** 失败时的中文文案；成功时为空字符串。 */
+  errorMessage: string
+}
+
+/** 读取历史游戏日志的入参（对应 Go 侧 `GameLogHistoryReadRequest`）。 */
+export interface GameLogHistoryReadRequest {
+  /** 历史日志文件名（来自列表接口）。 */
+  name: string
+
+  /** 行号游标（文件内从 1 开始），只返回行号小于该值的行；0 表示从末尾开始。 */
+  beforeSeq: number
+
+  /** 最大行数；<=0 用默认 200，超过 1000 被裁剪。 */
+  limit: number
 }
 
 /**

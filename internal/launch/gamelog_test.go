@@ -438,7 +438,7 @@ func TestNormalizeStream(t *testing.T) {
 func TestQueryGameLogWithoutActiveChannel(t *testing.T) {
 	StopGameLogChannel()
 
-	_, queryErr := queryGameLog("", 0, 0)
+	_, queryErr := queryGameLog("", 0, 0, 0)
 	if queryErr == nil {
 		t.Fatal("无活动启动时期望返回错误")
 	}
@@ -453,7 +453,7 @@ func TestQueryGameLogAfterChannelStoppedByLaunchID(t *testing.T) {
 	channel.appendLine(streamStdout, "last line")
 	StopGameLogChannel()
 
-	snapshot, queryErr := queryGameLog("finished-launch", 0, 0)
+	snapshot, queryErr := queryGameLog("finished-launch", 0, 0, 0)
 	if queryErr != nil {
 		t.Fatalf("退出后按 launchId 查询失败: %v", queryErr)
 	}
@@ -597,7 +597,7 @@ func TestAppendLineRedactsText(t *testing.T) {
 
 	channel.appendLine(streamStdout, "--accessToken secretvalue123")
 
-	snapshot, queryErr := queryGameLog("", 0, 0)
+	snapshot, queryErr := queryGameLog("", 0, 0, 0)
 	if queryErr != nil {
 		t.Fatalf("查询日志失败: %v", queryErr)
 	}

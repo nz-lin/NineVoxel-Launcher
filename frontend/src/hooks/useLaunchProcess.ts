@@ -128,7 +128,7 @@ export function useLaunchProcess(): LaunchProcessState {
         if (next.outcome === 'crashed' && !next.errorMessage.trim()) {
           // 异常退出的原因通常只在日志尾部：异步读取一小段日志做轻量识别，
           // 结果只补充提示文案，不改变启动状态。
-          void fetchGameLog({ launchId: next.launchId, beforeMs: 0, limit: 200 })
+          void fetchGameLog({ launchId: next.launchId, beforeMs: 0, beforeSeq: 0, limit: 200 })
             .then((log) => {
               if (!mountedRef.current || dismissedNoticeKeyRef.current === key) return
               const hint = diagnoseLaunchLog(log.lines.map((line) => line.text))
