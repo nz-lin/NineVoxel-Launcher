@@ -194,21 +194,17 @@ type Queue struct {
 	pending []string
 	// running 为正在运行的任务集合（含重试等待中的任务）。
 	running map[string]struct{}
-	// hostRunning 为各主机当前运行数。
-	hostRunning map[string]int
-	// hostAdaptiveConcurrency 独立记录各主机的动态并发值。
-	hostAdaptiveConcurrency map[string]int
-	// adaptiveConcurrency 是 AIMD 调度当前允许的全局并发数。
-	adaptiveConcurrency int
+	// sched 管理全局/每主机并发窗口与自适应调节（见 scheduler.go）。
+	sched concurrencyController
 	// cancels 保存运行中任务的取消函数。
 	cancels map[string]context.CancelFunc
 	// progress 保存进度事件节流状态。
 	progress map[string]*progressState
-	// aggregateProgress 保存计划父任务的聚合事件节流状态。
+	// agg 保存计划父任务的聚合事件节流状态。
 	//
 	// 子任务的状态/进度事件统一转发为父任务事件；单独记账可避免与子任务
 	// 自身的进度节流相互覆盖。
-	aggregateProgress map[string]*progressState
+	agg planAggregator
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -220,9 +216,6 @@ type Queue struct {
 	store   TaskStore
 	// storageDegraded 表示存储不可用、已降级为内存模式。
 	storageDegraded bool
-
-	// lastProgressRampAtMs 是传输进展扩窗的上次时间；0 表示当前传输周期尚未记录。
-	lastProgressRampAtMs int64
 }
 
 // NewQueue 构造队列（尚未启动调度循环）。
@@ -230,20 +223,18 @@ func NewQueue(options QueueOptions) *Queue {
 	normalized := normalizeQueueOptions(options)
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Queue{
-		options:                 normalized,
-		tasks:                   make(map[string]*Task, 64),
-		ownedPlans:              make(map[string]bool),
-		seq:                     make(map[string]int64, 64),
-		running:                 make(map[string]struct{}, 8),
-		hostRunning:             make(map[string]int, 8),
-		hostAdaptiveConcurrency: make(map[string]int, 8),
-		adaptiveConcurrency:     min(initialGlobalConcurrency, normalized.GlobalConcurrency),
-		cancels:                 make(map[string]context.CancelFunc, 8),
-		progress:                make(map[string]*progressState, 64),
-		aggregateProgress:       make(map[string]*progressState, 16),
-		ctx:                     ctx,
-		cancel:                  cancel,
-		kick:                    make(chan struct{}, 1),
+		options:    normalized,
+		tasks:      make(map[string]*Task, 64),
+		ownedPlans: make(map[string]bool),
+		seq:        make(map[string]int64, 64),
+		running:    make(map[string]struct{}, 8),
+		sched:      newConcurrencyController(normalized),
+		cancels:    make(map[string]context.CancelFunc, 8),
+		progress:   make(map[string]*progressState, 64),
+		agg:        newPlanAggregator(),
+		ctx:        ctx,
+		cancel:     cancel,
+		kick:       make(chan struct{}, 1),
 	}
 }
 
@@ -485,7 +476,7 @@ func (q *Queue) dispatch() {
 		}
 		host := hostOf(task.SourceURI)
 		q.running[task.ID] = struct{}{}
-		q.hostRunning[host]++
+		q.sched.acquire(host)
 		q.removePendingLocked(task.ID)
 		taskCopy := *task
 		q.mu.Unlock()
@@ -530,31 +521,20 @@ func (q *Queue) observeTransferProgress(id, host string, downloaded int64) {
 		q.emit(snapshot)
 		return
 	}
-	if firstForTask || q.lastProgressRampAtMs == 0 {
+	if firstForTask || q.sched.rampBaseline() == 0 {
 		// 每个任务/每次重试先重新观察一个完整间隔，避免首块字节或失败后
 		// 旧时间戳造成立即扩窗。
-		q.lastProgressRampAtMs = now
+		q.sched.markRamp(now)
 		q.mu.Unlock()
 		q.emit(snapshot)
 		return
 	}
-	if now-q.lastProgressRampAtMs < progressRampIntervalMs {
+	if now-q.sched.rampBaseline() < progressRampIntervalMs {
 		q.mu.Unlock()
 		q.emit(snapshot)
 		return
 	}
-	raised := false
-	if len(q.running) >= q.adaptiveConcurrency && q.adaptiveConcurrency < q.options.GlobalConcurrency {
-		q.adaptiveConcurrency++
-		raised = true
-	}
-	if window := q.hostConcurrencyLocked(host); q.hostRunning[host] >= window && window < q.options.PerHostConcurrency {
-		q.hostAdaptiveConcurrency[host] = window + 1
-		raised = true
-	}
-	if raised {
-		q.lastProgressRampAtMs = now
-	}
+	raised := q.sched.onProgress(len(q.running), host, now)
 	q.mu.Unlock()
 	q.emit(snapshot)
 	if raised {
@@ -569,7 +549,7 @@ func (q *Queue) pickLocked() (*Task, bool) {
 	if len(q.pending) == 0 {
 		return nil, false
 	}
-	if len(q.running) >= q.adaptiveConcurrency {
+	if !q.sched.canSchedule(len(q.running)) {
 		return nil, false
 	}
 	candidates := make([]string, len(q.pending))
@@ -595,23 +575,15 @@ func (q *Queue) pickLocked() (*Task, bool) {
 			continue
 		}
 		host := hostOf(task.SourceURI)
-		if q.hostRunning[host] >= q.hostConcurrencyLocked(host) {
+		if !q.sched.hostCanSchedule(host) {
 			continue
 		}
-		if len(q.running) >= q.adaptiveConcurrency {
+		if !q.sched.canSchedule(len(q.running)) {
 			return nil, false
 		}
 		return task, true
 	}
 	return nil, false
-}
-
-// hostConcurrencyLocked 返回主机当前并发窗口；调用方必须持有 q.mu。
-func (q *Queue) hostConcurrencyLocked(host string) int {
-	if limit, exists := q.hostAdaptiveConcurrency[host]; exists {
-		return limit
-	}
-	return min(initialPerHostConcurrency, q.options.PerHostConcurrency)
 }
 
 // removePendingLocked 从待调度列表移除指定任务。
@@ -656,10 +628,7 @@ func (q *Queue) runTask(task Task) {
 		q.mu.Lock()
 		delete(q.cancels, task.ID)
 		delete(q.running, task.ID)
-		host := hostOf(task.SourceURI)
-		if q.hostRunning[host] > 0 {
-			q.hostRunning[host]--
-		}
+		q.sched.release(hostOf(task.SourceURI))
 		q.mu.Unlock()
 		q.kickLoop()
 	}()
@@ -786,32 +755,14 @@ func (q *Queue) observeSource(id, provider string, fallback bool) {
 // observeTransferSuccess 逐步增加全局与对应主机的并发，始终不超过各自硬上限。
 func (q *Queue) observeTransferSuccess(host string) {
 	q.mu.Lock()
-	if q.adaptiveConcurrency < q.options.GlobalConcurrency {
-		q.adaptiveConcurrency++
-	}
-	if limit := q.hostConcurrencyLocked(host); limit < q.options.PerHostConcurrency {
-		q.hostAdaptiveConcurrency[host] = limit + 1
-	}
+	q.sched.onSuccess(host)
 	q.mu.Unlock()
 }
 
 // observeTransferFailure 在可重试传输失败时减半全局与对应主机并发，最低保留一个任务。
 func (q *Queue) observeTransferFailure(host string) {
 	q.mu.Lock()
-	q.lastProgressRampAtMs = q.now()
-	if q.adaptiveConcurrency > 1 {
-		q.adaptiveConcurrency /= 2
-		if q.adaptiveConcurrency < 1 {
-			q.adaptiveConcurrency = 1
-		}
-	}
-	if limit := q.hostConcurrencyLocked(host); limit > 1 {
-		limit /= 2
-		if limit < 1 {
-			limit = 1
-		}
-		q.hostAdaptiveConcurrency[host] = limit
-	}
+	q.sched.onFailure(host, q.now())
 	q.mu.Unlock()
 }
 
@@ -1103,9 +1054,10 @@ func (q *Queue) emitTask(task Task, force bool) {
 	}
 	if event.TaskType == TaskTypePlan {
 		q.mu.Lock()
-		shouldEmit := q.shouldEmitAggregateLocked(event, ratio)
+		now := q.now()
+		shouldEmit := q.agg.shouldEmit(event, ratio, now)
 		if force && !shouldEmit {
-			q.markAggregateEmittedLocked(event, ratio)
+			q.agg.markEmitted(event, ratio, now)
 		}
 		if !shouldEmit && !force {
 			q.mu.Unlock()
@@ -1166,48 +1118,6 @@ func (q *Queue) aggregateEvent(task Task) (Task, float64, bool) {
 		ratio = *view.Progress
 	}
 	return event, ratio, true
-}
-
-// shouldEmitAggregateLocked 判断聚合事件是否需要发送。
-//
-// 状态变化必须立即发送；同一状态下的进度按既有 250ms / 1% 规则节流。
-// 调用方必须持有 q.mu。
-func (q *Queue) shouldEmitAggregateLocked(task Task, ratio float64) bool {
-	now := q.now()
-	state := q.aggregateProgress[task.ID]
-	if state == nil {
-		q.aggregateProgress[task.ID] = &progressState{
-			lastEmitMs: now,
-			lastRatio:  ratio,
-			lastState:  task.State,
-		}
-		return true
-	}
-	if state.lastState != task.State {
-		state.lastState = task.State
-		state.lastEmitMs = now
-		state.lastRatio = ratio
-		return true
-	}
-	if now-state.lastEmitMs >= progressEmitIntervalMs || ratio-state.lastRatio >= progressEmitDelta {
-		state.lastEmitMs = now
-		state.lastRatio = ratio
-		return true
-	}
-	return false
-}
-
-// markAggregateEmittedLocked 更新聚合事件节流基线，调用方必须持有 q.mu。
-func (q *Queue) markAggregateEmittedLocked(task Task, ratio float64) {
-	now := q.now()
-	state := q.aggregateProgress[task.ID]
-	if state == nil {
-		state = &progressState{}
-		q.aggregateProgress[task.ID] = state
-	}
-	state.lastEmitMs = now
-	state.lastRatio = ratio
-	state.lastState = task.State
 }
 
 // bumpParent 在子任务进入终态后更新父任务的聚合进度。
@@ -1829,7 +1739,7 @@ func (q *Queue) ClearCompleted(ctx context.Context) int {
 			delete(q.tasks, id)
 			delete(q.seq, id)
 			delete(q.progress, id)
-			delete(q.aggregateProgress, id)
+			q.agg.clear(id)
 			delete(q.ownedPlans, id)
 		}
 	}

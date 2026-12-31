@@ -235,20 +235,20 @@ func TestAdaptiveConcurrencyIsBoundedAndRespondsToResults(t *testing.T) {
 	hostWindow := func(host string) int {
 		queue.mu.Lock()
 		defer queue.mu.Unlock()
-		return queue.hostConcurrencyLocked(host)
+		return queue.sched.hostWindow(host)
 	}
 	if queue.options.GlobalConcurrency != defaultGlobalConcurrency {
 		t.Fatalf("全局硬上限 = %d，期望被限制到 %d", queue.options.GlobalConcurrency, defaultGlobalConcurrency)
 	}
-	if queue.adaptiveConcurrency != initialGlobalConcurrency {
-		t.Fatalf("初始并发 = %d，期望 %d", queue.adaptiveConcurrency, initialGlobalConcurrency)
+	if queue.sched.adaptive != initialGlobalConcurrency {
+		t.Fatalf("初始并发 = %d，期望 %d", queue.sched.adaptive, initialGlobalConcurrency)
 	}
 
 	for range defaultGlobalConcurrency {
 		queue.observeTransferSuccess("host-a.example")
 	}
-	if queue.adaptiveConcurrency != defaultGlobalConcurrency {
-		t.Fatalf("连续成功后的并发 = %d，期望封顶 %d", queue.adaptiveConcurrency, defaultGlobalConcurrency)
+	if queue.sched.adaptive != defaultGlobalConcurrency {
+		t.Fatalf("连续成功后的并发 = %d，期望封顶 %d", queue.sched.adaptive, defaultGlobalConcurrency)
 	}
 	if got := hostWindow("host-a.example"); got != defaultPerHostConcurrency {
 		t.Fatalf("host A 并发 = %d，期望封顶 %d", got, defaultPerHostConcurrency)
@@ -258,8 +258,8 @@ func TestAdaptiveConcurrencyIsBoundedAndRespondsToResults(t *testing.T) {
 	}
 
 	queue.observeTransferFailure("host-a.example")
-	if queue.adaptiveConcurrency != defaultGlobalConcurrency/2 {
-		t.Fatalf("可重试失败后的并发 = %d，期望减半到 %d", queue.adaptiveConcurrency, defaultGlobalConcurrency/2)
+	if queue.sched.adaptive != defaultGlobalConcurrency/2 {
+		t.Fatalf("可重试失败后的并发 = %d，期望减半到 %d", queue.sched.adaptive, defaultGlobalConcurrency/2)
 	}
 	if got := hostWindow("host-a.example"); got != defaultPerHostConcurrency/2 {
 		t.Fatalf("host A 失败后并发 = %d，期望减半到 %d", got, defaultPerHostConcurrency/2)
@@ -270,15 +270,15 @@ func TestAdaptiveConcurrencyIsBoundedAndRespondsToResults(t *testing.T) {
 	for range 10 {
 		queue.observeTransferFailure("host-a.example")
 	}
-	if queue.adaptiveConcurrency != 1 {
-		t.Fatalf("连续失败后的并发 = %d，期望保留最小值 1", queue.adaptiveConcurrency)
+	if queue.sched.adaptive != 1 {
+		t.Fatalf("连续失败后的并发 = %d，期望保留最小值 1", queue.sched.adaptive)
 	}
 	if got := hostWindow("host-a.example"); got != 1 {
 		t.Fatalf("host A 连续失败后的并发 = %d，期望保留最小值 1", got)
 	}
 	queue.observeTransferSuccess("host-a.example")
-	if queue.adaptiveConcurrency != 2 {
-		t.Fatalf("成功恢复后的并发 = %d，期望逐步增加到 2", queue.adaptiveConcurrency)
+	if queue.sched.adaptive != 2 {
+		t.Fatalf("成功恢复后的并发 = %d，期望逐步增加到 2", queue.sched.adaptive)
 	}
 	if got := hostWindow("host-a.example"); got != 2 {
 		t.Fatalf("host A 成功恢复后的并发 = %d，期望逐步增加到 2", got)
