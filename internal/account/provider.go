@@ -68,6 +68,14 @@ type Refresher interface {
 	Refresh(ctx context.Context, creds Credentials, profile Profile) (Credentials, *Error)
 }
 
+// ProfileRefresher 是可选能力：刷新凭证后重新拉取游戏档案（皮肤/披风地址）。
+//
+// 服务层在「刷新账号」时通过类型断言调用；档案拉取失败不影响已刷新的凭证，
+// 由调用方保留旧档案。实现不得修改传入的 current（只读）。
+type ProfileRefresher interface {
+	RefreshProfile(ctx context.Context, creds Credentials, current Profile) (Profile, *Error)
+}
+
 // Validator 是可选能力：主动校验凭证是否仍有效。
 //
 // 返回 (false, nil) 表示「明确失效」；返回 error 表示「无法确认」（网络问题等），

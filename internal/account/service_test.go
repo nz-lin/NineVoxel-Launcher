@@ -193,6 +193,8 @@ type fakeProvider struct {
 
 	refresh  func(context.Context, Credentials, Profile) (Credentials, *Error)
 	validate func(context.Context, Credentials) (bool, *Error)
+	// refreshProfile 为可选：返回 nil 时表示未配置档案刷新（服务层应忽略失败保留旧档案）。
+	refreshProfile func(context.Context, Credentials, Profile) (Profile, *Error)
 }
 
 func (p *fakeProvider) Info() ProviderInfo { return p.info }
@@ -216,6 +218,13 @@ func (p *fakeProvider) Validate(ctx context.Context, creds Credentials) (bool, *
 		return true, nil
 	}
 	return p.validate(ctx, creds)
+}
+
+func (p *fakeProvider) RefreshProfile(ctx context.Context, creds Credentials, current Profile) (Profile, *Error) {
+	if p.refreshProfile == nil {
+		return current, newSystemError(ErrorCodeState, "未配置档案刷新行为")
+	}
+	return p.refreshProfile(ctx, creds, current)
 }
 
 // ===== 测试辅助 =====
@@ -371,6 +380,14 @@ func TestServiceRefreshAccount(t *testing.T) {
 			creds.ExpiresAtMs = clock.Now().Add(time.Hour).UnixMilli()
 			return creds, nil
 		},
+		refreshProfile: func(_ context.Context, creds Credentials, current Profile) (Profile, *Error) {
+			if creds.AccessToken != "new-token" {
+				return current, newAuthError(ErrorCodeAuth, "档案刷新应使用续期后的凭证")
+			}
+			current.SkinURL = "https://textures.minecraft.net/texture/updated"
+			current.SkinModel = "slim"
+			return current, nil
+		},
 	}
 	service, store := newTestService(t, clock, provider)
 
@@ -396,6 +413,55 @@ func TestServiceRefreshAccount(t *testing.T) {
 	stored, _ := store.Get(context.Background(), "acc-1")
 	if stored.Credentials.AccessToken != "new-token" {
 		t.Fatalf("刷新后的凭证未落库：%s", stored.Credentials.AccessToken)
+	}
+	if stored.Profile.SkinURL != "https://textures.minecraft.net/texture/updated" || stored.Profile.SkinModel != "slim" {
+		t.Fatalf("刷新后应同步更新皮肤档案：%+v", stored.Profile)
+	}
+	if account.Profile.SkinURL != "https://textures.minecraft.net/texture/updated" {
+		t.Fatalf("返回的账号摘要应带更新后的皮肤地址：%+v", account.Profile)
+	}
+}
+
+// TestServiceRefreshAccountKeepsOldProfileWhenProfileRefreshFails 验证档案拉取失败
+// 不会让已经成功的凭证刷新变成失败，旧皮肤信息原样保留。
+func TestServiceRefreshAccountKeepsOldProfileWhenProfileRefreshFails(t *testing.T) {
+	clock := newTestClock()
+	provider := &fakeProvider{
+		info: ProviderInfo{Kind: KindMicrosoft, DisplayName: "微软", Implemented: true},
+		refresh: func(_ context.Context, creds Credentials, _ Profile) (Credentials, *Error) {
+			creds.AccessToken = "new-token"
+			creds.ExpiresAtMs = clock.Now().Add(time.Hour).UnixMilli()
+			return creds, nil
+		},
+		refreshProfile: func(_ context.Context, _ Credentials, current Profile) (Profile, *Error) {
+			return current, newExternalError(ErrorCodeHTTP, "档案端点暂不可用", true)
+		},
+	}
+	service, store := newTestService(t, clock, provider)
+
+	profile := Profile{
+		ID:      "0123456789abcdef0123456789abcdef",
+		Name:    "Voxel",
+		SkinURL: "https://textures.minecraft.net/texture/old",
+	}
+	store.seed(StoredAccount{
+		Account: Account{
+			ID: "acc-2", Kind: KindMicrosoft, ProviderID: "microsoft",
+			DisplayName: "Voxel", Profile: profile, CreatedAtMs: 1, UpdatedAtMs: 1,
+		},
+		Credentials: Credentials{AccessToken: "old-token", RefreshToken: "refresh", UserType: UserTypeMSA},
+	})
+
+	account, refreshErr := service.RefreshAccount(context.Background(), "acc-2")
+	if refreshErr != nil {
+		t.Fatalf("档案刷新失败不应影响账号刷新：%v", refreshErr)
+	}
+	if account.Profile.SkinURL != "https://textures.minecraft.net/texture/old" {
+		t.Fatalf("应保留旧皮肤地址：%+v", account.Profile)
+	}
+	stored, _ := store.Get(context.Background(), "acc-2")
+	if stored.Credentials.AccessToken != "new-token" {
+		t.Fatalf("凭证仍应更新：%s", stored.Credentials.AccessToken)
 	}
 }
 

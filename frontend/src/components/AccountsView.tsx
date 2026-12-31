@@ -422,17 +422,19 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
   };
 
   // ===== 渲染片段 =====
-  /** 头像：用 AccountAvatar 从皮肤纹理裁剪出头部；无皮肤时显示来源色块 + 首字母。 */
+  /** 头像：优先由后端按账号皮肤裁剪（accountId）；无账号 id 时退回前端裁剪；无皮肤时显示来源色块 + 首字母。 */
   const renderAvatar = (
     name: string,
     skinUrl: string | undefined,
     avatarClass: string,
     pixelSize = 40,
     textClass = 'text-xs',
+    accountId?: string,
   ) => (
     <AccountAvatar
       name={name}
       skinUrl={skinUrl}
+      accountId={accountId}
       size={pixelSize}
       className={`rounded-lg border ${avatarClass} ${textClass}`}
     />
@@ -465,6 +467,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             account.displayName,
             account.profile?.skinUrl,
             tone.avatar,
+            40,
+            'text-xs',
+            account.id,
           )}
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">

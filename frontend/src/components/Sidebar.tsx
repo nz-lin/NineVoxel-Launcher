@@ -120,6 +120,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <AccountAvatar
               name={currentAccount.username}
               skinUrl={currentAccount.skinUrl}
+              accountId={currentAccount.id}
               size={32}
               className="rounded border border-slate-300 dark:border-neutral-700/80"
             />

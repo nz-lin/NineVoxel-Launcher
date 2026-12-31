@@ -16,14 +16,20 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/database"
 	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/logging"
+	"example.com/ninevoxel/launcher/internal/skin"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
+
+// avatarFetchTimeout 是读取账号头像时抓取皮肤纹理的超时上限。
+// 头像只是展示信息，不能让网络抖动把界面长时间卡在加载中。
+const avatarFetchTimeout = 5 * time.Second
 
 // AccountService 是账号子系统的 Wails 服务。
 //
@@ -426,6 +432,33 @@ func (s *AccountService) DeleteAccount(req AccountIDRequest) (AccountList, error
 		return AccountList{}, deleteErr
 	}
 	return toAccountList(accounts), nil
+}
+
+// GetAccountAvatar 返回指定账号的真实皮肤头像（8×8 脸部 PNG 的 data URL，已叠加帽子层）。
+//
+// 无皮肤（离线账号或皮肤站未返回）时返回空字符串；抓取或解码失败返回错误，
+// 前端据此退回占位头像。由 Go 侧发起请求，WebView 不直接加载外部纹理地址，
+// 因而自建 Yggdrasil 皮肤站的 http 地址也不会被混合内容策略拦掉。
+func (s *AccountService) GetAccountAvatar(req AccountIDRequest) (string, error) {
+	service, initErr := sharedAccountService()
+	if initErr != nil {
+		return "", initErr
+	}
+	account, getErr := service.GetAccount(context.Background(), req.AccountID)
+	if getErr != nil {
+		return "", getErr
+	}
+	skinURL := strings.TrimSpace(account.Profile.SkinURL)
+	if skinURL == "" {
+		return "", nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), avatarFetchTimeout)
+	defer cancel()
+	dataURL, fetchErr := skin.FetchAvatarDataURL(ctx, skinURL)
+	if fetchErr != nil {
+		return "", newExternalError(ErrorCodeHTTP, "头像加载失败", true)
+	}
+	return dataURL, nil
 }
 
 // RefreshAccount 刷新指定账号的凭证。
