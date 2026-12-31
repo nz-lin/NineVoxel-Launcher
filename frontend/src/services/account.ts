@@ -73,6 +73,15 @@ export async function refreshAccount(accountId: string): Promise<AccountView> {
   return callBound(() => AccountService.RefreshAccount({ accountId }))
 }
 
+/**
+ * 读取账号的真实皮肤头像（后端裁剪并合成好的 8×8 PNG data URL）。
+ *
+ * 无皮肤账号返回空字符串；由 Go 侧抓取皮肤纹理，避免 WebView 直接加载外部图片。
+ */
+export async function fetchAccountAvatar(accountId: string): Promise<string> {
+  return callBound(() => AccountService.GetAccountAvatar({ accountId }))
+}
+
 /** 解析自定义 Yggdrasil 地址（ALI 发现 + 元数据）。 */
 export async function resolveYggdrasilSite(apiUrl: string): Promise<SiteInfoView> {
   return callBound(() => AccountService.ResolveYggdrasilSite({ apiUrl }))

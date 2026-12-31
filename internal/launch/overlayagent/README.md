@@ -44,7 +44,7 @@ bash scripts/build-overlay-agent.sh
 
 ## Go 侧接入
 
-- `internal/launch/overlayagent.go`：`go:embed` 内嵌 Jar；`prepareOverlayAgent` 每次启动落一份到临时目录；`injectOverlayAgentArguments` 在入口类之前插入 `-javaagent:<jar>` 与 `-Dninevoxel.overlay.version=<launcherVersion>`、`hotkey`、`instanceId`、`versionId`、`account`、`accountType`（值均做 URL 编码）。
+- `internal/launch/overlayagent.go`：`go:embed` 内嵌 Jar；`prepareOverlayAgent` 每次启动落一份到临时目录；`injectOverlayAgentArguments` 在入口类之前插入 `-javaagent:<jar>` 与 `-Dninevoxel.overlay.version=<launcherVersion>`、`hotkey`、`instanceId`、`versionId`、`account`、`accountType`、`skinFace`、`skinHat`（值均做 URL 编码）。其中 `skinFace` / `skinHat` 是当前账号真实皮肤裁出的 8×8 RGBA 像素 Base64（`internal/skin` 抓取并裁剪，启动链路超时 3 秒，失败按无皮肤降级），覆盖层面板头像按格绘制；缺失时回退内置占位头像。
 - 是否注入与快捷键由设置项 `launch.inGameOverlay`、`launch.inGameOverlayHotkey` 控制（默认开启、`Shift+Tab`）；在启动器「设置 → 运行与启动 → 游戏内覆盖」卡片中修改。
 - `internal/launch/process.go` 的 `StartGameProcess`：与引导器一起落地、一起清理，是唯一注入点。
 

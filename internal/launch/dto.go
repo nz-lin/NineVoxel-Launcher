@@ -501,6 +501,10 @@ type LaunchPlan struct {
 	OverlayVersionID   string `json:"-"`
 	OverlayAccountName string `json:"-"`
 	OverlayAccountType string `json:"-"`
+	// OverlaySkinFace / OverlaySkinHat 是当前账号真实皮肤的 8×8 RGBA 像素 Base64
+	// （脸部基础层与可选帽子层），供覆盖层头像按格绘制；离线账号或抓取失败时为空。
+	OverlaySkinFace string `json:"-"`
+	OverlaySkinHat  string `json:"-"`
 }
 
 // LegacyAppletWindowSpec 是由内嵌 Java 引导器创建的旧版窗口尺寸。

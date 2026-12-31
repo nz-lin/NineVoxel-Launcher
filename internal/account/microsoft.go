@@ -922,9 +922,23 @@ func (p *microsoftProvider) Validate(ctx context.Context, creds Credentials) (bo
 // 账号即可，因此这里直接返回 nil，保证服务层删除流程不被阻塞。
 func (p *microsoftProvider) Logout(context.Context, Credentials) *Error { return nil }
 
+// RefreshProfile 实现 ProfileRefresher：用续期后的 Minecraft Access Token 重新读取档案，
+// 让玩家在游戏外更换的皮肤/披风地址能同步到本地账号，头像随之更新。
+func (p *microsoftProvider) RefreshProfile(ctx context.Context, creds Credentials, current Profile) (Profile, *Error) {
+	if strings.TrimSpace(creds.AccessToken) == "" {
+		return current, newAuthError(ErrorCodeAuth, "登录状态已失效，请重新登录")
+	}
+	profile, profileErr := p.fetchProfile(ctx, creds.AccessToken)
+	if profileErr != nil {
+		return current, profileErr
+	}
+	return profile, nil
+}
+
 // 编译期断言：微软来源必须实现这些可选能力。
 var (
-	_ Refresher = (*microsoftProvider)(nil)
-	_ Validator = (*microsoftProvider)(nil)
-	_ Logoutger = (*microsoftProvider)(nil)
+	_ Refresher        = (*microsoftProvider)(nil)
+	_ Validator        = (*microsoftProvider)(nil)
+	_ Logoutger        = (*microsoftProvider)(nil)
+	_ ProfileRefresher = (*microsoftProvider)(nil)
 )

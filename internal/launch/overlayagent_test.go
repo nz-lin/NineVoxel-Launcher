@@ -123,12 +123,12 @@ func TestInjectOverlayAgentArgumentsOrder(t *testing.T) {
 	want := map[string]bool{
 		wantAgent:              true,
 		overlayAgentVersionArg: false,
-		"-Dninevoxel.overlay.hotkey=Ctrl%2BShift%2BO":          false,
+		"-Dninevoxel.overlay.hotkey=Ctrl%2BShift%2BO":                          false,
 		"-Dninevoxel.overlay.config=C%3A%5Cdata%5Coverlay-settings.properties": false,
-		"-Dninevoxel.overlay.instanceId=inst-1":                false,
-		"-Dninevoxel.overlay.versionId=26.3":                   false,
-		"-Dninevoxel.overlay.account=Steve+%E7%8E%A9%E5%AE%B6": false,
-		"-Dninevoxel.overlay.accountType=msa":                  false,
+		"-Dninevoxel.overlay.instanceId=inst-1":                                false,
+		"-Dninevoxel.overlay.versionId=26.3":                                   false,
+		"-Dninevoxel.overlay.account=Steve+%E7%8E%A9%E5%AE%B6":                 false,
+		"-Dninevoxel.overlay.accountType=msa":                                  false,
 	}
 	for _, arg := range injected {
 		if _, ok := want[arg]; ok {
@@ -143,6 +143,48 @@ func TestInjectOverlayAgentArgumentsOrder(t *testing.T) {
 	// 入口类之前的倒数第十项仍是原 -cp 值。
 	if injected[len(injected)-10] != "a:b" {
 		t.Fatalf("-cp 值不应被移动: %v", injected)
+	}
+}
+
+// TestInjectOverlayAgentArgumentsSkinPixels 验证皮肤像素属性按 URL 编码注入，
+// 未提供皮肤时不生成对应参数（保持参数数量不变）。
+func TestInjectOverlayAgentArgumentsSkinPixels(t *testing.T) {
+	oldConfigResolver := overlayConfigPathResolver
+	t.Cleanup(func() { overlayConfigPathResolver = oldConfigResolver })
+	overlayConfigPathResolver = func() string { return "" }
+
+	args := []string{"-Xmx2G", "-cp", "a:b", launcherPartMainClass}
+	plan := &LaunchPlan{
+		OverlayAccountName: "Steve",
+		OverlayAccountType: "msa",
+		OverlaySkinFace:    "AAEC+/8=",
+		OverlaySkinHat:     "AQID/w==",
+	}
+	injected := injectOverlayAgentArguments(args, "/tmp/agent.jar", plan)
+	want := map[string]bool{
+		"-Dninevoxel.overlay.skinFace=AAEC%2B%2F8%3D": false,
+		"-Dninevoxel.overlay.skinHat=AQID%2Fw%3D%3D":  false,
+	}
+	for _, arg := range injected {
+		if _, ok := want[arg]; ok {
+			want[arg] = true
+		}
+	}
+	for option, found := range want {
+		if !found {
+			t.Fatalf("缺少 %q: %v", option, injected)
+		}
+	}
+	if injected[len(injected)-1] != launcherPartMainClass {
+		t.Fatalf("入口类应是最后一个参数: %v", injected)
+	}
+
+	// 没有皮肤像素时不应注入空属性。
+	noSkin := &LaunchPlan{OverlayAccountName: "Steve", OverlayAccountType: "msa"}
+	for _, arg := range injectOverlayAgentArguments(args, "/tmp/agent.jar", noSkin) {
+		if strings.HasPrefix(arg, "-Dninevoxel.overlay.skinFace=") || strings.HasPrefix(arg, "-Dninevoxel.overlay.skinHat=") {
+			t.Fatalf("空皮肤像素不应注入属性: %v", arg)
+		}
 	}
 }
 

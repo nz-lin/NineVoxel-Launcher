@@ -376,12 +376,23 @@ func (s *Service) RefreshAccount(ctx context.Context, accountID string) (Account
 		return Account{}, getErr
 	}
 
+	provider, providerErr := s.providerOf(stored.Kind)
+	if providerErr != nil {
+		return Account{}, providerErr
+	}
 	credentials, refreshErr := s.refreshCredentials(ctx, stored)
 	if refreshErr != nil {
 		return Account{}, refreshErr
 	}
 
 	stored.Credentials = credentials
+	// 凭证续期后顺带重新拉取档案（如微软皮肤/披风地址），失败则保留旧档案，
+	// 不能让皮肤拉取问题把已经成功的账号刷新变成失败。
+	if profileRefresher, ok := provider.(ProfileRefresher); ok {
+		if updated, profileErr := profileRefresher.RefreshProfile(ctx, credentials, stored.Profile); profileErr == nil {
+			stored.Profile = updated
+		}
+	}
 	stored.UpdatedAtMs = s.nowUTC().UnixMilli()
 	if err := s.store.Upsert(ctx, stored); err != nil {
 		return Account{}, toAccountError(err, "保存刷新后的凭证失败")

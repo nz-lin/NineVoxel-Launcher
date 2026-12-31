@@ -1098,6 +1098,52 @@ func TestMicrosoftRefresher(t *testing.T) {
 	}
 }
 
+// TestMicrosoftRefreshProfileUpdatesSkin 覆盖 ProfileRefresher：用续期后的 Minecraft 令牌
+// 重新读取档案，皮肤/披风/模型随之更新；空令牌直接报错且不发请求。
+func TestMicrosoftRefreshProfileUpdatesSkin(t *testing.T) {
+	server := newMicrosoftTestServer(t)
+	provider := NewMicrosoftProvider(server.deps())
+	refresher, ok := provider.(ProfileRefresher)
+	if !ok {
+		t.Fatal("microsoft provider must implement ProfileRefresher")
+	}
+
+	old := Profile{
+		ID:        "00000000000000000000000000000000",
+		Name:      "OldName",
+		SkinURL:   "https://textures.minecraft.net/texture/old",
+		SkinModel: "classic",
+	}
+	updated, profileErr := refresher.RefreshProfile(context.Background(), Credentials{AccessToken: "fresh-mc-token"}, old)
+	if profileErr != nil {
+		t.Fatalf("RefreshProfile failed: %v", profileErr)
+	}
+	if updated.SkinURL != microsoftTestSkinURL {
+		t.Errorf("unexpected skin url: %s", updated.SkinURL)
+	}
+	if updated.SkinModel != "slim" || updated.CapeURL != microsoftTestCapeURL {
+		t.Errorf("unexpected refreshed profile: %+v", updated)
+	}
+	if updated.Name != microsoftTestProfileName {
+		t.Errorf("unexpected profile name: %s", updated.Name)
+	}
+	if server.lastProfileAuth != "Bearer fresh-mc-token" {
+		t.Errorf("profile request must use refreshed minecraft token, got %q", server.lastProfileAuth)
+	}
+	if old.SkinURL != "https://textures.minecraft.net/texture/old" {
+		t.Error("RefreshProfile must not mutate the input profile")
+	}
+
+	if _, emptyErr := refresher.RefreshProfile(context.Background(), Credentials{}, old); emptyErr == nil {
+		t.Fatal("空令牌应返回错误")
+	}
+	_, _, _, _, _, profileCallsAfter := server.counts()
+	_ = profileCallsAfter
+	if profileCallsAfter != 1 {
+		t.Fatalf("空令牌不应再请求档案端点，profileCalls=%d", profileCallsAfter)
+	}
+}
+
 // TestMicrosoftRefresherInvalidGrant 覆盖 refresh token 明确失效的分支。
 func TestMicrosoftRefresherInvalidGrant(t *testing.T) {
 	server := newMicrosoftTestServer(t)

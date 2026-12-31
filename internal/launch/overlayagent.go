@@ -1,16 +1,21 @@
 // 本文件实现「游戏内覆盖层（Java Agent）」的 Go 侧：内嵌 Agent Jar、落地、组装 JVM 参数。
 //
 // 实现路线（不是模组）：
+//
 //   - 启动游戏时追加 `-javaagent:<jar>`，JVM 在加载游戏主类之前执行 Agent 的 premain；
+//
 //   - Agent 用 ASM 在 LWJGL 的呈现方法入口插入钩子（LWJGL3/GLFW 的
 //     `GLFW.glfwSwapBuffers(long)`、LWJGL3/SDL 的 `SDLVideo.SDL_GL_SwapWindow(long)`
 //     ——Minecraft 26.3 起窗口与呈现改用 SDL3、LWJGL2 的 `Display.swapBuffers()`），
 //     在游戏自己的 OpenGL 帧末绘制覆盖层 UI；
+//
 //   - 不依赖任何加载器，原版实例同样生效；不修改游戏 jar 或磁盘上的类文件；
+//
 //   - 是否注入由设置项 `launch.inGameOverlay`（默认开启）控制。
 //
 //   - Minecraft 26.4+ 默认走 RenderPearl（Vulkan/DXGI 呈现链），此时改为在
 //     `GameRenderer.render()` 返回前插入钩子，通过 RenderPearl API 在帧末合成覆盖层；
+//
 //   - 钩子不触发时覆盖层静默不显示，不影响游戏启动。
 package launch
 
@@ -143,6 +148,8 @@ func injectOverlayAgentArguments(args []string, jarPath string, plan *LaunchPlan
 		appendOverlayProperty("versionId", plan.OverlayVersionID)
 		appendOverlayProperty("account", plan.OverlayAccountName)
 		appendOverlayProperty("accountType", plan.OverlayAccountType)
+		appendOverlayProperty("skinFace", plan.OverlaySkinFace)
+		appendOverlayProperty("skinHat", plan.OverlaySkinHat)
 	}
 	mainClassIndex := len(args) - 1
 	injected := make([]string, 0, len(args)+len(options))
