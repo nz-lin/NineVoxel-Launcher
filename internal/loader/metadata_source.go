@@ -302,12 +302,11 @@ func acceptSHA1Body(body []byte, _ source.ProviderID) error {
 // BMCLAPI 使用 /forge/promos 的 {name, build.version} 数组适配器，官方使用
 // promotions_slim.json；只用于推荐/排序，不信任其中的任何 hash。
 func fetchForgePromotions(ctx context.Context, root string, kind Kind, minecraftVersion string) (forgePromotions, source.ProviderID, bool, error) {
-	const officialPromotionsURL = "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"
 	selector := source.DefaultSelector()
 	mode := selector.Mode()
 	locations := make([]source.Location, 0, 2)
-	official := source.Location{URL: officialPromotionsURL, Provider: source.ProviderOfficial}
-	bmcl := source.Location{URL: "https://bmclapi2.bangbang93.com/forge/promos", Provider: source.ProviderBMCLAPI}
+	official := source.Location{URL: forgePromotionsURL, Provider: source.ProviderOfficial}
+	bmcl := source.Location{URL: bmclForgePromotionsURL, Provider: source.ProviderBMCLAPI}
 	switch mode {
 	case source.ModeOfficial:
 		locations = append(locations, official)
@@ -326,7 +325,7 @@ func fetchForgePromotions(ctx context.Context, root string, kind Kind, minecraft
 		return err
 	}
 	body, provider, stale, err := fetchRuntimeMetadataCandidates(
-		ctx, root, kind, minecraftVersion, "promotions", officialPromotionsURL,
+		ctx, root, kind, minecraftVersion, "promotions", forgePromotionsURL,
 		metadataMaxSmallBytes, source.CategoryMetadata, locations, accept,
 	)
 	if err != nil {

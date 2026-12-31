@@ -27,6 +27,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"example.com/ninevoxel/launcher/internal/buildinfo"
 )
 
 // 参数建模与安全校验相关的常量。
@@ -153,13 +155,13 @@ const (
 
 	// launcherName 是 `${launcher_name}` 的解析值。
 	launcherName = "NineVoxelLauncher"
-
-	// launcherVersion 是 `${launcher_version}` 的解析值。
-	//
-	// 与 P1 阶段应用版本保持一致（`launcher/appservice.go` 的 `appVersion`）。
-	// 此处独立声明而不是跨包引用：internal/launch 不应依赖 package main。
-	launcherVersion = "0.1.0"
 )
+
+// launcherVersion 是 `${launcher_version}` 的解析值。
+//
+// 统一从 buildinfo.Version 读取，避免与运行期展示的版本号各自维护。
+// 使用变量而不是常量：buildinfo.Version 可由 -ldflags 注入覆盖。
+var launcherVersion = buildinfo.Version
 
 // 受保护的游戏参数键：这些由启动器自己写入，附加参数不得覆盖（D-5 冻结）。
 //

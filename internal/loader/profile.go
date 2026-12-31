@@ -94,9 +94,9 @@ func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersi
 }
 
 func fetchClientProfile(ctx context.Context, root string, kind Kind, mc, loaderVersion string) ([]byte, *Error) {
-	base := "https://meta.fabricmc.net/v2/versions/loader/"
+	base := fabricLoaderBase
 	if kind == KindQuilt {
-		base = "https://meta.quiltmc.org/v3/versions/loader/"
+		base = quiltLoaderBase
 	}
 	endpoint := base + url.PathEscape(mc) + "/" + url.PathEscape(loaderVersion) + "/profile/json"
 	body, _, _, err := fetchRuntimeMetadataDocument(ctx, root, kind, mc, "profile-"+loaderVersion, endpoint, profileMaxBytes, source.CategoryMetadata, acceptProfileDocument)

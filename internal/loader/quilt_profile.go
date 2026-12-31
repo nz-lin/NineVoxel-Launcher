@@ -68,7 +68,7 @@ type quiltProfileArguments struct {
 
 // quiltLoaderMetadataEndpoint 返回加载器元数据地址（与版本目录使用的是同一资源）。
 func quiltLoaderMetadataEndpoint(minecraftVersion, loaderVersion string) string {
-	return "https://meta.quiltmc.org/v3/versions/loader/" +
+	return quiltLoaderBase +
 		url.PathEscape(minecraftVersion) + "/" + url.PathEscape(loaderVersion)
 }
 

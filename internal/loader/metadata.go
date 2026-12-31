@@ -150,9 +150,9 @@ func listProfileLoaderVersions(ctx context.Context, root string, kind Kind, mine
 }
 
 func listProfileLoaderVersionsWithSource(ctx context.Context, root string, kind Kind, minecraftVersion string) ([]Version, bool, source.ProviderID, error) {
-	base := "https://meta.fabricmc.net/v2/versions/loader/"
+	base := fabricLoaderBase
 	if kind == KindQuilt {
-		base = "https://meta.quiltmc.org/v3/versions/loader/"
+		base = quiltLoaderBase
 	}
 	endpoint := base + url.PathEscape(minecraftVersion)
 	body, provider, stale, err := fetchRuntimeMetadataDocument(ctx, root, kind, minecraftVersion, "catalog", endpoint, metadataMaxListBytes, source.CategoryMetadata, acceptJSONArray)
@@ -231,10 +231,6 @@ func parseForgePromotions(body []byte) (forgePromotions, error) {
 type mavenMetadata struct {
 	Versions []string `xml:"versioning>versions>version"`
 }
-
-const (
-	forgeMavenMetadataURL = "https://maven.minecraftforge.net/net/minecraftforge/forge/maven-metadata.xml"
-)
 
 // parseForgeMavenMetadata 解析 Forge 官方 Maven 元数据中的全部 coordinate。
 func parseForgeMavenMetadata(body []byte) ([]string, error) {
@@ -415,7 +411,7 @@ func listNeoForgeVersionsWithSource(ctx context.Context, root string, minecraftV
 	if !supported {
 		return []Version{}, false, "", nil
 	}
-	endpoint := "https://maven.neoforged.net/releases/net/neoforged/" + groupPath + "/maven-metadata.xml"
+	endpoint := neoForgeMavenBase + "net/neoforged/" + groupPath + "/maven-metadata.xml"
 	body, provider, stale, err := fetchRuntimeMetadataDocument(ctx, root, KindNeoForge, minecraftVersion, "maven-metadata", endpoint, metadataMaxListBytes, source.CategoryMetadata, acceptNeoForgeMetadata)
 	if err != nil {
 		return nil, false, provider, errors.New("无法获取 NeoForge 官方版本列表，请检查网络后重试。")

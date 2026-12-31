@@ -60,9 +60,9 @@ func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVe
 			return "", "", coordErr
 		}
 		if kind == KindForge {
-			return id, "https://maven.minecraftforge.net/net/minecraftforge/forge/" + coordinate + "/" + fileName, nil
+			return id, forgeMavenBase + "net/minecraftforge/forge/" + coordinate + "/" + fileName, nil
 		}
-		return id, "https://maven.neoforged.net/releases/net/neoforged/" + groupPath + "/" + coordinate + "/" + fileName, nil
+		return id, neoForgeMavenBase + "net/neoforged/" + groupPath + "/" + coordinate + "/" + fileName, nil
 	}
 	resolvedVersion := loaderVersion
 	expectedID, installerURL, err := installerTarget(resolvedVersion)

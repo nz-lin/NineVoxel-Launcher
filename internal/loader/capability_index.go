@@ -12,10 +12,8 @@ import (
 )
 
 const (
-	fabricGameVersionsURL     = "https://meta.fabricmc.net/v2/versions/game"
-	quiltGameVersionsURL      = "https://meta.quiltmc.org/v3/versions/game"
-	neoForgeMetadataURL       = "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml"
-	neoForgeLegacyMetadataURL = "https://maven.neoforged.net/releases/net/neoforged/forge/maven-metadata.xml"
+	fabricGameVersionsURL = fabricGameListURL
+	quiltGameVersionsURL  = quiltGameListURL
 )
 
 // BuildLoaderCapabilityIndex 用官方目录生成本构建的“Minecraft 版本→加载器类型”

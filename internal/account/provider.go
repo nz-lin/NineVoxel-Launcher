@@ -13,6 +13,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"example.com/ninevoxel/launcher/internal/buildinfo"
 )
 
 // Provider 是账号来源的 SPI 入口。
@@ -161,7 +163,7 @@ const DefaultMicrosoftTenant = "consumers"
 // DefaultUserAgent 是账号子系统访问外部服务的 User-Agent。
 //
 // 带上产品名与版本便于服务端排查；不得包含机器名、用户名等可识别信息。
-const DefaultUserAgent = "NineVoxelLauncher/0.1 (+https://ninevoxel.example)"
+var DefaultUserAgent = buildinfo.UserAgent() + " (+https://ninevoxel.example)"
 
 // Deps 汇总所有账号来源共用的依赖（HTTP 客户端、时钟、配置）。
 //

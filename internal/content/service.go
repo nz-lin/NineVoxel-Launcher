@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/buildinfo"
 	"example.com/ninevoxel/launcher/internal/fsutil"
 	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/launch"
@@ -239,7 +240,7 @@ func (s *Service) requestUserAgent() string {
 		return ua
 	}
 	// Modrinth 要求客户端提供可识别的 User-Agent；桌面启动器使用自身名称。
-	return "NineVoxelLauncher/0.1.0 (desktop launcher; Modrinth API client)"
+	return buildinfo.UserAgent() + " (desktop launcher; Modrinth API client)"
 }
 
 func (s *Service) httpClient() *http.Client {

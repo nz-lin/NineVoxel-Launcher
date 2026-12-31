@@ -54,14 +54,14 @@ const (
 	overlayAgentFileMode = 0o600
 	overlayAgentDirMode  = 0o700
 
-	// overlayAgentVersionArg 是传给 Agent 的版本号（显示在覆盖层面板里）。
-	//
-	// 与 `${launcher_version}` 同源，均取自 launcherVersion 常量。
-	overlayAgentVersionArg = "-Dninevoxel.overlay.version=" + launcherVersion
-
 	// overlaySettingsFileName 是覆盖层界面设置（HUD/透明度/缩放）在数据根下的持久化文件名。
 	overlaySettingsFileName = "overlay-settings.properties"
 )
+
+// overlayAgentVersionArg 是传给 Agent 的版本号（显示在覆盖层面板里）。
+//
+// 与 `${launcher_version}` 同源，均取自 buildinfo.Version。
+var overlayAgentVersionArg = "-Dninevoxel.overlay.version=" + launcherVersion
 
 // overlayConfigPathResolver 返回覆盖层设置文件的绝对路径（位于启动器数据根下）。
 //

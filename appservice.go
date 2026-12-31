@@ -5,18 +5,15 @@ import (
 	"runtime"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/buildinfo"
 	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/platform"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// appVersion 是启动器版本号。
-//
-// 该值必须与 launcher/build/config.yml 的 `info.version` 保持一致：
-// 前者用于运行期展示与事件载荷，后者用于安装包与二进制元数据。
-// 二者是同一版本号的两个出现位置，升版本时须同时修改。本卡不能改 build/**，
-// 因此在此注释中显式记录该耦合关系，避免后续只改一处。
-const appVersion = "0.1.0"
+// 启动器版本号统一来自 internal/buildinfo（单一真相源）。
+// 运行期展示与事件载荷使用 buildinfo.Version；其默认值与 build/config.yml
+// 的 info.version 保持一致，发布构建可通过 -ldflags 注入覆盖。
 
 // AppInfo 表示启动器的非敏感应用信息，供首页与诊断区域展示。
 //
@@ -118,7 +115,7 @@ func (s *AppService) ServiceName() string {
 // 返回值为纯内存读取，不做磁盘探测，因此可以安全地频繁调用。
 func (s *AppService) Snapshot() (AppInfo, error) {
 	return AppInfo{
-		AppVersion:          appVersion,
+		AppVersion:          buildinfo.Version,
 		GoVersion:           runtime.Version(),
 		GOOS:                runtime.GOOS,
 		GOARCH:              runtime.GOARCH,
@@ -164,7 +161,7 @@ func (s *AppService) emitAppReady() {
 	}
 
 	envelope, err := events.Emit(s.emitter, events.EventAppLifecycleReady, events.AppLifecycleReadyPayload{
-		AppVersion:          appVersion,
+		AppVersion:          buildinfo.Version,
 		DataDirectoryStatus: s.dataDirectoryStatus,
 	})
 	if err != nil {

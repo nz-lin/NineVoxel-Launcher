@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/ninevoxel/launcher/internal/buildinfo"
 	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
@@ -61,9 +62,6 @@ const (
 
 	// maxTransferSize 是单文件大小上限：1 GiB（卡面遗留第 6 条）。
 	maxTransferSize = int64(1 << 30)
-
-	// defaultAppVersion 是未注入版本号时使用的占位。
-	defaultAppVersion = "dev"
 
 	// userAgentPrefix 是固定 User-Agent 前缀（卡面第 4 条）。
 	userAgentPrefix = "NineVoxelLauncher/"
@@ -219,7 +217,7 @@ func NewHTTPTransport(opts HTTPTransportOptions) *HTTPTransport {
 	}
 	appVersion := strings.TrimSpace(opts.AppVersion)
 	if appVersion == "" {
-		appVersion = defaultAppVersion
+		appVersion = buildinfo.Version
 	}
 
 	client := opts.Client

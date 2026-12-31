@@ -29,8 +29,8 @@ import (
 
 const (
 	// 旧版 versionInfo 的库缺省来自 Mojang 的库仓库；Forge 自己的构建来自 Forge Maven。
-	forgeLegacyDefaultLibraryBase = "https://libraries.minecraft.net/"
-	forgeLegacyDefaultForgeBase   = "https://maven.minecraftforge.net/"
+	forgeLegacyDefaultLibraryBase = minecraftLibrariesBase
+	forgeLegacyDefaultForgeBase   = forgeMavenBase
 	// 旧版安装器内嵌的 universal jar 允许上限；1.7.10 约 3 MB，留出充足余量。
 	forgeLegacyUniversalMaxBytes = 64 << 20
 	// 与 processor 数量上限一样，拒绝畸形 profile 声明无上限的库条目。

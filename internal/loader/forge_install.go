@@ -46,20 +46,7 @@ const (
 	forgeMaxProcessors = 64
 )
 
-// 用于解析 processor 依赖的 Maven 仓库候选。
-//
-// Forge 与 NeoForge 互为 fork，依赖会互相镜像，但顺序不同：优先各自的官方
-// 仓库，另一家作为回落，避免因单一仓库缺件而失败。
-var (
-	forgeProcessorMavenBases = []string{
-		"https://maven.minecraftforge.net/",
-		"https://maven.neoforged.net/releases/",
-	}
-	neoforgeProcessorMavenBases = []string{
-		"https://maven.neoforged.net/releases/",
-		"https://maven.minecraftforge.net/",
-	}
-)
+// forgeProcessorMavenBases / neoforgeProcessorMavenBases 定义在 endpoints.go。
 
 // minecraftJarFileName 是交给 processor 的原版 jar 在临时目录里的名字。
 //
