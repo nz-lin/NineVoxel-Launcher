@@ -44,7 +44,22 @@ function formatReleaseDate(raw: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/**
+ * 已在当前构建中实际回归验证可启动的 Minecraft 版本。
+ *
+ * 版本列表为避免逐版本解析版本 JSON，后端不会在列表中计算 compat 四层判定，
+ * 未收录的版本仍显示「暂无法判断兼容性」；这里仅标记做过完整启动与覆盖层回归的版本。
+ */
+const TESTED_COMPATIBLE_VERSIONS = new Set([
+  '1.0', '1.1', '1.2.1', '1.2.2', '1.2.3', '1.2.4', '1.2.5', '1.3.1', '1.3.2',
+  '1.4.2', '1.4.4', '1.4.5', '1.4.6', '1.4.7', '1.5.1', '1.5.2', '1.6.1', '1.6.2', '1.6.4',
+  '1.7.10', '1.12.2', '1.16.5', '1.20.1', '26.3', '26.4', '26.4.1',
+]);
+
 function describeCompat(item: VersionSummary): { text: string; ok: boolean } {
+  if (TESTED_COMPATIBLE_VERSIONS.has(item.id)) {
+    return { text: '已测试可启动', ok: true };
+  }
   const compat = item.compat;
   if (!compat || compat.evaluated !== true) {
     if (item.loaderSupport?.known && item.loaderSupport.blocked?.forge === 'forge_legacy_unsupported') {

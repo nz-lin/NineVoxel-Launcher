@@ -100,4 +100,25 @@ describe('VersionSelectorModal Java requirement prompt', () => {
     expect(onClose).toHaveBeenCalledOnce()
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
+
+  it('已回归验证的版本显示已测试可启动，未验证版本仍提示暂无法判断兼容性', () => {
+    const baseItem = {
+      type: 'release' as const, releaseTime: '2026-12-01T00:00:00Z', sha1: 'abc', size: 1234,
+      installed: false, verified: false,
+      compat: { evaluated: false, metadataSupported: false, installSupported: false, launchSupported: false, loaderSupported: false },
+    }
+    mockUseVersions.mockReturnValue({
+      items: [
+        { ...baseItem, id: '1.20.1' },
+        { ...baseItem, id: '1.0', loaderSupport: { known: true, supported: [], blocked: { forge: 'forge_legacy_unsupported' } } },
+        { ...baseItem, id: '99.9' },
+      ],
+      loading: false, errorCode: '', errorMessage: '', stale: false,
+      setTypeFilter: vi.fn(), reload: vi.fn(),
+    })
+    render(<VersionSelectorModal selectedVersion="" onSelect={vi.fn()} onClose={vi.fn()} />)
+
+    expect(screen.getAllByText('已测试可启动')).toHaveLength(2)
+    expect(screen.getAllByText('暂无法判断兼容性')).toHaveLength(1)
+  })
 })
