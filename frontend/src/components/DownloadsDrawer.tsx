@@ -204,7 +204,7 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
                     <h4 className="text-xs font-semibold text-slate-900 dark:text-neutral-200 truncate">{task.name}</h4>
                     <p className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">{downloadStageLabel(task.rawState)}</p>
                     {downloadSourceLabel(task.sourceProvider, task.sourceFallback) && (
-                      <p className="text-[10px] text-slate-500 dark:text-neutral-500 mt-0.5">{downloadSourceLabel(task.sourceProvider, task.sourceFallback)}</p>
+                      <p className="text-[10px] text-slate-500 dark:text-neutral-400 mt-0.5">{downloadSourceLabel(task.sourceProvider, task.sourceFallback)}</p>
                     )}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">

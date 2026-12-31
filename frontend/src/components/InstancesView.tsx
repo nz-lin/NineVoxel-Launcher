@@ -276,7 +276,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         {/* Search input */}
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-400 dark:text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
@@ -323,7 +323,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
           <span className="font-semibold text-slate-700 dark:text-neutral-200" aria-live="polite">
             已选 {batchSelectedIds.size} 个实例
           </span>
-          <span className="text-slate-400 dark:text-neutral-500">多选与“当前实例”相互独立</span>
+          <span className="text-slate-400 dark:text-neutral-400">多选与“当前实例”相互独立</span>
           <span className="flex-1" />
           <select
             aria-label="批量设置分组"
@@ -386,7 +386,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                     <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-200">{partitionName}</h2>
-                    <span className="text-[11px] font-mono text-slate-400 dark:text-neutral-500">
+                    <span className="text-[11px] font-mono text-slate-400 dark:text-neutral-400">
                       ({partitionInstances.length} 个独立版本)
                     </span>
                   </div>
@@ -414,18 +414,18 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
       {filteredInstances.length === 0 && (
         <div className="text-center py-16 space-y-3 bg-white dark:bg-neutral-900/30 rounded-2xl border border-slate-200 dark:border-neutral-800/60 shadow-xs">
-          <HardDrive className="w-8 h-8 text-slate-400 dark:text-neutral-600 mx-auto" />
+          <HardDrive className="w-8 h-8 text-slate-400 dark:text-neutral-400 mx-auto" />
           {instances.length === 0 ? (
             <>
               <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">还没有实例</h3>
-              <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
+              <p className="text-xs text-slate-500 dark:text-neutral-400 max-w-sm mx-auto">
                 点击右上角创建实例，游戏资源会下载到独立目录。
               </p>
             </>
           ) : (
             <>
               <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-300">当前筛选条件下没有匹配实例</h3>
-              <p className="text-xs text-slate-500 dark:text-neutral-500 max-w-sm mx-auto">
+              <p className="text-xs text-slate-500 dark:text-neutral-400 max-w-sm mx-auto">
                 已存在 {instances.length} 个实例，可以调整搜索词或分组筛选，也可以直接清除全部筛选。
               </p>
               {hasActiveFilters && (
@@ -479,7 +479,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       ? 'text-rose-500'
       : activeLaunching
         ? 'text-emerald-600 dark:text-emerald-400'
-        : 'text-slate-500';
+        : 'text-slate-500 dark:text-neutral-400';
     const needsRepair = state === 'damaged' || state === 'incomplete';
     const repairing = repairingIds.has(inst.id);
     const primaryLabel = state === 'installing'
@@ -563,7 +563,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             {inst.description}
           </p>
           <div
-            className="mt-2 text-[10px] font-mono text-slate-500 dark:text-neutral-500 truncate flex items-center gap-1"
+            className="mt-2 text-[10px] font-mono text-slate-500 dark:text-neutral-400 truncate flex items-center gap-1"
             title={inst.folderPath}
           >
             <ShieldCheck className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -574,11 +574,11 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         {/* Spec list */}
         <div className="grid grid-cols-3 gap-2 py-2.5 my-3 border-y border-slate-100 dark:border-neutral-800/60 text-[11px]">
           <div>
-            <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">模组加载</span>
+            <span className="text-slate-400 dark:text-neutral-400 block text-[10px]">模组加载</span>
             <span className="font-semibold text-slate-800 dark:text-neutral-200">{inst.modsCount} 个已启用</span>
           </div>
           <div>
-            <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">分配内存</span>
+            <span className="text-slate-400 dark:text-neutral-400 block text-[10px]">分配内存</span>
             {/* 跟随全局时 memoryMb 为 0：显示全局值并标注来源，避免「0 MB」。 */}
             {(() => {
               const display = resolveMemoryDisplay({
@@ -590,14 +590,14 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
                 <span className="font-semibold text-slate-800 dark:text-neutral-200">
                   {formatMemoryDisplay(display)}
                   {display.followsGlobal && display.known && (
-                    <span className="text-slate-400 dark:text-neutral-500 font-normal">（全局）</span>
+                    <span className="text-slate-400 dark:text-neutral-400 font-normal">（全局）</span>
                   )}
                 </span>
               );
             })()}
           </div>
           <div>
-            <span className="text-slate-400 dark:text-neutral-500 block text-[10px]">Java 要求</span>
+            <span className="text-slate-400 dark:text-neutral-400 block text-[10px]">Java 要求</span>
             <span className="font-semibold text-slate-800 dark:text-neutral-200 truncate block">
               {formatJavaRequirement(inst.javaVersion)}
             </span>

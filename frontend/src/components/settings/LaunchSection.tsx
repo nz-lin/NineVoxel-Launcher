@@ -35,7 +35,7 @@ const HotkeyKeys: React.FC<{ hotkey: string }> = ({ hotkey }) => (
   <span className="inline-flex flex-wrap items-center gap-1">
     {hotkey.split('+').map((part, index) => (
       <React.Fragment key={`${part}-${index}`}>
-        {index > 0 && <span className="text-[10px] text-slate-400 dark:text-neutral-500">+</span>}
+        {index > 0 && <span className="text-[10px] text-slate-400 dark:text-neutral-400">+</span>}
         <kbd className="min-w-6 text-center px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-700 font-mono text-[11px] text-slate-800 dark:text-neutral-100 shadow-xs">
           {part === 'Space' ? 'Space' : part}
         </kbd>
@@ -291,7 +291,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
               const ratio = (tick.mb - MIN_MEMORY_MB) / Math.max(1, memoryCeilingMb - MIN_MEMORY_MB);
               const shift = index === 0 ? 'translateX(0)' : index === memoryTicks.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)';
               return (
-                <span key={tick.mb} className="absolute top-0 text-[10px] text-slate-400 dark:text-neutral-500 font-mono whitespace-nowrap" style={{ left: `${ratio * 100}%`, transform: shift }}>
+                <span key={tick.mb} className="absolute top-0 text-[10px] text-slate-400 dark:text-neutral-400 font-mono whitespace-nowrap" style={{ left: `${ratio * 100}%`, transform: shift }}>
                   {tick.label}
                 </span>
               );
@@ -334,7 +334,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
               <button key={preset.id} type="button" disabled={unsupported.has('jvmPreset')} onClick={() => onSave({ ...settings, jvmPreset: preset.id })}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.jvmPreset === preset.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
                 <div className="text-xs font-bold">{preset.name}</div>
-                <div className="text-[10px] text-slate-500 dark:text-neutral-500 mt-1">{preset.desc}</div>
+                <div className="text-[10px] text-slate-500 dark:text-neutral-400 mt-1">{preset.desc}</div>
               </button>
             ))}
           </div>
@@ -351,11 +351,11 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
               <button key={mode.id} type="button" onClick={() => onSave({ ...settings, lwjgl2Arm64Mode: mode.id })}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.lwjgl2Arm64Mode === mode.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
                 <div className="text-xs font-bold">{mode.name}</div>
-                <div className="text-[10px] text-slate-500 dark:text-neutral-500 mt-1">{mode.desc}</div>
+                <div className="text-[10px] text-slate-500 dark:text-neutral-400 mt-1">{mode.desc}</div>
               </button>
             ))}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-neutral-500">
+          <p className="text-[11px] text-slate-500 dark:text-neutral-400">
             为 1.12.2 及更早版本补充 ARM 兼容组件（仅 macOS），文件存放在独立目录，不修改实例游戏文件。
           </p>
         </div>

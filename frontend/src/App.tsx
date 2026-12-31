@@ -827,11 +827,11 @@ export default function App() {
 
         {/* Dynamic Main View */}
         <main className="flex-1 flex flex-col overflow-hidden relative bg-slate-100 dark:bg-neutral-950">
-          {instancesState.error && <div role="alert" className="px-6 py-3 text-xs text-rose-600 bg-rose-500/10">实例服务：{instancesState.error}<button onClick={() => { void instancesState.reload(); }} className="ml-3 underline">重试</button></div>}
+          {instancesState.error && <div role="alert" className="px-6 py-3 text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10">实例服务：{instancesState.error}<button onClick={() => { void instancesState.reload(); }} className="ml-3 underline">重试</button></div>}
           {!currentInstance && ['launch', 'mods', 'console'].includes(currentTab) && (
             <div className="flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center">
               <h2 className="font-bold text-lg">{instancesState.loading ? '正在读取实例…' : '创建你的第一个 Minecraft 实例'}</h2>
-              <p className="text-sm text-slate-500">原版游戏资源会安装到独立目录，实例配置会自动保存。</p>
+              <p className="text-sm text-slate-500 dark:text-neutral-400">原版游戏资源会安装到独立目录，实例配置会自动保存。</p>
               <button disabled={instancesState.loading || !!instancesState.error} onClick={() => setCreateModalOpen(true)} className="px-5 py-2 rounded-lg bg-emerald-500 text-neutral-950 text-sm font-bold disabled:opacity-40">新建实例</button>
             </div>
           )}

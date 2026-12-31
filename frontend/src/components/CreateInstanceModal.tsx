@@ -121,7 +121,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
       <form onSubmit={submit} className="w-full max-w-xl max-h-[85vh] overflow-y-auto bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl">
         <div className="flex justify-between items-center px-6 py-4 border-b border-slate-200 dark:border-neutral-800">
-          <div><h2 className="font-bold">新建 Minecraft 实例</h2><p className="text-xs text-slate-500 mt-1">创建独立游戏目录并安装原版游戏资源</p></div>
+          <div><h2 className="font-bold">新建 Minecraft 实例</h2><p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">创建独立游戏目录并安装原版游戏资源</p></div>
           <button type="button" disabled={saving} onClick={onClose} aria-label="关闭" className="p-2 disabled:opacity-40 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
         <fieldset disabled={saving} className="p-6 space-y-4 disabled:opacity-60">
@@ -130,7 +130,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
           <div className="space-y-1.5">
             <span className="text-xs">Minecraft 版本</span>
             <div className="flex items-center gap-2">
-              <div className={`${field} flex-1 min-w-0 font-mono flex items-center ${version ? 'text-slate-800 dark:text-neutral-200' : 'text-slate-400 dark:text-neutral-500'}`}>
+              <div className={`${field} flex-1 min-w-0 font-mono flex items-center ${version ? 'text-slate-800 dark:text-neutral-200' : 'text-slate-400 dark:text-neutral-400'}`}>
                 <span className="truncate">{version || '未选择版本'}</span>
               </div>
               <button
@@ -172,7 +172,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
               <div className="rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 p-3 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold">{MOD_LOADER_OPTIONS.find((item) => item.value === loaderType)?.label} 版本</span>
-                  {loaderCatalog.loading && <span className="text-slate-500">正在读取官方版本…</span>}
+                  {loaderCatalog.loading && <span className="text-slate-500 dark:text-neutral-400">正在读取官方版本…</span>}
                 </div>
                 {loaderCatalogError ? (
                   <div role="alert" className="flex items-start gap-2 text-rose-500">
@@ -197,9 +197,9 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                     placeholder={loaderCatalog.loading ? '正在加载…' : '请选择加载器版本'}
                   />
                 )}
-                <p className="text-slate-500">该版本将使用官方文件安装。</p>
+                <p className="text-slate-500 dark:text-neutral-400">该版本将使用官方文件安装。</p>
                 {loaderCatalog.data?.sourceProvider && (
-                  <p className="text-slate-500">加载器版本列表来源：{loaderCatalog.data.sourceProvider === 'bmclapi' ? 'BMCLAPI' : '官方源'}</p>
+                  <p className="text-slate-500 dark:text-neutral-400">加载器版本列表来源：{loaderCatalog.data.sourceProvider === 'bmclapi' ? 'BMCLAPI' : '官方源'}</p>
                 )}
               </div>
             )}
@@ -225,7 +225,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
             </div>
             {memoryMode === 'custom' && <label className="block text-xs space-y-1.5"><span>最大内存（MB）</span><input type="number" required min={512} max={1048576} step={256} value={memoryMb} onChange={e => setMemoryMb(Number(e.target.value))} className={field} /></label>}
           </div>
-          <p className="text-xs text-slate-500">安装将下载客户端、当前平台依赖库和资源文件；下载线路遵循启动器设置。进度与失败信息会保存在实例列表中。</p>
+          <p className="text-xs text-slate-500 dark:text-neutral-400">安装将下载客户端、当前平台依赖库和资源文件；下载线路遵循启动器设置。进度与失败信息会保存在实例列表中。</p>
         </fieldset>
         {error && <div role="alert" className="px-6 pb-4 flex gap-2 text-xs text-rose-500"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
         <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-800 flex justify-end gap-3">

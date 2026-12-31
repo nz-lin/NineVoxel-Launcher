@@ -227,7 +227,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }`}
                 >
                   <div className="text-xs font-bold">{item.label}</div>
-                  <div className="text-[10px] text-slate-500 dark:text-neutral-500 mt-0.5">{item.desc}</div>
+                  <div className="text-[10px] text-slate-500 dark:text-neutral-400 mt-0.5">{item.desc}</div>
                 </button>
               );
             })}
@@ -251,7 +251,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {renderPanel()}
         </div>
       )}
-      <p className="max-w-4xl text-[11px] leading-relaxed text-slate-400 dark:text-neutral-600">
+      <p className="max-w-4xl text-[11px] leading-relaxed text-slate-400 dark:text-neutral-400">
         NineVoxel Launcher 是非官方第三方启动器，与 Mojang Studios、Microsoft 或《Minecraft》官方无关联。
       </p>
     </div>

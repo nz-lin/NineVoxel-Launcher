@@ -198,7 +198,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
     : primaryAction.tone === 'muted'
       ? 'bg-slate-500/70 text-white cursor-not-allowed'
       : primaryAction.tone === 'action'
-        ? 'bg-emerald-600 hover:bg-emerald-500 active:scale-98 text-white shadow-emerald-500/20'
+        ? 'bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-neutral-950 shadow-emerald-500/25 hover:shadow-emerald-500/40'
         : 'bg-emerald-500 hover:bg-emerald-400 active:scale-98 text-neutral-950 shadow-emerald-500/25 hover:shadow-emerald-500/40';
 
   /** 使用指引：没有后端公告来源时只展示确定性的帮助文案，不伪造官方公告。 */
@@ -251,7 +251,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             >
               <span className="text-base">{currentInstance.icon}</span>
               <span className="font-semibold text-slate-900 dark:text-neutral-100">{currentInstance.name}</span>
-              <span className="text-slate-400 dark:text-neutral-500">|</span>
+              <span className="text-slate-400 dark:text-neutral-400">|</span>
               <span className="text-emerald-600 dark:text-emerald-400 font-mono text-[11px] uppercase font-bold">{currentInstance.loader}</span>
               <ChevronDown className={`w-3.5 h-3.5 text-slate-400 dark:text-neutral-400 group-hover:text-slate-700 dark:group-hover:text-neutral-200 transition-transform ${selectorOpen ? 'rotate-180' : ''}`} />
             </button>
@@ -288,7 +288,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                       <span className="text-sm">{inst.icon}</span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">{inst.name}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-neutral-500 flex items-center gap-1.5 mt-0.5">
+                        <div className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 mt-0.5">
                           <span>{inst.mcVersion}</span>
                           <span>·</span>
                           <span className="capitalize">{inst.loader}</span>
@@ -523,12 +523,12 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
 
                   <div className="mt-3">
                     <div className="text-xs font-semibold text-slate-900 dark:text-neutral-200 truncate">{inst.name}</div>
-                    <div className="text-[11px] text-slate-500 dark:text-neutral-500 mt-0.5">
+                    <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">
                       MC {inst.mcVersion} · {inst.modsCount} 模组
                     </div>
                   </div>
 
-                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between text-[10px] text-slate-500 dark:text-neutral-500">
+                  <div className="mt-3 pt-2 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between text-[10px] text-slate-500 dark:text-neutral-400">
                     <span>上次游玩: {inst.lastPlayed}</span>
                     {isSelected && (
                       <span className="text-emerald-600 dark:text-emerald-400 font-semibold">当前选用</span>

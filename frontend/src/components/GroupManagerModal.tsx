@@ -142,14 +142,14 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-neutral-500">{group.instanceCount} 个实例</span>
+                  <span className="text-[11px] text-slate-500 dark:text-neutral-400">{group.instanceCount} 个实例</span>
                 </div>
                 <button
                   type="button"
                   disabled={group.isDefault}
                   onClick={() => startDelete(group)}
                   title={group.isDefault ? '默认分组不能删除' : '删除分组'}
-                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-red-500/15 text-slate-400 dark:text-neutral-500 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="p-1.5 rounded-lg bg-slate-100 dark:bg-neutral-800 hover:bg-red-500/15 text-slate-400 dark:text-neutral-400 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

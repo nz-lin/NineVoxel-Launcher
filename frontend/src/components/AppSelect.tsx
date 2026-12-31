@@ -118,7 +118,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         onKeyDown={handleTriggerKeyDown}
         className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 text-sm text-slate-800 dark:text-neutral-200 flex items-center justify-between gap-2 focus:outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
       >
-        <span className={`truncate ${selected ? '' : 'text-slate-400 dark:text-neutral-500'}`}>
+        <span className={`truncate ${selected ? '' : 'text-slate-400 dark:text-neutral-400'}`}>
           {selected?.label ?? placeholder}
         </span>
         <ChevronDown className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -159,7 +159,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
                 <span className="min-w-0">
                   <span className="block truncate">{option.label}</span>
                   {option.hint && (
-                    <span className="block text-[10px] text-slate-500 dark:text-neutral-500 font-normal mt-0.5">
+                    <span className="block text-[10px] text-slate-500 dark:text-neutral-400 font-normal mt-0.5">
                       {option.hint}
                     </span>
                   )}

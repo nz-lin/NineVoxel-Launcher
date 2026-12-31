@@ -66,10 +66,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     : 'text-slate-600 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-neutral-200 hover:bg-slate-200/60 dark:hover:bg-neutral-800/60 border border-transparent'
                 }`}
               >
-                <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-neutral-500'}`} />
+                <Icon className={`w-4 h-4 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-neutral-400'}`} />
                 <span>{item.label}</span>
                 {item.id === 'instances' && instanceCount > 0 && (
-                  <span className="ml-auto text-[11px] font-mono text-slate-500 dark:text-neutral-500 bg-slate-200/80 dark:bg-neutral-800/80 px-1.5 py-0.5 rounded">
+                  <span className="ml-auto text-[11px] font-mono text-slate-500 dark:text-neutral-400 bg-slate-200/80 dark:bg-neutral-800/80 px-1.5 py-0.5 rounded">
                     {instanceCount}
                   </span>
                 )}
@@ -92,7 +92,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : sourceMode === 'official'
                     ? 'text-slate-600 dark:text-neutral-300'
-                    : 'text-slate-400 dark:text-neutral-500'
+                    : 'text-slate-400 dark:text-neutral-400'
               }`}
             >
               <Globe className="w-3 h-3" />
@@ -130,7 +130,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="text-xs font-semibold text-slate-800 dark:text-neutral-200 truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-300 transition-colors">
               {currentAccount.username}
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-neutral-500 truncate flex items-center gap-1">
+            <div className="text-[11px] text-slate-500 dark:text-neutral-400 truncate flex items-center gap-1">
               <span>{currentAccount.type === 'microsoft' ? '微软正版' : currentAccount.type === 'offline' ? '离线账户' : '第三方皮肤站'}</span>
             </div>
           </div>

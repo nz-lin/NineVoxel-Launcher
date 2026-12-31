@@ -113,12 +113,12 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
               </div>
             ) : trash.items.length === 0 ? (
               <div className="py-16 flex flex-col items-center gap-3 text-center">
-                <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-800 flex items-center justify-center text-slate-400 dark:text-neutral-500">
+                <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-800 flex items-center justify-center text-slate-400 dark:text-neutral-400">
                   <ArchiveRestore className="w-6 h-6" />
                 </div>
                 <div>
                   <h3 className="text-sm font-semibold text-slate-800 dark:text-neutral-200">回收站是空的</h3>
-                  <p className="mt-1 text-xs text-slate-500 dark:text-neutral-500">删除的实例会先出现在这里，不会立即永久丢失。</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-neutral-400">删除的实例会先出现在这里，不会立即永久丢失。</p>
                 </div>
               </div>
             ) : (

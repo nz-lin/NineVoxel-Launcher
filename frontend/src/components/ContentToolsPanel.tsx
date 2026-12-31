@@ -218,7 +218,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
           <span>内容回收站{trashOpen ? ` (${trash.items.length})` : ''}</span>
         </button>
         {trashOpen && (
-          <span className="text-[11px] font-mono text-slate-500 dark:text-neutral-500">
+          <span className="text-[11px] font-mono text-slate-500 dark:text-neutral-400">
             占用 {formatBytes(trash.totalBytes)}
           </span>
         )}
@@ -268,7 +268,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
               </button>
             )}
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-neutral-500">
+          <p className="text-[11px] text-slate-500 dark:text-neutral-400">
             删除的模组、光影包与资源包会先移到这里；恢复后回到原类别目录并保留已知的来源与版本信息。
           </p>
           {trashLoading ? (
@@ -276,7 +276,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
               <Loader2 className="w-3.5 h-3.5 animate-spin" /> 正在读取回收站…
             </div>
           ) : trash.items.length === 0 ? (
-            <div className="text-[11px] text-slate-400 dark:text-neutral-600 py-2">回收站为空。</div>
+            <div className="text-[11px] text-slate-400 dark:text-neutral-400 py-2">回收站为空。</div>
           ) : (
             <div className="space-y-1.5">
               {trash.items.map((item) => {
@@ -287,9 +287,9 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-slate-800 dark:text-neutral-200 break-all">{item.originalFileName}</span>
                         <span className="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 font-mono text-[10px]">{kindLabel(item.kind)}</span>
-                        <span className="font-mono text-slate-500 dark:text-neutral-500">{formatBytes(item.sizeBytes)}</span>
+                        <span className="font-mono text-slate-500 dark:text-neutral-400">{formatBytes(item.sizeBytes)}</span>
                       </div>
-                      <div className="text-slate-500 dark:text-neutral-500 mt-0.5">
+                      <div className="text-slate-500 dark:text-neutral-400 mt-0.5">
                         删除于 {formatTime(item.deletedAtMs)}
                         {!item.restorable && item.error ? ` · ${item.error}` : ''}
                       </div>

@@ -200,7 +200,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
         ) : null}
 
         <div className="space-y-3">
-          <p className="text-[10px] text-slate-500 dark:text-neutral-500">
+          <p className="text-[10px] text-slate-500 dark:text-neutral-400">
             Java 由 Azul Zulu 提供；下拉列表为当前可下载的版本。
           </p>
           <div>
@@ -242,7 +242,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
                   <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-400">未获取到可用的 Java 版本。</p>
                 )}
                 {javaVersions.length > 0 && (
-                  <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-500">
+                  <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-400">
                     {runtimesMajorVersions.includes(selectedMajor)
                       ? '该版本已安装，下载时会更新到该来源的最新版本。'
                       : '该版本尚未安装。'}

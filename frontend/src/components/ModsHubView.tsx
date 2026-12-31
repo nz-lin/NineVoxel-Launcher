@@ -390,7 +390,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                 }))}
               />
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-neutral-500">仅切换内容安装目标，不改变首页启动的实例</span>
+            <span className="text-[11px] text-slate-500 dark:text-neutral-400">仅切换内容安装目标，不改变首页启动的实例</span>
           </div>
           <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1.5 flex items-center gap-1.5 flex-wrap">
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
@@ -444,7 +444,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
       <div className="flex flex-col gap-3">
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
           <div className="relative flex-1 max-w-xl">
-            <Search className="w-4 h-4 text-slate-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="search"
               value={search}
@@ -495,7 +495,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-neutral-500">
+          <span className="text-[11px] text-slate-500 dark:text-neutral-400">
             {searching ? `正在查询 Modrinth 的${KIND_NOUN[kind]}…` : `共 ${formatCompact(totalHits)} 个匹配结果 · 当前为${activeTab.label}`}
           </span>
         </div>
@@ -573,7 +573,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                           <h3 className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors" title={hit.title}>
                             {hit.title}
                           </h3>
-                          <div className="text-[11px] text-slate-500 dark:text-neutral-500 flex items-center gap-1.5 mt-0.5 min-w-0">
+                          <div className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 mt-0.5 min-w-0">
                             <span className="truncate">作者: {hit.author || '未知'}</span>
                             <span>·</span>
                             <span className="capitalize text-slate-500 dark:text-neutral-400 font-mono text-[10px]">Modrinth</span>
@@ -588,7 +588,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                         }}
                         aria-label={`在浏览器打开 ${hit.title} 的 Modrinth 项目页`}
                         title="在浏览器打开 Modrinth 项目页"
-                        className="p-1.5 rounded-lg text-slate-400 dark:text-neutral-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors shrink-0"
+                        className="p-1.5 rounded-lg text-slate-400 dark:text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors shrink-0"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </button>
@@ -618,7 +618,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                         </span>
                       )}
                       {categoriesShown.map((tag) => (
-                        <span key={tag} className="px-1.5 py-0.5 rounded bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 text-slate-500 dark:text-neutral-500 font-mono">
+                        <span key={tag} className="px-1.5 py-0.5 rounded bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 text-slate-500 dark:text-neutral-400 font-mono">
                           {tag}
                         </span>
                       ))}
@@ -629,7 +629,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500 dark:text-neutral-500">
+                    <span className="text-[11px] text-slate-500 dark:text-neutral-400">
                       优先正式版 · 装前预览依赖
                     </span>
 
@@ -688,7 +688,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
             {kind === 'mod' ? '🧩' : kind === 'shader' ? '🌅' : '🎨'}
           </div>
           <p className="text-sm font-bold text-slate-700 dark:text-neutral-300">没有找到匹配的{KIND_NOUN[kind]}</p>
-          <p className="text-xs text-slate-500 dark:text-neutral-500 mt-1 max-w-md">
+          <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1 max-w-md">
             {search.trim() || category !== 'all'
               ? '试试更换关键词、切回「全部」分类，或确认项目是否支持当前 Minecraft 版本与加载器。'
               : 'Modrinth 没有返回可与当前实例组合的内容。'}
@@ -705,7 +705,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
         </div>
       ) : null}
 
-      <p className="text-[10px] text-slate-400 dark:text-neutral-600 leading-relaxed">
+      <p className="text-[10px] text-slate-400 dark:text-neutral-400 leading-relaxed">
         目录与文件由 Modrinth 提供。下载与依赖处理在本地进行，所有必需依赖会先校验文件完整性后一并安装；可选依赖与内嵌依赖不会自动安装。
         删除内容会先移入实例回收站，不会直接永久删除。
       </p>
@@ -789,7 +789,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                                 {item.versionNumber || '未知版本'}
                               </p>
                               {item.fileName && (
-                                <p className="text-[10px] text-slate-500 dark:text-neutral-500 truncate">{item.fileName}</p>
+                                <p className="text-[10px] text-slate-500 dark:text-neutral-400 truncate">{item.fileName}</p>
                               )}
                             </div>
                             <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${section.badgeTone}`}>

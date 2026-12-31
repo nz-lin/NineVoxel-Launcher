@@ -161,7 +161,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
         <div className="flex justify-between items-center px-5 py-4 border-b border-slate-200 dark:border-neutral-800">
           <div>
             <h2 className="font-bold text-sm">批量新建实例</h2>
-            <p className="text-[11px] text-slate-500 mt-1">一次选择多个 Minecraft 版本；可同时为每个所选版本或各加载器最新兼容版创建实例。</p>
+            <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1">一次选择多个 Minecraft 版本；可同时为每个所选版本或各加载器最新兼容版创建实例。</p>
           </div>
           <button type="button" disabled={busy} onClick={onClose} aria-label="关闭批量新建" className="p-2 disabled:opacity-40 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
@@ -171,7 +171,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-bold">1. Minecraft 版本</h3>
-                <p className="text-[11px] text-slate-500">已选 {selectedVersions.length} 个；当前共有 {catalog.length} 个版本。</p>
+                <p className="text-[11px] text-slate-500 dark:text-neutral-400">已选 {selectedVersions.length} 个；当前共有 {catalog.length} 个版本。</p>
               </div>
               <div className="flex flex-wrap gap-1.5 text-[11px]">
                 <button type="button" disabled={busy || catalog.length === 0} onClick={() => selectType('release')} className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-neutral-700 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-40">全选正式版</button>
@@ -182,20 +182,20 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
             </div>
             <input aria-label="搜索批量版本" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索版本，例如 1.12.2、1.5.2 或 26.4" className={field} />
             {catalogLoading ? (
-              <div role="status" className="h-32 flex items-center justify-center gap-2 text-xs text-slate-500"><Loader2 className="w-4 h-4 animate-spin" />正在加载全部 Minecraft 版本…</div>
+              <div role="status" className="h-32 flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-neutral-400"><Loader2 className="w-4 h-4 animate-spin" />正在加载全部 Minecraft 版本…</div>
             ) : catalogError ? (
-              <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-600 flex items-center gap-2">
+              <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" /><span className="flex-1">{catalogError}</span>
                 <button type="button" onClick={() => void loadCatalog()} className="underline font-semibold">重试</button>
               </div>
             ) : (
-              <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 dark:border-neutral-800 divide-y divide-slate-100 dark:divide-neutral-800">
-                {filteredVersions.length === 0 ? <p className="p-4 text-center text-xs text-slate-500">没有匹配的 Minecraft 版本。</p> : filteredVersions.map((item) => (
+              <div className="max-h-56 overflow-y-auto rounded-lg border border-slate-200 dark:border-neutral-700 divide-y divide-slate-100 dark:divide-neutral-800">
+                {filteredVersions.length === 0 ? <p className="p-4 text-center text-xs text-slate-500 dark:text-neutral-400">没有匹配的 Minecraft 版本。</p> : filteredVersions.map((item) => (
                   <label key={item.id} className="flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-neutral-800/40 cursor-pointer">
                     <input type="checkbox" aria-label={`选择 Minecraft ${item.id}`} disabled={busy} checked={selected.has(item.id)} onChange={() => toggleVersion(item.id)} className="accent-emerald-500" />
                     <span className="font-mono font-semibold min-w-[96px]">{item.id}</span>
-                    <span className="text-slate-500">{TYPE_LABELS[item.type] ?? item.type}</span>
-                    <span className="ml-auto text-[10px] text-slate-400">{item.releaseTime ? item.releaseTime.slice(0, 10) : '日期未知'}</span>
+                    <span className="text-slate-500 dark:text-neutral-400">{TYPE_LABELS[item.type] ?? item.type}</span>
+                    <span className="ml-auto text-[11px] text-slate-500 dark:text-neutral-400">{item.releaseTime ? item.releaseTime.slice(0, 10) : '日期未知'}</span>
                   </label>
                 ))}
               </div>
@@ -204,11 +204,11 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
 
           <section className="space-y-2" aria-label="批量创建内容">
             <h3 className="text-xs font-bold">2. 每个版本要创建什么</h3>
-            <div className="rounded-xl border border-slate-200 dark:border-neutral-800 overflow-hidden">
+            <div className="rounded-xl border border-slate-200 dark:border-neutral-700 overflow-hidden">
               <label className="flex items-center gap-2.5 px-3 py-2.5 text-xs border-b border-slate-200 dark:border-neutral-800">
                 <input type="checkbox" aria-label="创建原版实例" disabled={busy} checked={includeVanilla} onChange={(event) => setIncludeVanilla(event.target.checked)} className="accent-emerald-500" />
                 <span className="font-semibold">原版 Vanilla</span>
-                <span className="text-slate-500 ml-auto">每个所选 Minecraft 版本创建 1 个</span>
+                <span className="text-slate-500 dark:text-neutral-400 ml-auto">每个所选 Minecraft 版本创建 1 个</span>
               </label>
               {MOD_LOADER_OPTIONS.map((option) => {
                 const scope = loaderScopes[option.value]
@@ -230,7 +230,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
                 )
               })}
             </div>
-            <p className="text-[11px] text-slate-500">“最新兼容版”取官方加载器目录中该 Minecraft 版本可用的最新构建（优先最新稳定版，无稳定版时取最新预览版）。不支持的版本会跳过；目录查询失败会提示，不会改用猜测的版本。</p>
+            <p className="text-xs text-slate-500 dark:text-neutral-400">“最新兼容版”取官方加载器目录中该 Minecraft 版本可用的最新构建（优先最新稳定版，无稳定版时取最新预览版）。不支持的版本会跳过；目录查询失败会提示，不会改用猜测的版本。</p>
           </section>
 
           <section className="grid sm:grid-cols-2 gap-3" aria-label="批量实例通用设置">
@@ -244,10 +244,10 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
                 {ICONS.map((value) => <option key={value}>{value}</option>)}
               </select>
             </label>
-            <p className="sm:col-span-2 text-[11px] text-slate-500">最大内存跟随全局（{globalMemoryMb} MB）；JVM 使用默认 G1GC 预设，Java 跟随全局设置。创建后仍可单独修改每个实例。</p>
+            <p className="sm:col-span-2 text-[11px] text-slate-500 dark:text-neutral-400">最大内存跟随全局（{globalMemoryMb} MB）；JVM 使用默认 G1GC 预设，Java 跟随全局设置。创建后仍可单独修改每个实例。</p>
           </section>
 
-          {error && <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-600 flex gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
+          {error && <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-600 dark:text-rose-400 flex gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
 
           {plan && (
             <section aria-label="批量新建预览" className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-xs space-y-2">
@@ -274,7 +274,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
         </div>
 
         <div className="px-5 py-3.5 border-t border-slate-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[11px] text-slate-500 flex-1 min-w-[220px]">{footerHint}</span>
+          <span className="text-[11px] text-slate-500 dark:text-neutral-400 flex-1 min-w-[220px]">{footerHint}</span>
           <div className="flex items-center gap-2">
             <button type="button" disabled={busy} onClick={onClose} className="text-xs px-3 py-2 disabled:opacity-40 cursor-pointer">取消</button>
             {!plan ? (

@@ -235,7 +235,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
           </div>
 
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 dark:text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 dark:text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -301,7 +301,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
                         <Tag className="w-3 h-3" />
                         {TYPE_LABELS[item.type] ?? item.type}
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-neutral-500">
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-neutral-400">
                         <CalendarDays className="w-3 h-3" />
                         {formatReleaseDate(item.releaseTime)}
                       </span>
@@ -312,7 +312,7 @@ export const VersionSelectorModal: React.FC<VersionSelectorModalProps> = ({
                         className={`ml-auto text-[10px] px-2 py-0.5 rounded-md border shrink-0 ${
                           compat.ok
                             ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10'
-                            : 'border-slate-200 dark:border-neutral-700 text-slate-500 dark:text-neutral-500'
+                            : 'border-slate-200 dark:border-neutral-700 text-slate-500 dark:text-neutral-400'
                       }`}>
                         {compat.text}
                       </span>

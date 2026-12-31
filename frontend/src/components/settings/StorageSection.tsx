@@ -45,7 +45,7 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
             </p>
           </div>
         </div>
-        <button type="button" onClick={() => { void m.requestRebuildCore() }} disabled={m.rebuildBusy || m.previewingRebuild} className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer">
+        <button type="button" onClick={() => { void m.requestRebuildCore() }} disabled={m.rebuildBusy || m.previewingRebuild} className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-neutral-950 text-xs font-semibold transition-colors cursor-pointer">
           {m.rebuildBusy ? '重建中…' : m.previewingRebuild ? '检查空间中…' : '重建核心'}
         </button>
       </div>

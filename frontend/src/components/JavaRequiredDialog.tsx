@@ -246,7 +246,7 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
                 type="button"
                 onClick={() => onDownload(requiredMajor)}
                 disabled={!canDownload}
-                className="w-full px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold transition-colors cursor-pointer"
+                className="w-full px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 disabled:cursor-not-allowed text-neutral-950 text-xs font-semibold transition-colors cursor-pointer"
               >
                 {downloading
                   ? installProgress.phase === 'committing'
@@ -260,7 +260,7 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
             </div>
           )}
 
-          <div className="flex items-center gap-2 text-[11px] text-slate-400 dark:text-neutral-600">
+          <div className="flex items-center gap-2 text-[11px] text-slate-400 dark:text-neutral-400">
             <div className="flex-1 h-px bg-slate-200 dark:bg-neutral-800" />
             <span>或者</span>
             <div className="flex-1 h-px bg-slate-200 dark:bg-neutral-800" />

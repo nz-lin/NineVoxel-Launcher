@@ -486,7 +486,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                 </span>
               )}
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-neutral-500 font-mono mt-0.5 truncate">
+            <div className="text-[11px] text-slate-500 dark:text-neutral-400 font-mono mt-0.5 truncate">
               {host
                 ? `站点 ${host}`
                 : account.profile?.name
@@ -622,7 +622,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
         })}
       </div>
       {activeProvider && (
-        <p className="text-[10px] text-slate-500 dark:text-neutral-500 leading-relaxed">
+        <p className="text-[10px] text-slate-500 dark:text-neutral-400 leading-relaxed">
           {activeProvider.description}
         </p>
       )}
@@ -692,13 +692,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
 
             {verificationUri.length > 0 && (
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-1.5">
-                <div className="text-[10px] font-semibold text-slate-500 dark:text-neutral-500">
+                <div className="text-[10px] font-semibold text-slate-500 dark:text-neutral-400">
                   授权地址
                 </div>
                 <div className="text-[11px] font-mono text-slate-700 dark:text-neutral-300 break-all select-all">
                   {verificationUri}
                 </div>
-                <p className="text-[10px] text-slate-500 dark:text-neutral-500 leading-relaxed">
+                <p className="text-[10px] text-slate-500 dark:text-neutral-400 leading-relaxed">
                   若浏览器没有自动打开，可点下方「重新打开登录页」。
                 </p>
               </div>
@@ -802,7 +802,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
 
           {verificationUri.length > 0 && (
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-1.5">
-              <div className="text-[10px] font-semibold text-slate-500 dark:text-neutral-500">
+              <div className="text-[10px] font-semibold text-slate-500 dark:text-neutral-400">
                 授权地址
               </div>
               <div className="text-[11px] font-mono text-slate-700 dark:text-neutral-300 break-all select-all">
@@ -838,7 +838,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
           </div>
 
           {(session.challenge?.message ?? '').length > 0 && (
-            <p className="text-[10px] text-slate-500 dark:text-neutral-500 leading-relaxed">
+            <p className="text-[10px] text-slate-500 dark:text-neutral-400 leading-relaxed">
               {session.challenge.message}
             </p>
           )}
@@ -857,7 +857,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             disabled={controller.loginBusy}
             aria-label="改用浏览器登录"
             title="取消当前设备码登录，改用系统浏览器授权"
-            className="w-full py-1.5 text-[10px] text-slate-500 dark:text-neutral-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-1.5 text-[10px] text-slate-500 dark:text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             改用浏览器登录
           </button>
@@ -906,7 +906,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                   <span className="block text-xs font-semibold text-slate-900 dark:text-neutral-100 truncate">
                     {profile.name}
                   </span>
-                  <span className="block text-[10px] font-mono text-slate-500 dark:text-neutral-500 truncate">
+                  <span className="block text-[10px] font-mono text-slate-500 dark:text-neutral-400 truncate">
                     {profile.id}
                   </span>
                 </span>
@@ -917,7 +917,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             ))}
           </div>
           {profiles.length === 0 && (
-            <p className="text-[11px] text-slate-500 dark:text-neutral-500">
+            <p className="text-[11px] text-slate-500 dark:text-neutral-400">
               没有获取到可用的游戏档案，请取消后重试。
             </p>
           )}
@@ -1043,7 +1043,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             </button>
           )}
           {effectiveKind === 'yggdrasil' && (
-            <p className="text-[10px] text-slate-500 dark:text-neutral-500 leading-relaxed">
+            <p className="text-[10px] text-slate-500 dark:text-neutral-400 leading-relaxed">
               密码在发起登录时已清空，重试需要重新输入密码。
             </p>
           )}
@@ -1191,7 +1191,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             <span>登录遇到问题？改用设备码登录</span>
           </button>
 
-          <p className="text-[10px] text-slate-500 dark:text-neutral-500 leading-relaxed">
+          <p className="text-[10px] text-slate-500 dark:text-neutral-400 leading-relaxed">
             授权成功后账号会自动加入左侧列表。
           </p>
         </div>
@@ -1245,7 +1245,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                   {offlineNameError}
                 </span>
               ) : (
-                <span className="text-slate-500 dark:text-neutral-500">
+                <span className="text-slate-500 dark:text-neutral-400">
                   3-16 位字母、数字或下划线。
                 </span>
               )}
@@ -1337,12 +1337,12 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                 API 根：{siteInfo.apiUrl}
               </div>
               {(siteInfo.implementationName ?? '').length > 0 && (
-                <div className="text-slate-500 dark:text-neutral-500">
+                <div className="text-slate-500 dark:text-neutral-400">
                   实现：{siteInfo.implementationName}
                 </div>
               )}
               {siteInfo.nonEmailLogin && (
-                <div className="text-slate-500 dark:text-neutral-500">
+                <div className="text-slate-500 dark:text-neutral-400">
                   支持非邮箱登录
                 </div>
               )}
@@ -1390,7 +1390,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
               autoComplete="current-password"
               className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
-            <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-500 leading-relaxed">
+            <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-400 leading-relaxed">
               密码只用于本次登录请求，发起后立即从前端内存清空，不落盘、不进日志。
             </p>
           </div>
@@ -1410,7 +1410,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             <span>登录并添加 Yggdrasil 账号</span>
           </button>
           {!siteInfo && (
-            <p className="text-[10px] text-slate-500 dark:text-neutral-500 leading-relaxed">
+            <p className="text-[10px] text-slate-500 dark:text-neutral-400 leading-relaxed">
               请先「解析站点」：地址合法且站点可访问后才能继续登录。
             </p>
           )}
@@ -1514,7 +1514,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                   aria-hidden="true"
                 />
                 <span>已保存账号</span>
-                <span className="text-[10px] font-mono font-normal text-slate-500 dark:text-neutral-500">
+                <span className="text-[10px] font-mono font-normal text-slate-500 dark:text-neutral-400">
                   ({controller.accounts.length})
                 </span>
               </h3>
@@ -1524,7 +1524,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                 disabled={controller.loading}
                 aria-label="重新加载账号列表"
                 title="重新加载账号列表"
-                className="p-1 rounded text-slate-400 dark:text-neutral-500 hover:text-slate-700 dark:hover:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                className="p-1 rounded text-slate-400 dark:text-neutral-400 hover:text-slate-700 dark:hover:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${controller.loading ? 'animate-spin' : ''}`}
@@ -1548,7 +1548,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                 <div className="h-full min-h-[12rem] flex flex-col items-center justify-center text-center px-3 py-6 space-y-3">
                   <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-neutral-800 flex items-center justify-center">
                     <UserPlus
-                      className="w-6 h-6 text-slate-400 dark:text-neutral-500"
+                      className="w-6 h-6 text-slate-400 dark:text-neutral-400"
                       aria-hidden="true"
                     />
                   </div>
