@@ -14,11 +14,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/libresolve"
+	"example.com/ninevoxel/launcher/internal/mcmeta"
 )
 
 // 解析限制与继承深度上限。
@@ -610,33 +610,16 @@ func appendLibraries(child, parent []installLibraryJSON) []installLibraryJSON {
 
 // upsertInstallLibrary 把一条库按变体身份裁决后写入结果。
 func upsertInstallLibrary(list []installLibraryJSON, incoming installLibraryJSON) []installLibraryJSON {
-	if strings.TrimSpace(incoming.Name) == "" {
-		return append(list, cloneLibraries([]installLibraryJSON{incoming})...)
-	}
-	key := installLibraryVariantKey(incoming)
-	incomingVersion := libresolve.ParseCoordinate(incoming.Name).Version
-	for index := range list {
-		if strings.TrimSpace(list[index].Name) == "" || installLibraryVariantKey(list[index]) != key {
-			continue
-		}
-		existingVersion := libresolve.ParseCoordinate(list[index].Name).Version
-		comparison := libresolve.CompareVersions(incomingVersion, existingVersion)
-		if comparison > 0 {
-			list[index] = cloneLibraries([]installLibraryJSON{incoming})[0]
-		}
-		// 同版本保留先出现的条目：继承链里子版本先于父版本。
-		return list
-	}
-	return append(list, cloneLibraries([]installLibraryJSON{incoming})...)
+	return mcmeta.UpsertLibrary(list, incoming,
+		func(lib installLibraryJSON) string { return lib.Name },
+		installLibraryVariantKey,
+		func(lib installLibraryJSON) installLibraryJSON { return cloneLibraries([]installLibraryJSON{lib})[0] },
+	)
 }
 
 func installLibraryVariantKey(lib installLibraryJSON) string {
-	payload := "plain"
-	if len(lib.Natives) > 0 {
-		payload = "natives"
-	}
 	rules, _ := json.Marshal(lib.Rules)
-	return libresolve.VariantKey(lib.Name, payload, libresolve.RulesKey(rules))
+	return libresolve.VariantKey(lib.Name, mcmeta.LibraryPayload(len(lib.Natives)), libresolve.RulesKey(rules))
 }
 
 // downloadsClient 返回版本级客户端 jar 的下载描述；缺失时返回 nil。
@@ -669,27 +652,12 @@ func componentOf(java *installJavaVersionJSON) string {
 // 架构别名与 Mojang 元数据中的写法并存（x86_64/x64、arm64/aarch64），
 // 避免同一份元数据在不同 Go 版本下判定不一致。
 func currentPlatformFacts() installPlatformFacts {
-	facts := installPlatformFacts{OSName: "linux", ArchToken: "64"}
-
-	switch runtime.GOOS {
-	case "windows":
-		facts.OSName = "windows"
-	case "darwin":
-		facts.OSName = "osx"
+	platform := mcmeta.CurrentPlatform()
+	return installPlatformFacts{
+		OSName:    platform.OSName,
+		ArchNames: platform.ArchNames,
+		ArchToken: platform.ArchToken,
 	}
-
-	switch runtime.GOARCH {
-	case "amd64":
-		facts.ArchNames = []string{"x86_64", "x64", "amd64"}
-	case "386":
-		facts.ArchNames = []string{"x86", "i386"}
-		facts.ArchToken = "32"
-	case "arm64":
-		facts.ArchNames = []string{"arm64", "aarch64"}
-	default:
-		facts.ArchNames = []string{runtime.GOARCH}
-	}
-	return facts
 }
 
 // libraryAppliesToPlatform 按 rules 判定库是否适用于当前平台。
@@ -720,23 +688,18 @@ func libraryAppliesToPlatform(rules []installRuleJSON, facts installPlatformFact
 // 无法判定的条件（os.version、任何 features）一律视为不命中：
 // 元数据要求的能力当前上下文中并不存在，保守跳过比误装更安全。
 func ruleMatchesPlatform(rule installRuleJSON, facts installPlatformFacts) bool {
+	platform := mcmeta.Platform{
+		OSName:    facts.OSName,
+		ArchNames: facts.ArchNames,
+		ArchToken: facts.ArchToken,
+	}
+	osName, osArch, osVersion := "", "", ""
 	if rule.OS != nil {
-		if rule.OS.Name != "" && !strings.EqualFold(rule.OS.Name, facts.OSName) {
-			return false
-		}
-		if rule.OS.Arch != "" && !containsFold(facts.ArchNames, rule.OS.Arch) {
-			return false
-		}
-		if rule.OS.Version != "" {
-			return false
-		}
+		osName, osArch, osVersion = rule.OS.Name, rule.OS.Arch, rule.OS.Version
 	}
-	for _, required := range rule.Features {
-		if required {
-			return false
-		}
-	}
-	return true
+	// 启动器不提供任何 opt-in 特性（features 条件一律视为不可满足）。
+	matched, _ := platform.MatchCondition(osName, osArch, osVersion, rule.Features, nil)
+	return matched
 }
 
 // containsFold 报告候选集合中是否存在忽略大小写后相等的值。
@@ -770,18 +733,11 @@ func selectNativeClassifier(lib installLibraryJSON, facts installPlatformFacts) 
 // `libraries/<group 以 / 分隔>/<artifact>/<version>/<artifact>-<version>[-<classifier>].jar`。
 // 该路径只用于「无哈希可校验」的提示，不进入安装计划。
 func mavenLibraryPath(name string) string {
-	parts := strings.Split(strings.TrimSpace(name), ":")
-	if len(parts) < 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+	relative, pathErr := mcmeta.MavenJarPath(name)
+	if pathErr != nil {
 		return ""
 	}
-	groupId := strings.ReplaceAll(parts[0], ".", "/")
-	artifactID := parts[1]
-	version := parts[2]
-	fileName := artifactID + "-" + version
-	if len(parts) >= 4 && parts[3] != "" {
-		fileName += "-" + parts[3]
-	}
-	return installMavenPrefix + groupId + "/" + artifactID + "/" + version + "/" + fileName + ".jar"
+	return installMavenPrefix + relative
 }
 
 // cloneAssetIndex 复制资源索引描述，避免父子版本共享同一指针。

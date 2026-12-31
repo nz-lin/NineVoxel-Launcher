@@ -13,12 +13,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"path"
 	"sort"
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/gamejava"
+	"example.com/ninevoxel/launcher/internal/mcmeta"
 )
 
 // ResolverVersion 是安装计划解析器的版本标识。
@@ -485,15 +485,11 @@ func mavenPathFor(entry *installDownloadEntryJSON, coordinate string) string {
 	if declared := strings.TrimSpace(entry.Path); declared != "" {
 		return declared
 	}
-	parts := strings.Split(coordinate, ":")
-	if len(parts) < 3 {
+	relative, pathErr := mcmeta.MavenJarPath(coordinate)
+	if pathErr != nil {
 		return ""
 	}
-	fileName := parts[1] + "-" + parts[2]
-	if len(parts) > 3 && parts[3] != "" {
-		fileName += "-" + parts[3]
-	}
-	return path.Join(strings.ReplaceAll(parts[0], ".", "/"), parts[1], parts[2], fileName+".jar")
+	return relative
 }
 
 // objectPlanArtifact 用内容寻址路径构造一个制品。

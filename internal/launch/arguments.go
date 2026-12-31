@@ -29,6 +29,7 @@ import (
 	"unicode"
 
 	"example.com/ninevoxel/launcher/internal/buildinfo"
+	"example.com/ninevoxel/launcher/internal/mcmeta"
 )
 
 // 参数建模与安全校验相关的常量。
@@ -609,14 +610,7 @@ type ruleCondition struct {
 //   - Go 的 `darwin`  → `osx`
 //   - 其余（`linux` 等）→ 原样返回
 func currentRuntimeOS() string {
-	switch runtime.GOOS {
-	case "windows":
-		return "windows"
-	case "darwin":
-		return "osx"
-	default:
-		return runtime.GOOS
-	}
+	return mcmeta.CurrentOSName()
 }
 
 // currentRuntimeArch 返回 Minecraft 规则使用的 CPU 架构名。
@@ -627,16 +621,7 @@ func currentRuntimeOS() string {
 //   - `arm64` → `arm64`
 //   - 其余原样返回
 func currentRuntimeArch() string {
-	switch runtime.GOARCH {
-	case "amd64":
-		return "x86_64"
-	case "386":
-		return "x86"
-	case "arm64":
-		return "arm64"
-	default:
-		return runtime.GOARCH
-	}
+	return mcmeta.CurrentArchName()
 }
 
 // featureEnabled 判断某个 feature 在 P2 下是否生效。
@@ -708,28 +693,17 @@ func decodeRuleCondition(raw json.RawMessage) (ruleCondition, bool) {
 //
 // 参数 condition 为解析后的规则；返回是否匹配与该规则是否含不支持的条件。
 func conditionMatches(condition ruleCondition) (matched bool, unsupported bool) {
-	// `os.version` 无法判定：视为不匹配（保守），并标记 unsupported 以便记 warning。
+	osVersion := ""
 	if condition.HasOSVersion {
-		return false, true
+		osVersion = "declared"
 	}
-
-	if condition.OSName != "" && condition.OSName != currentRuntimeOS() {
-		return false, false
-	}
-
-	if condition.OSArch != "" && condition.OSArch != currentRuntimeArch() {
-		return false, false
-	}
-
-	// features：每个声明的特性都必须与本机取值一致。
-	// 例如 `{"features": {"has_custom_resolution": true}}` 要求该特性为 true。
-	for name, wanted := range condition.Features {
-		if featureEnabled(name) != wanted {
-			return false, false
-		}
-	}
-
-	return true, false
+	return mcmeta.CurrentPlatform().MatchCondition(
+		condition.OSName,
+		condition.OSArch,
+		osVersion,
+		condition.Features,
+		featureEnabled,
+	)
 }
 
 // evaluateElementRules 按 D-12 的最小语义判定某个带 rules 的元素是否保留。

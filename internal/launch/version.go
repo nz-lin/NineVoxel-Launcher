@@ -29,6 +29,7 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/libresolve"
+	"example.com/ninevoxel/launcher/internal/mcmeta"
 )
 
 // 版本识别相关的常量。
@@ -883,33 +884,19 @@ func appendParentCollections(merged *mergedVersion, parent *versionJSON) {
 
 // upsertLaunchLibrary 以与安装侧相同的变体规则裁决一条库。
 func upsertLaunchLibrary(list []libraryJSON, incoming libraryJSON) []libraryJSON {
-	if strings.TrimSpace(incoming.Name) == "" {
-		return append(list, cloneLibrary(incoming))
-	}
-	key := launchLibraryVariantKey(incoming)
-	incomingVersion := libresolve.ParseCoordinate(incoming.Name).Version
-	for index := range list {
-		if strings.TrimSpace(list[index].Name) == "" || launchLibraryVariantKey(list[index]) != key {
-			continue
-		}
-		existingVersion := libresolve.ParseCoordinate(list[index].Name).Version
-		comparison := libresolve.CompareVersions(incomingVersion, existingVersion)
-		if comparison > 0 {
-			// 高版本替换低版本。
-			list[index] = cloneLibrary(incoming)
-		}
-		// 同版本保留先出现的条目：继承链里子版本先于父版本。
-		return list
-	}
-	return append(list, cloneLibrary(incoming))
+	return mcmeta.UpsertLibrary(list, incoming,
+		func(library libraryJSON) string { return library.Name },
+		launchLibraryVariantKey,
+		cloneLibrary,
+	)
 }
 
 func launchLibraryVariantKey(library libraryJSON) string {
-	payload := "plain"
-	if len(library.Natives) > 0 {
-		payload = "natives"
-	}
-	return libresolve.VariantKey(library.Name, payload, libresolve.RulesKey(library.Rules))
+	return libresolve.VariantKey(
+		library.Name,
+		mcmeta.LibraryPayload(len(library.Natives)),
+		libresolve.RulesKey(library.Rules),
+	)
 }
 
 func cloneLibrary(library libraryJSON) libraryJSON {
@@ -1074,38 +1061,11 @@ func joinLibraryPath(path string) string {
 // 坐标格式非法（段数不足 3）时返回空字符串。
 // 附加 classifier（`group:artifact:version:classifier`）时把 classifier 拼进文件名。
 func mavenCoordinateToPath(coordinate string) string {
-	coordinate = strings.TrimSpace(coordinate)
-	if coordinate == "" {
+	relative, pathErr := mcmeta.MavenJarPath(coordinate)
+	if pathErr != nil {
 		return ""
 	}
-
-	parts := strings.Split(coordinate, ":")
-	if len(parts) < 3 {
-		return ""
-	}
-
-	group, artifact, version := parts[0], parts[1], parts[2]
-	if group == "" || artifact == "" || version == "" {
-		return ""
-	}
-
-	// 任一段含路径分隔符都视为非法（避免坐标本身构成穿越）。
-	for _, part := range parts {
-		if strings.ContainsAny(part, `/\`) {
-			return ""
-		}
-	}
-
-	groupPath := strings.ReplaceAll(group, ".", fileSeparatorSlash)
-
-	fileName := artifact + "-" + version
-	if len(parts) >= 4 && parts[3] != "" {
-		// 带 classifier：文件名形如 `artifact-version-classifier.jar`。
-		fileName = artifact + "-" + version + "-" + parts[3]
-	}
-	fileName += ".jar"
-
-	return strings.Join([]string{dirLibraries, groupPath, artifact, version, fileName}, fileSeparatorSlash)
+	return dirLibraries + fileSeparatorSlash + relative
 }
 
 // libraryHasNatives 判断库是否声明了 natives（旧式 natives 字段或 natives classifier）。
