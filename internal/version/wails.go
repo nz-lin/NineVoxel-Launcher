@@ -25,14 +25,18 @@ import (
 //
 // 对外只暴露接口冻结清单 §1.2 中的三个只读方法；
 // Wails 会把服务的每个导出方法映射为前端绑定，因此其余内部函数保持未导出。
-type VersionService struct{}
+type VersionService struct {
+	svc *Service
+}
 
-// NewWailsService 创建版本服务，返回值可直接加入 application.Options.Services。
+// NewWailsService 用版本模块实例创建 Wails 服务外壳，返回值可直接加入
+// application.Options.Services。
 //
-// 服务本身无状态：清单状态保存在包级变量中，由前端按需查询。
-// 数据根通过 SetDataRootProvider 注入，未注入时三个方法返回 VERSION_LAYOUT_001。
-func NewWailsService() application.Service {
-	return application.NewService(&VersionService{})
+// 清单状态与数据根依赖由 svc 持有（见 New(Deps)），未注入数据根时方法返回
+// VERSION_LAYOUT_001。外壳只转发对外只读方法，不暴露 EnsureVersionMetadata /
+// PrepareInstallation 等模块内部能力，保持前端绑定面与改造前一致。
+func NewWailsService(svc *Service) application.Service {
+	return application.NewService(&VersionService{svc: svc})
 }
 
 // ListVersions 返回按类型过滤并分页后的可下载版本列表。
@@ -42,7 +46,7 @@ func NewWailsService() application.Service {
 // 返回结果为 nil error 时不代表已联网：数据可能来自过期缓存，此时
 // result.Stale 为 true 且 result.WarningCode 为 MANIFEST_STALE。
 func (s *VersionService) ListVersions(req VersionListRequest) (VersionListResult, error) {
-	result, appErr := ListVersions(req)
+	result, appErr := s.svc.ListVersions(req)
 	if appErr != nil {
 		return VersionListResult{}, appErr
 	}
@@ -54,7 +58,7 @@ func (s *VersionService) ListVersions(req VersionListRequest) (VersionListResult
 // 该调用不联网：只读内存与磁盘缓存，供 UI 在启动时与事件丢失后恢复状态。
 // 数据根不可用时返回 VERSION_LAYOUT_001。
 func (s *VersionService) GetManifestStatus() (ManifestStatus, error) {
-	status, appErr := GetManifestStatus()
+	status, appErr := s.svc.GetManifestStatus()
 	if appErr != nil {
 		return ManifestStatus{}, appErr
 	}
@@ -66,7 +70,7 @@ func (s *VersionService) GetManifestStatus() (ManifestStatus, error) {
 // 与 ListVersions 的降级策略不同：刷新失败会返回错误码，
 // 让界面明确提示「刷新失败，当前使用缓存」，而不是静默沿用旧数据。
 func (s *VersionService) RefreshManifest() (ManifestStatus, error) {
-	status, appErr := RefreshManifest()
+	status, appErr := s.svc.RefreshManifest()
 	if appErr != nil {
 		return status, appErr
 	}
@@ -79,7 +83,7 @@ func (s *VersionService) RefreshManifest() (ManifestStatus, error) {
 // 元数据缺失或结构非法时返回 VERSION_JSON_001，数据根不可用时返回 VERSION_LAYOUT_001。
 // 返回值不含绝对路径与下载地址。
 func (s *VersionService) GetVersionDetail(req VersionDetailRequest) (VersionDetail, error) {
-	detail, appErr := getVersionDetail(req)
+	detail, appErr := s.svc.getVersionDetail(req)
 	if appErr != nil {
 		return VersionDetail{}, appErr
 	}
@@ -92,7 +96,7 @@ func (s *VersionService) GetVersionDetail(req VersionDetailRequest) (VersionDeta
 // 计划不落库、不写盘、不下载，下载任务由 P3-04 依据该计划创建。
 // 返回值中 sourceUri 恒为空：下载地址只在后端流转。
 func (s *VersionService) ResolveInstallPlan(req ResolveInstallPlanRequest) (InstallPlanDTO, error) {
-	plan, appErr := resolveInstallPlan(req)
+	plan, appErr := s.svc.resolveInstallPlan(req)
 	if appErr != nil {
 		return InstallPlanDTO{}, appErr
 	}
@@ -106,7 +110,7 @@ func (s *VersionService) ResolveInstallPlan(req ResolveInstallPlanRequest) (Inst
 // 返回的 Status 只能是六个状态词之一（planned / experimental / metadata_only /
 // supported / deprecated / unsupported）；Evidence 给出每条依据及其是否已被实证。
 func (s *VersionService) GetCompatReport(req CompatReportRequest) (CompatReportView, error) {
-	view, appErr := buildCompatReport(req)
+	view, appErr := s.svc.buildCompatReport(req)
 	if appErr != nil {
 		return CompatReportView{}, appErr
 	}
@@ -117,12 +121,12 @@ func (s *VersionService) GetCompatReport(req CompatReportRequest) (CompatReportV
 //
 // 兼容性判定基于**本地** `<gameDirectory>/versions/<id>/<id>.json`，因此这里先
 // 确保元数据就位（本地缺失时按需从官方源获取并校验 sha1），再交给启动模块评估。
-func buildCompatReport(req CompatReportRequest) (CompatReportView, *AppError) {
+func (s *Service) buildCompatReport(req CompatReportRequest) (CompatReportView, *AppError) {
 	if strings.TrimSpace(req.VersionID) == "" {
 		return CompatReportView{}, newInputError(ErrorCodeVersionJSON, messageCompatVersionIDRequired)
 	}
 
-	if ensureErr := ensureVersionMetadata(req.GameDirectory, req.VersionID); ensureErr != nil {
+	if ensureErr := s.ensureVersionMetadata(req.GameDirectory, req.VersionID); ensureErr != nil {
 		return CompatReportView{}, ensureErr
 	}
 

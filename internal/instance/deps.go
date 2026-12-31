@@ -2,8 +2,10 @@ package instance
 
 import (
 	"context"
+	"errors"
 
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/version"
 )
 
 // Downloads 是实例安装/修复流程所需的下载队列能力。
@@ -17,6 +19,16 @@ type Downloads interface {
 	GetTransferTask(id string) (download.DownloadTaskView, error)
 	// CancelDownloadOperation 取消某个操作组下所有未结束的计划任务。
 	CancelDownloadOperation(operationID string) error
+}
+
+// Versions 是实例安装/修复所需的版本子系统能力。
+//
+// 由组合根注入版本模块实例：instance 只声明用到的两个方法，不依赖版本模块其余能力。
+type Versions interface {
+	// PrepareInstallation 解析版本安装信息（下载计划、natives 安装步骤与 Java 需求）。
+	PrepareInstallation(versionID string) (version.Installation, error)
+	// EnsureVersionMetadata 确保指定 Minecraft 版本的版本 JSON 已就位。
+	EnsureVersionMetadata(versionID string) *version.AppError
 }
 
 // InstallJavaResolver 解析加载器安装器所需的 Java 路径。
@@ -34,6 +46,29 @@ type Deps struct {
 	Downloads Downloads
 	// InstallJava 解析加载器安装器使用的 Java；nil 时安装器安装路径返回明确错误。
 	InstallJava InstallJavaResolver
+	// Versions 是版本子系统；nil 时安装/修复/元数据获取路径返回明确错误。
+	Versions Versions
+}
+
+// ensureMinecraftMetadata 确保 Minecraft 版本元数据就位（供 loader.EnsureProfile 使用）。
+func (s *InstanceService) ensureMinecraftMetadata(versionID string) *version.AppError {
+	if s == nil || s.versions == nil {
+		return &version.AppError{
+			Code:      version.ErrorCodeVersionJSON,
+			Message:   "版本服务尚未接入，无法获取版本元数据。",
+			Retryable: true,
+			Category:  version.CategorySystem,
+		}
+	}
+	return s.versions.EnsureVersionMetadata(versionID)
+}
+
+// prepareInstallation 解析版本安装信息；版本服务尚未注入时返回明确错误。
+func (s *InstanceService) prepareInstallation(versionID string) (version.Installation, error) {
+	if s == nil || s.versions == nil {
+		return version.Installation{}, errors.New("版本服务尚未接入，无法解析版本安装信息")
+	}
+	return s.versions.PrepareInstallation(versionID)
 }
 
 // cancelInstanceDownloads 取消该实例操作组下所有未结束的下载任务。

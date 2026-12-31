@@ -318,7 +318,7 @@ func TestBuildRuntimeRequirementUnknown(t *testing.T) {
 
 // TestResolveRuntimeRequirementRejectsEmptyVersionID 覆盖空版本 id。
 func TestResolveRuntimeRequirementRejectsEmptyVersionID(t *testing.T) {
-	_, appErr := ResolveRuntimeRequirement(RuntimeRequirementRequest{VersionID: "   "})
+	_, appErr := svc.ResolveRuntimeRequirement(RuntimeRequirementRequest{VersionID: "   "})
 	if appErr == nil || appErr.Code != ErrorCodeVersionMetadata {
 		t.Fatalf("appErr = %v, want %s", appErr, ErrorCodeVersionMetadata)
 	}
@@ -343,7 +343,7 @@ func TestResolveRuntimeRequirementReadsMetadata(t *testing.T) {
 	runtimeDataRoot = func() (string, *AppError) { return root, nil }
 	t.Cleanup(func() { runtimeDataRoot = restore })
 
-	requirement, appErr := ResolveRuntimeRequirement(RuntimeRequirementRequest{VersionID: versionID})
+	requirement, appErr := svc.ResolveRuntimeRequirement(RuntimeRequirementRequest{VersionID: versionID})
 	if appErr != nil {
 		t.Fatalf("不应返回错误：%v", appErr)
 	}
@@ -358,7 +358,7 @@ func TestResolveRuntimeRequirementMissingMetadata(t *testing.T) {
 	runtimeDataRoot = func() (string, *AppError) { return t.TempDir(), nil }
 	t.Cleanup(func() { runtimeDataRoot = restore })
 
-	_, appErr := ResolveRuntimeRequirement(RuntimeRequirementRequest{VersionID: "1.21.4"})
+	_, appErr := svc.ResolveRuntimeRequirement(RuntimeRequirementRequest{VersionID: "1.21.4"})
 	if appErr == nil || appErr.Code != ErrorCodeVersionMetadata {
 		t.Fatalf("appErr = %v, want %s", appErr, ErrorCodeVersionMetadata)
 	}
@@ -508,17 +508,17 @@ func TestEnumerateJavaCandidatesOnlyUsesExplicitPath(t *testing.T) {
 		t.Fatalf("创建占位文件失败：%v", err)
 	}
 
-	previous := preferredJavaPathProvider
-	t.Cleanup(func() { SetPreferredJavaPathProvider(previous) })
+	previous := svc.deps.PreferredJavaPath
+	t.Cleanup(func() { svc.deps.PreferredJavaPath = previous })
 
 	// 三个自动来源都指向含 java 的目录：若仍被读取，候选数必然大于 1。
 	t.Setenv("JAVA_HOME", root)
 	t.Setenv("PATH", filepath.Join(root, "bin"))
 	t.Setenv("ProgramFiles", root)
 
-	SetPreferredJavaPathProvider(func() string { return javaPath })
+	svc.deps.PreferredJavaPath = func() string { return javaPath }
 
-	candidates := enumerateJavaCandidates()
+	candidates := svc.enumerateJavaCandidates()
 	if len(candidates) != 1 {
 		t.Fatalf("候选数 = %d，期望只有显式配置的 1 个：%v", len(candidates), candidates)
 	}
@@ -530,8 +530,8 @@ func TestEnumerateJavaCandidatesOnlyUsesExplicitPath(t *testing.T) {
 	}
 
 	// 未注入 provider 时不应产生任何候选：没有可用的 Java 是正常状态。
-	SetPreferredJavaPathProvider(nil)
-	if got := enumerateJavaCandidates(); len(got) != 0 {
+	svc.deps.PreferredJavaPath = nil
+	if got := svc.enumerateJavaCandidates(); len(got) != 0 {
 		t.Fatalf("未指定路径时候选数 = %d，期望 0：%v", len(got), got)
 	}
 }

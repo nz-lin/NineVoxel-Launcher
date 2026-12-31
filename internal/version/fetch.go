@@ -25,7 +25,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
@@ -69,9 +68,6 @@ var (
 	// ensureMirrorHTTPClientFactory 构造 BMCLAPI 候选的元数据客户端（允许重定向到 CDN）。
 	ensureMirrorHTTPClientFactory = newFetchMirrorHTTPClient
 
-	// ensureCalls 记录正在进行的按版本去重调用，key 为「数据根 + 版本标识」。
-	ensureCalls sync.Map
-
 	// ensureLog 返回本文件的日志器（与版本模块其余部分同组件）。
 	ensureLogger = func() *logging.Logger {
 		return logger()
@@ -99,7 +95,7 @@ type ensureCall struct {
 // 同一数据根下同一版本的并发调用会合并为一次下载，其余调用等待同一结果。
 // 返回的 *AppError 中 VERSION_MANIFEST_001 表示「清单缓存不可用，请先刷新清单」，
 // VERSION_JSON_001 表示「版本 JSON 获取、校验或写入失败」。
-func ensureVersionMetadata(root, versionID string) *AppError {
+func (s *Service) ensureVersionMetadata(root, versionID string) *AppError {
 	if strings.TrimSpace(root) == "" {
 		return newInputError(ErrorCodeVersionJSON, messageEnsureRootRequired)
 	}
@@ -114,7 +110,7 @@ func ensureVersionMetadata(root, versionID string) *AppError {
 
 	key := root + "\x00" + versionID
 	call := &ensureCall{done: make(chan struct{})}
-	actual, loaded := ensureCalls.LoadOrStore(key, call)
+	actual, loaded := s.ensureCalls.LoadOrStore(key, call)
 	if loaded {
 		// 并发调用：等待首个执行者完成，复用其结果。
 		pending, _ := actual.(*ensureCall)
@@ -123,13 +119,13 @@ func ensureVersionMetadata(root, versionID string) *AppError {
 			return pending.err
 		}
 		// 理论不可达（类型断言失败）；退化为单次执行，保证行为正确。
-		return ensureVersionMetadataOnce(root, versionID)
+		return s.ensureVersionMetadataOnce(root, versionID)
 	}
 
-	call.err = ensureVersionMetadataOnce(root, versionID)
+	call.err = s.ensureVersionMetadataOnce(root, versionID)
 	close(call.done)
 	// 结果已写入；后续调用会重新判断本地文件，已就位时不会再联网。
-	ensureCalls.Delete(key)
+	s.ensureCalls.Delete(key)
 	return call.err
 }
 
@@ -153,20 +149,20 @@ func installedVersionMetadataPresent(root, versionID string) bool {
 }
 
 // ensureVersionMetadataOnce 执行一次完整的「检查 → 下载 → 校验 → 落盘 → 读回」。
-func ensureVersionMetadataOnce(root, versionID string) *AppError {
+func (s *Service) ensureVersionMetadataOnce(root, versionID string) *AppError {
 	relPath, relErr := artifact.VersionRelPath(versionID, versionID+".json")
 	if relErr != nil {
 		return newInputError(ErrorCodeVersionJSON, messageVersionIDInvalid)
 	}
 	absolute := filepath.Join(root, filepath.FromSlash(relPath))
 
-	primaryEntry, primaryProvider, lookupErr := lookupManifestEntry(root, versionID)
+	primaryEntry, primaryProvider, lookupErr := s.lookupManifestEntry(root, versionID)
 	if lookupErr != nil {
 		return lookupErr
 	}
 
 	startedAt := nowFunc()
-	raw, provider, fetchErr := downloadVersionJSONChain(context.Background(), root, versionID, primaryEntry, primaryProvider)
+	raw, provider, fetchErr := s.downloadVersionJSONChain(context.Background(), root, versionID, primaryEntry, primaryProvider)
 	if fetchErr != nil {
 		ensureLogger().Warn("版本元数据获取失败", logging.Fields{
 			ErrorCode: fetchErr.Code,
@@ -204,8 +200,8 @@ func ensureVersionMetadataOnce(root, versionID string) *AppError {
 //
 // 只读内存或磁盘缓存，**不会发起清单请求**：清单不可用时返回可重试的
 // VERSION_MANIFEST_001，提示用户先刷新清单。
-func lookupManifestEntry(root, versionID string) (manifestVersion, source.ProviderID, *AppError) {
-	snapshot, provider, snapshotErr := cachedManifest(root)
+func (s *Service) lookupManifestEntry(root, versionID string) (manifestVersion, source.ProviderID, *AppError) {
+	snapshot, provider, snapshotErr := s.cachedManifest(root)
 	if snapshotErr != nil {
 		return manifestVersion{}, "", snapshotErr
 	}
@@ -222,12 +218,12 @@ func lookupManifestEntry(root, versionID string) (manifestVersion, source.Provid
 }
 
 // cachedManifest 按当前模式/provider 顺序返回可用清单（内存优先，其次磁盘缓存），不触发刷新。
-func cachedManifest(root string) (*manifestSnapshot, source.ProviderID, *AppError) {
-	stateMu.Lock()
-	defer stateMu.Unlock()
+func (s *Service) cachedManifest(root string) (*manifestSnapshot, source.ProviderID, *AppError) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
 
 	for _, provider := range manifestProviderOrder() {
-		if snapshot := cachedSnapshotLocked(root, provider); snapshot != nil {
+		if snapshot := s.cachedSnapshotLocked(root, provider); snapshot != nil {
 			return snapshot, provider, nil
 		}
 	}
@@ -235,10 +231,10 @@ func cachedManifest(root string) (*manifestSnapshot, source.ProviderID, *AppErro
 }
 
 // lookupManifestEntryForProvider 从指定 provider 的已缓存清单里查找版本条目。
-func lookupManifestEntryForProvider(root string, provider source.ProviderID, versionID string) (manifestVersion, *AppError) {
-	stateMu.Lock()
-	snapshot := cachedSnapshotLocked(root, provider)
-	stateMu.Unlock()
+func (s *Service) lookupManifestEntryForProvider(root string, provider source.ProviderID, versionID string) (manifestVersion, *AppError) {
+	s.stateMu.Lock()
+	snapshot := s.cachedSnapshotLocked(root, provider)
+	s.stateMu.Unlock()
 	if snapshot == nil {
 		return manifestVersion{}, newExternalError(ErrorCodeManifestFetch, messageManifestCacheUnavailable, true)
 	}
@@ -256,7 +252,7 @@ func lookupManifestEntryForProvider(root string, provider source.ProviderID, ver
 
 // downloadVersionJSONChain 先按主 provider 的清单哈希尝试版本 JSON，失败时
 // 回退到另一 provider 的完整 manifest+版本 JSON 链，不混用不同来源的哈希。
-func downloadVersionJSONChain(ctx context.Context, root, versionID string, primaryEntry manifestVersion, primaryProvider source.ProviderID) ([]byte, source.ProviderID, *AppError) {
+func (s *Service) downloadVersionJSONChain(ctx context.Context, root, versionID string, primaryEntry manifestVersion, primaryProvider source.ProviderID) ([]byte, source.ProviderID, *AppError) {
 	providers := manifestProviderOrder()
 	ordered := make([]source.ProviderID, 0, len(providers)+1)
 	ordered = append(ordered, primaryProvider)
@@ -270,7 +266,7 @@ func downloadVersionJSONChain(ctx context.Context, root, versionID string, prima
 		entry := primaryEntry
 		if manifestProvider != primaryProvider {
 			var lookupErr *AppError
-			entry, lookupErr = lookupManifestEntryForProvider(root, manifestProvider, versionID)
+			entry, lookupErr = s.lookupManifestEntryForProvider(root, manifestProvider, versionID)
 			if lookupErr != nil {
 				if lastErr == nil {
 					lastErr = lookupErr

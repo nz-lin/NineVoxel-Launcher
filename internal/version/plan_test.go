@@ -424,7 +424,7 @@ func TestInstallPlanDTOHidesSourceURI(t *testing.T) {
 func TestGetVersionDetailReturnsPlanSummary(t *testing.T) {
 	setupPlanFixture(t)
 
-	detail, appErr := getVersionDetail(VersionDetailRequest{VersionID: "1.20.1"})
+	detail, appErr := svc.getVersionDetail(VersionDetailRequest{VersionID: "1.20.1"})
 	if appErr != nil {
 		t.Fatalf("获取版本详情失败: %v", appErr)
 	}
@@ -447,16 +447,16 @@ func TestGetVersionDetailReturnsPlanSummary(t *testing.T) {
 
 // TestResolveInstallPlanRequiresDataRoot 验证数据根不可用时的错误码。
 func TestResolveInstallPlanRequiresDataRoot(t *testing.T) {
-	SetDataRootProvider(nil)
-	t.Cleanup(func() { SetDataRootProvider(nil) })
+	setTestDataRoot(nil)
+	t.Cleanup(func() { setTestDataRoot(nil) })
 
-	if _, appErr := resolveInstallPlan(ResolveInstallPlanRequest{VersionID: "1.20.1"}); appErr == nil {
+	if _, appErr := svc.resolveInstallPlan(ResolveInstallPlanRequest{VersionID: "1.20.1"}); appErr == nil {
 		t.Fatalf("数据根未注入时应返回错误")
 	} else {
 		requireCode(t, appErr, ErrorCodeDataRootUnavailable)
 	}
 
-	if _, appErr := getVersionDetail(VersionDetailRequest{VersionID: "1.20.1"}); appErr == nil {
+	if _, appErr := svc.getVersionDetail(VersionDetailRequest{VersionID: "1.20.1"}); appErr == nil {
 		t.Fatalf("数据根未注入时应返回错误")
 	} else {
 		requireCode(t, appErr, ErrorCodeDataRootUnavailable)
@@ -467,7 +467,7 @@ func TestResolveInstallPlanRequiresDataRoot(t *testing.T) {
 func TestResolveInstallPlanEmptyVersionID(t *testing.T) {
 	setupPlanFixture(t)
 
-	if _, appErr := resolveInstallPlan(ResolveInstallPlanRequest{}); appErr == nil {
+	if _, appErr := svc.resolveInstallPlan(ResolveInstallPlanRequest{}); appErr == nil {
 		t.Fatalf("空版本 id 应返回错误")
 	} else {
 		requireCode(t, appErr, ErrorCodeVersionJSON)

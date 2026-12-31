@@ -21,7 +21,7 @@ func TestOpenRuntimeFolderCreatesAndOpensDataRootRuntimes(t *testing.T) {
 	}
 	t.Cleanup(func() { openRuntimeDirectory = oldOpen })
 
-	if err := (&RuntimeService{}).OpenRuntimeFolder(); err != nil {
+	if err := (&RuntimeService{svc: svc}).OpenRuntimeFolder(); err != nil {
 		t.Fatalf("打开运行时目录失败：%v", err)
 	}
 	want := filepath.Join(root, "runtimes")
@@ -48,7 +48,7 @@ func TestOpenDataFolderOpensDataRoot(t *testing.T) {
 	}
 	t.Cleanup(func() { openRuntimeDirectory = oldOpen })
 
-	if err := (&RuntimeService{}).OpenDataFolder(); err != nil {
+	if err := (&RuntimeService{svc: svc}).OpenDataFolder(); err != nil {
 		t.Fatalf("打开数据目录失败：%v", err)
 	}
 	if opened != root {

@@ -121,14 +121,14 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 	fixtureWrite(t, filepath.Join(vanillaDir, "1.7.10.json"), []byte(`{"id":"1.7.10","libraries":[]}`))
 
 	originalPrepareInstaller := prepareLoaderInstaller
-	originalPrepareBase := prepareInstallerBaseVersion
+	originalPrepareBase := prepareInstallerBaseVersionHook
 	originalRunBase := runInstallerBaseInstall
 	originalRunProcessors := runForgeProcessors
 	originalRunPlan := runLoaderInstallPlan
 	originalPlanForgeInstall := planForgeInstall
 	t.Cleanup(func() {
 		prepareLoaderInstaller = originalPrepareInstaller
-		prepareInstallerBaseVersion = originalPrepareBase
+		prepareInstallerBaseVersionHook = originalPrepareBase
 		runInstallerBaseInstall = originalRunBase
 		runForgeProcessors = originalRunProcessors
 		runLoaderInstallPlan = originalRunPlan
@@ -148,7 +148,7 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 			LoaderVersion: canonicalLoader,
 		}, nil
 	}
-	prepareInstallerBaseVersion = func(string) (version.Installation, error) {
+	prepareInstallerBaseVersionHook = func(string) (version.Installation, error) {
 		return version.Installation{}, nil
 	}
 	runInstallerBaseInstall = func(*InstanceService, context.Context, Instance, version.Installation, float64) (installArtifacts, error) {

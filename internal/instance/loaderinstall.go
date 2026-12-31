@@ -35,8 +35,8 @@ var (
 
 	// prepareInstallerBaseVersion / runInstallerBaseInstall 便于测试替换原版下载，
 	// 让旧版 Forge 的安装编排可以在不联网、不写真实数据根的临时目录里验证。
-	prepareInstallerBaseVersion = version.PrepareInstallation
-	runInstallerBaseInstall     = func(s *InstanceService, ctx context.Context, item Instance, prepared version.Installation, maxProgress float64) (installArtifacts, error) {
+	prepareInstallerBaseVersionHook func(string) (version.Installation, error)
+	runInstallerBaseInstall         = func(s *InstanceService, ctx context.Context, item Instance, prepared version.Installation, maxProgress float64) (installArtifacts, error) {
 		return s.installPreparedRange(ctx, item, prepared, s.runPlan, maxProgress)
 	}
 
@@ -48,6 +48,17 @@ var (
 		return s.runPlan(ctx, id, plan, base, span)
 	}
 )
+
+// prepareInstallerBaseVersion 解析原版基础版本的安装信息。
+//
+// 测试可用包级钩子 prepareInstallerBaseVersionHook 替换原版下载，让旧版 Forge 的
+// 安装编排可以在不联网、不写真实数据根的临时目录里验证。
+func (s *InstanceService) prepareInstallerBaseVersion(versionID string) (version.Installation, error) {
+	if hook := prepareInstallerBaseVersionHook; hook != nil {
+		return hook(versionID)
+	}
+	return s.prepareInstallation(versionID)
+}
 
 // resolveInstallJava 解析加载器安装器使用的 Java 路径。
 //
@@ -69,7 +80,7 @@ func (s *InstanceService) installProfileLoader(ctx context.Context, item Instanc
 	loaderLog("instance.loader.metadata.start", "读取加载器元数据", map[string]string{
 		"instanceId": item.ID, "loader": string(kind), "mcVersion": item.MCVersion, "loaderVersion": item.LoaderVersion,
 	})
-	versionID, appErr := ensureLoaderProfile(ctx, kind, item.MCVersion, item.LoaderVersion)
+	versionID, appErr := ensureLoaderProfile(ctx, kind, item.MCVersion, item.LoaderVersion, s.ensureMinecraftMetadata)
 	if appErr != nil {
 		loaderLog("instance.loader.metadata.failed", "读取加载器元数据失败", map[string]string{"instanceId": item.ID})
 		return appErr
@@ -108,7 +119,7 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	loaderLog("instance.loader.metadata.start", "解析 Minecraft 基础版本元数据", map[string]string{
 		"instanceId": item.ID, "loader": string(kind), "mcVersion": item.MCVersion, "loaderVersion": item.LoaderVersion,
 	})
-	prepared, err := prepareInstallerBaseVersion(item.MCVersion)
+	prepared, err := s.prepareInstallerBaseVersion(item.MCVersion)
 	if err != nil {
 		return fmt.Errorf("解析 Minecraft 基础版本失败：%w", err)
 	}

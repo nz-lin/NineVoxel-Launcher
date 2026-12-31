@@ -25,8 +25,8 @@ type Installation struct {
 	JavaMajor    int
 }
 
-func DownloadPlan(_ context.Context, req download.StartDownloadPlanRequest) (download.TransferPlan, *download.Error) {
-	prepared, err := PrepareInstallation(req.VersionID)
+func (s *Service) DownloadPlan(_ context.Context, req download.StartDownloadPlanRequest) (download.TransferPlan, *download.Error) {
+	prepared, err := s.PrepareInstallation(req.VersionID)
 	if err != nil {
 		return download.TransferPlan{}, &download.Error{Code: "ARTIFACT_PLAN_001", Message: err.Error()}
 	}
@@ -34,11 +34,11 @@ func DownloadPlan(_ context.Context, req download.StartDownloadPlanRequest) (dow
 }
 
 // PrepareInstallation resolves official vanilla metadata and all platform artifacts.
-func PrepareInstallation(versionID string) (Installation, error) {
-	if err := EnsureVersionMetadata(versionID); err != nil {
+func (s *Service) PrepareInstallation(versionID string) (Installation, error) {
+	if err := s.EnsureVersionMetadata(versionID); err != nil {
 		return Installation{}, err
 	}
-	root, appErr := resolveDataRoot()
+	root, appErr := s.resolveDataRoot()
 	if appErr != nil {
 		return Installation{}, appErr
 	}

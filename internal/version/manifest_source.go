@@ -14,9 +14,6 @@ import (
 	"example.com/ninevoxel/launcher/internal/source"
 )
 
-// bmclSnapshot 是 BMCLAPI 清单的内存快照；currentSnapshot 继续作为官方槽。
-var bmclSnapshot *manifestSnapshot
-
 func manifestProviderOrder() []source.ProviderID {
 	selector := source.DefaultSelector()
 	locations := selector.Order(source.Locate(manifestURL, selector.Mode()), source.CategoryMetadata)
@@ -52,30 +49,30 @@ func manifestLocationFor(provider source.ProviderID) (source.Location, bool) {
 	return source.Location{}, false
 }
 
-func snapshotForProvider(provider source.ProviderID) *manifestSnapshot {
+func (s *Service) snapshotForProvider(provider source.ProviderID) *manifestSnapshot {
 	if provider == source.ProviderBMCLAPI {
-		return bmclSnapshot
+		return s.bmclSnapshot
 	}
-	return currentSnapshot
+	return s.currentSnapshot
 }
 
-func setSnapshotForProvider(provider source.ProviderID, snapshot *manifestSnapshot) {
+func (s *Service) setSnapshotForProvider(provider source.ProviderID, snapshot *manifestSnapshot) {
 	if provider == source.ProviderBMCLAPI {
-		bmclSnapshot = snapshot
+		s.bmclSnapshot = snapshot
 		return
 	}
-	currentSnapshot = snapshot
+	s.currentSnapshot = snapshot
 }
 
 // cachedSnapshotLocked 返回 provider 的内存/磁盘缓存快照，不发起网络请求。
 // 调用方必须持有 stateMu。
-func cachedSnapshotLocked(root string, provider source.ProviderID) *manifestSnapshot {
-	if snapshot := snapshotForProvider(provider); snapshot != nil {
+func (s *Service) cachedSnapshotLocked(root string, provider source.ProviderID) *manifestSnapshot {
+	if snapshot := s.snapshotForProvider(provider); snapshot != nil {
 		return snapshot
 	}
-	cached, _ := loadCacheForProvider(root, provider)
+	cached, _ := s.loadCacheForProvider(root, provider)
 	if cached != nil {
-		setSnapshotForProvider(provider, cached)
+		s.setSnapshotForProvider(provider, cached)
 	}
 	return cached
 }
@@ -185,9 +182,9 @@ func readCacheMetaForProvider(root string, provider source.ProviderID) (manifest
 	return readCacheMeta(root)
 }
 
-func loadCacheForProvider(root string, provider source.ProviderID) (*manifestSnapshot, *AppError) {
+func (s *Service) loadCacheForProvider(root string, provider source.ProviderID) (*manifestSnapshot, *AppError) {
 	if provider != source.ProviderBMCLAPI {
-		return loadCache(root)
+		return s.loadCache(root)
 	}
 	path := cachePathForProvider(root, provider)
 	raw, err := os.ReadFile(path)
@@ -196,7 +193,7 @@ func loadCacheForProvider(root string, provider source.ProviderID) (*manifestSna
 	}
 	snapshot, appErr := parseManifest(raw)
 	if appErr != nil {
-		lastManifestErrorCode = appErr.Code
+		s.lastManifestErrorCode = appErr.Code
 		return nil, nil
 	}
 	if location, found := manifestLocationFor(provider); found {

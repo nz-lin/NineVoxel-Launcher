@@ -23,20 +23,21 @@ import (
 //
 // 对外只暴露接口冻结清单 §1.4 中属于 P3-08 的三个只读方法；
 // `InstallRuntime` 与 `SelectRuntime` 属 P3-09，本卡不实现，也不会被绑定生成。
-type RuntimeService struct{}
+type RuntimeService struct {
+	svc *Service
+}
 
-// NewWailsService 创建运行时服务，返回值可直接加入 application.Options.Services。
-//
-// 服务无状态：探测结果保存在包级缓存里（5 分钟），由前端按需查询。
-func NewWailsService() application.Service {
-	return application.NewService(&RuntimeService{})
+// NewWailsService 用运行时模块实例创建 Wails 服务外壳，返回值可直接加入
+// application.Options.Services。
+func NewWailsService(svc *Service) application.Service {
+	return application.NewService(&RuntimeService{svc: svc})
 }
 
 // ServiceStartup 在窗口可见前迁移旧的单一 Java 路径设置。
 //
 // 迁移失败不阻止启动：旧设置仍可由启动链路读取，下一次启动会再次尝试。
 func (s *RuntimeService) ServiceStartup(_ context.Context, _ application.ServiceOptions) error {
-	migrateLegacyLocalRuntime()
+	s.svc.migrateLegacyLocalRuntime()
 	return nil
 }
 
@@ -46,7 +47,7 @@ func (s *RuntimeService) ServiceStartup(_ context.Context, _ application.Service
 // 探测失败不会让整个调用失败：失败候选以 warnings 返回，界面应折叠展示。
 // 没有找到任何 Java 时返回空列表 + `RUNTIME_NOT_FOUND_001` 告警。
 func (s *RuntimeService) DetectRuntimes(req DetectRuntimeRequest) (RuntimeProbeResult, error) {
-	result, appErr := DetectRuntimes(req)
+	result, appErr := s.svc.DetectRuntimes(req)
 	if appErr != nil {
 		return RuntimeProbeResult{}, appErr
 	}
@@ -61,7 +62,7 @@ func (s *RuntimeService) DetectRuntimes(req DetectRuntimeRequest) (RuntimeProbeR
 //
 // 本机探测失败时仍然返回已安装项：已安装的 Runtime 不依赖探测成功。
 func (s *RuntimeService) ListRuntimes() (RuntimeList, error) {
-	list, appErr := listRuntimesWithInstalled()
+	list, appErr := s.svc.listRuntimesWithInstalled()
 	if appErr != nil {
 		return RuntimeList{}, appErr
 	}
@@ -74,7 +75,7 @@ func (s *RuntimeService) ListRuntimes() (RuntimeList, error) {
 // 只接受 `kind = downloaded` 的记录：本机探测到的 Java 由用户自行管理，
 // 启动器不会去删用户环境里的东西。
 func (s *RuntimeService) UninstallRuntime(req UninstallRuntimeRequest) (RuntimeList, error) {
-	list, appErr := UninstallRuntime(req)
+	list, appErr := s.svc.UninstallRuntime(req)
 	if appErr != nil {
 		return RuntimeList{}, appErr
 	}
@@ -83,7 +84,7 @@ func (s *RuntimeService) UninstallRuntime(req UninstallRuntimeRequest) (RuntimeL
 
 // RegisterLocalRuntime 绑定一个本机 Java，可重复添加不同版本。
 func (s *RuntimeService) RegisterLocalRuntime(req RegisterLocalRuntimeRequest) (RuntimeList, error) {
-	list, appErr := RegisterLocalRuntime(req)
+	list, appErr := s.svc.RegisterLocalRuntime(req)
 	if appErr != nil {
 		return RuntimeList{}, appErr
 	}
@@ -92,7 +93,7 @@ func (s *RuntimeService) RegisterLocalRuntime(req RegisterLocalRuntimeRequest) (
 
 // UnregisterLocalRuntime 移除一个手动绑定的本机 Java，不删除磁盘文件。
 func (s *RuntimeService) UnregisterLocalRuntime(req UnregisterLocalRuntimeRequest) (RuntimeList, error) {
-	list, appErr := UnregisterLocalRuntime(req)
+	list, appErr := s.svc.UnregisterLocalRuntime(req)
 	if appErr != nil {
 		return RuntimeList{}, appErr
 	}
@@ -104,7 +105,7 @@ func (s *RuntimeService) UnregisterLocalRuntime(req UnregisterLocalRuntimeReques
 // `source=unknown`（不是错误），界面必须提示用户手动选择。
 // 版本 id 为空、元数据不可读或非法时返回 `VERSION_METADATA_001`。
 func (s *RuntimeService) ResolveRuntimeRequirement(req RuntimeRequirementRequest) (RuntimeRequirement, error) {
-	requirement, appErr := ResolveRuntimeRequirement(req)
+	requirement, appErr := s.svc.ResolveRuntimeRequirement(req)
 	if appErr != nil {
 		return RuntimeRequirement{}, appErr
 	}
@@ -119,7 +120,7 @@ func (s *RuntimeService) ResolveRuntimeRequirement(req RuntimeRequirementRequest
 // 返回的 taskId 是进度事件的关联键（`runtime-install-<runtimeId>`），
 // 它不是下载队列里的任务 id：Runtime 安装不经过 P3-04 的队列（D-48）。
 func (s *RuntimeService) InstallRuntime(req InstallRuntimeRequest) (download.TaskAccepted, error) {
-	accepted, appErr := InstallRuntime(req)
+	accepted, appErr := s.svc.InstallRuntime(req)
 	if appErr != nil {
 		return download.TaskAccepted{}, appErr
 	}
@@ -131,7 +132,7 @@ func (s *RuntimeService) InstallRuntime(req InstallRuntimeRequest) (download.Tas
 // 只写 `java_runtimes.selected`，不新增设置 key（D-28）；
 // 与当前系统架构不匹配的 Runtime 需要 force=true 才能选中。
 func (s *RuntimeService) SelectRuntime(req SelectRuntimeRequest) (RuntimeList, error) {
-	list, appErr := SelectRuntime(req)
+	list, appErr := s.svc.SelectRuntime(req)
 	if appErr != nil {
 		return RuntimeList{}, appErr
 	}
@@ -155,7 +156,7 @@ func (s *RuntimeService) ListRuntimeVersions() []int {
 // 本方法内部完成「下载 → SHA-256 校验 → 解压 → 原子改名 → 落库」全流程，
 // 期间通过 download.task.changed.v1 推送进度，返回的 TaskAccepted 只表示已受理。
 func (s *RuntimeService) InstallRuntimeSource(req InstallRuntimeSourceRequest) (download.TaskAccepted, error) {
-	accepted, appErr := InstallRuntimeFromSource(req)
+	accepted, appErr := s.svc.InstallRuntimeFromSource(req)
 	if appErr != nil {
 		return download.TaskAccepted{}, appErr
 	}
@@ -172,7 +173,7 @@ func (s *RuntimeService) InstallRuntimeSource(req InstallRuntimeSourceRequest) (
 // 的安装随后会清理 staging、发送 state=cancelled 的进度终态并返回
 // `RUNTIME_INSTALL_CANCELLED_001`，不会写入 runtime 记录。
 func (s *RuntimeService) CancelRuntimeInstall(req RuntimeInstallCancelRequest) error {
-	if appErr := cancelRuntimeInstall(req.TaskID); appErr != nil {
+	if appErr := s.svc.cancelRuntimeInstall(req.TaskID); appErr != nil {
 		return appErr
 	}
 	return nil

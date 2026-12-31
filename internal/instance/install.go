@@ -74,7 +74,7 @@ func (s *InstanceService) installPreparedVersion(ctx context.Context, item Insta
 	if err := s.reportInstallationStage(item.ID, installResolving, 0, 0, 0); err != nil {
 		return installArtifacts{}, err
 	}
-	prepared, err := version.PrepareInstallation(versionID)
+	prepared, err := s.prepareInstallation(versionID)
 	if err != nil {
 		return installArtifacts{}, fmt.Errorf("解析版本安装信息失败：%w", err)
 	}

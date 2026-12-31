@@ -16,24 +16,11 @@ import (
 	"example.com/ninevoxel/launcher/internal/logging"
 )
 
-// legacyJavaPathProvider / clearLegacyJavaPath 由装配层注入，用于把旧的单一
-// `launch.javaPath` 设置迁移为独立的本地 Runtime 绑定。
-var (
-	legacyJavaPathProvider func() string
-	clearLegacyJavaPath    func() error
-)
-
-// SetLegacyJavaPathMigration 注入旧路径设置的读取与清除方法。
-func SetLegacyJavaPathMigration(provider func() string, clear func() error) {
-	legacyJavaPathProvider = provider
-	clearLegacyJavaPath = clear
-}
-
 // registerLocalRuntime 校验并保存一个本机 Java，返回稳定的 runtimeId。
 //
 // 同一个可执行文件只保留最新探测到的一条记录；如果旧记录恰好是当前选中项，
 // 新记录继承选中状态，避免用户升级同一路径下的 Java 后丢失选择。
-func registerLocalRuntime(rawPath string) (string, *AppError) {
+func (s *Service) registerLocalRuntime(rawPath string) (string, *AppError) {
 	path, normalizeErr := filepath.Abs(strings.TrimSpace(rawPath))
 	if normalizeErr != nil || strings.TrimSpace(rawPath) == "" {
 		return "", newInputError(ErrorCodeRuntimeRequirement, messageRuntimeLocalPathRequired)
@@ -56,7 +43,7 @@ func registerLocalRuntime(rawPath string) (string, *AppError) {
 		CreatedAtMs:  nowMs,
 	}
 
-	db, dbErr := runtimeDatabase()
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return "", dbErr
 	}
@@ -138,7 +125,7 @@ func registerLocalRuntime(rawPath string) (string, *AppError) {
 	if commitErr := tx.Commit(); commitErr != nil {
 		return "", newSystemError(ErrorCodeRuntimeInstall, messageRuntimeWriteFailed, false)
 	}
-	invalidateRuntimeProbeCache()
+	s.invalidateRuntimeProbeCache()
 	runtimeLog().Info("已绑定本机 Java", logging.Fields{
 		Event: "runtime.local.bound",
 		Attributes: map[string]string{
@@ -152,30 +139,30 @@ func registerLocalRuntime(rawPath string) (string, *AppError) {
 // RegisterLocalRuntime 添加一个本机 Java 绑定并返回最新列表。
 //
 // 每次调用只新增/刷新所选可执行文件的记录，不会清除其他已绑定版本。
-func RegisterLocalRuntime(req RegisterLocalRuntimeRequest) (RuntimeList, *AppError) {
-	if _, appErr := registerLocalRuntime(req.JavaPath); appErr != nil {
+func (s *Service) RegisterLocalRuntime(req RegisterLocalRuntimeRequest) (RuntimeList, *AppError) {
+	if _, appErr := s.registerLocalRuntime(req.JavaPath); appErr != nil {
 		return RuntimeList{}, appErr
 	}
-	return listRuntimesWithInstalled()
+	return s.listRuntimesWithInstalled()
 }
 
 // UnregisterLocalRuntime 移除一个手动绑定的本机 Java，不删除磁盘文件。
-func UnregisterLocalRuntime(req UnregisterLocalRuntimeRequest) (RuntimeList, *AppError) {
+func (s *Service) UnregisterLocalRuntime(req UnregisterLocalRuntimeRequest) (RuntimeList, *AppError) {
 	runtimeID := strings.TrimSpace(req.RuntimeID)
 	if runtimeID == "" {
 		return RuntimeList{}, newInputError(ErrorCodeRuntimeRequirement, messageRuntimeUninstallIDRequired)
 	}
-	row, findErr := findRuntimeRow(context.Background(), runtimeID)
+	row, findErr := s.findRuntimeRow(context.Background(), runtimeID)
 	if findErr != nil {
 		return RuntimeList{}, findErr
 	}
 	if row == nil {
-		return listRuntimesWithInstalled()
+		return s.listRuntimesWithInstalled()
 	}
 	if row.Kind != SourceLocal {
 		return RuntimeList{}, newInputError(ErrorCodeRuntimeRequirement, messageRuntimeLocalRemoveRejected)
 	}
-	db, dbErr := runtimeDatabase()
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return RuntimeList{}, dbErr
 	}
@@ -195,17 +182,17 @@ func UnregisterLocalRuntime(req UnregisterLocalRuntimeRequest) (RuntimeList, *Ap
 	if commitErr := tx.Commit(); commitErr != nil {
 		return RuntimeList{}, newSystemError(ErrorCodeRuntimeInstall, messageRuntimeWriteFailed, false)
 	}
-	invalidateRuntimeProbeCache()
+	s.invalidateRuntimeProbeCache()
 	runtimeLog().Info("已移除本机 Java 绑定", logging.Fields{
 		Event:      "runtime.local.unbound",
 		Attributes: map[string]string{"runtimeId": runtimeID},
 	})
-	return listRuntimesWithInstalled()
+	return s.listRuntimesWithInstalled()
 }
 
 // localJavaPath 返回手动绑定保存的可执行文件路径；记录不存在时 ok=false。
-func localJavaPath(runtimeID string) (string, bool, *AppError) {
-	db, dbErr := runtimeDatabase()
+func (s *Service) localJavaPath(runtimeID string) (string, bool, *AppError) {
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return "", false, dbErr
 	}
@@ -226,8 +213,8 @@ func localJavaPath(runtimeID string) (string, bool, *AppError) {
 }
 
 // saveLocalJavaPathBinding 写入一条后端私有的本机 Java 路径映射。
-func saveLocalJavaPathBinding(runtimeID, javaPath string, createdAtMs int64) *AppError {
-	db, dbErr := runtimeDatabase()
+func (s *Service) saveLocalJavaPathBinding(runtimeID, javaPath string, createdAtMs int64) *AppError {
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return dbErr
 	}
@@ -246,8 +233,8 @@ func saveLocalJavaPathBinding(runtimeID, javaPath string, createdAtMs int64) *Ap
 }
 
 // RegisteredLocalJavaPaths 返回全部手动绑定的可执行文件路径。
-func RegisteredLocalJavaPaths() []string {
-	db, dbErr := runtimeDatabase()
+func (s *Service) RegisteredLocalJavaPaths() []string {
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return nil
 	}
@@ -288,16 +275,16 @@ func sameLocalJavaPath(left, right string) bool {
 //
 // 旧记录里只有当前这一条路径可恢复；历史上被覆盖掉的路径从未保存，无法自动恢复。
 // 迁移成功后由调用方清除旧设置，确保卸载某个绑定后不会再次被旧设置导入。
-func migrateLegacyLocalRuntime() {
+func (s *Service) migrateLegacyLocalRuntime() {
 	rawPath := ""
-	if legacyJavaPathProvider != nil {
-		rawPath = strings.TrimSpace(legacyJavaPathProvider())
+	if s.deps.LegacyJavaPath != nil {
+		rawPath = strings.TrimSpace(s.deps.LegacyJavaPath())
 	}
 	if rawPath == "" {
-		cleanupPathlessLocalRuntimes()
+		s.cleanupPathlessLocalRuntimes()
 		return
 	}
-	db, dbErr := runtimeDatabase()
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return
 	}
@@ -324,7 +311,7 @@ func migrateLegacyLocalRuntime() {
 			SourceLocal,
 		).Scan(&selectedLegacy)
 	}
-	newID, registerErr := registerLocalRuntime(rawPath)
+	newID, registerErr := s.registerLocalRuntime(rawPath)
 	if registerErr != nil {
 		runtimeLog().Warn("旧 Java 路径迁移失败", logging.Fields{
 			Event:     "runtime.legacy_import_failed",
@@ -333,7 +320,7 @@ func migrateLegacyLocalRuntime() {
 		return
 	}
 	if selectedLegacy > 0 {
-		if _, selectErr := SelectRuntime(SelectRuntimeRequest{RuntimeID: newID}); selectErr != nil {
+		if _, selectErr := s.SelectRuntime(SelectRuntimeRequest{RuntimeID: newID}); selectErr != nil {
 			runtimeLog().Warn("迁移后的 Java 选中失败", logging.Fields{
 				Event:     "runtime.legacy_select_failed",
 				ErrorCode: selectErr.Code,
@@ -341,9 +328,9 @@ func migrateLegacyLocalRuntime() {
 			return
 		}
 	}
-	cleanupPathlessLocalRuntimes()
-	if clearLegacyJavaPath != nil {
-		if clearErr := clearLegacyJavaPath(); clearErr != nil {
+	s.cleanupPathlessLocalRuntimes()
+	if s.deps.ClearLegacyJavaPath != nil {
+		if clearErr := s.deps.ClearLegacyJavaPath(); clearErr != nil {
 			runtimeLog().Warn("清除旧 Java 路径设置失败", logging.Fields{
 				Event:     "runtime.legacy_clear_failed",
 				ErrorCode: ErrorCodeRuntimeInstall,
@@ -353,8 +340,8 @@ func migrateLegacyLocalRuntime() {
 }
 
 // cleanupPathlessLocalRuntimes 删除无法定位可执行文件的旧本机记录。
-func cleanupPathlessLocalRuntimes() {
-	db, dbErr := runtimeDatabase()
+func (s *Service) cleanupPathlessLocalRuntimes() {
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return
 	}
@@ -367,11 +354,3 @@ func cleanupPathlessLocalRuntimes() {
 		SourceLocal,
 	)
 }
-
-// runtimeLocalPathProvider 由装配层注入，把已绑定的路径接入本机探测。
-func SetLocalJavaPathProvider(provider func() []string) {
-	localJavaPathProvider = provider
-}
-
-// localJavaPathProvider 返回手动绑定的全部路径。
-var localJavaPathProvider func() []string

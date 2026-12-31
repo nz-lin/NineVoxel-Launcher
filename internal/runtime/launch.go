@@ -13,13 +13,13 @@ import (
 // ResolveRuntimeExecutable returns the absolute Java executable path for a
 // runtime ID. Callers must keep the result in the backend and must not render
 // or persist it in a frontend DTO.
-func ResolveRuntimeExecutable(runtimeID string) (string, error) {
+func (s *Service) ResolveRuntimeExecutable(runtimeID string) (string, error) {
 	id := strings.TrimSpace(runtimeID)
 	if id == "" {
 		return "", errors.New("未选择 Java 运行时")
 	}
 
-	row, findErr := findRuntimeRow(context.Background(), id)
+	row, findErr := s.findRuntimeRow(context.Background(), id)
 	if findErr != nil {
 		return "", errors.New("无法读取 Java 运行时记录")
 	}
@@ -46,7 +46,7 @@ func ResolveRuntimeExecutable(runtimeID string) (string, error) {
 
 	if row != nil && row.Kind == SourceLocal {
 		// 手动绑定的本机 Java：路径保存在后端私有映射中，可直接按 runtimeId 解析。
-		path, ok, pathErr := localJavaPath(id)
+		path, ok, pathErr := s.localJavaPath(id)
 		if pathErr != nil {
 			return "", errors.New("无法读取本机 Java 绑定")
 		}
@@ -70,15 +70,15 @@ func isRegularExecutable(path string) bool {
 // ResolveSelectedRuntimeExecutable resolves the runtime currently selected in
 // RuntimeService. It is used only when no explicit instance/global Java path is
 // configured.
-func ResolveSelectedRuntimeExecutable() (string, error) {
-	id, appErr := selectedRuntimeID(context.Background())
+func (s *Service) ResolveSelectedRuntimeExecutable() (string, error) {
+	id, appErr := s.selectedRuntimeID(context.Background())
 	if appErr != nil {
 		return "", errors.New("无法读取已选 Java 运行时")
 	}
 	if strings.TrimSpace(id) == "" {
 		return "", errors.New("尚未选择 Java 运行时")
 	}
-	return ResolveRuntimeExecutable(id)
+	return s.ResolveRuntimeExecutable(id)
 }
 
 // runtimeCandidate 是选型时使用的运行时摘要。
@@ -99,16 +99,16 @@ type runtimeCandidate struct {
 // 为什么需要它：用户通常不会手动配置全局 Java，而「已选运行时」可能恰好是
 // 另一个版本装的那个——用 Java 25 跑要求 Java 8 的 1.7.10 会直接崩。
 // 版本 JSON 里的 `javaVersion.majorVersion` 是权威要求，据此匹配最省心。
-func ResolveRuntimeExecutableForMajor(major int) (string, error) {
+func (s *Service) ResolveRuntimeExecutableForMajor(major int) (string, error) {
 	if major <= 0 {
 		return "", errors.New("版本未声明 Java 大版本要求")
 	}
-	rows, appErr := installedRuntimeRows(context.Background())
+	rows, appErr := s.installedRuntimeRows(context.Background())
 	if appErr != nil {
 		return "", errors.New("无法读取已安装的 Java 运行时")
 	}
 
-	selectedID, _ := selectedRuntimeID(context.Background())
+	selectedID, _ := s.selectedRuntimeID(context.Background())
 	candidates := make([]runtimeCandidate, 0, len(rows))
 	for _, row := range rows {
 		candidates = append(candidates, runtimeCandidate{
@@ -122,7 +122,7 @@ func ResolveRuntimeExecutableForMajor(major int) (string, error) {
 	if picked == "" {
 		return "", errors.New("未找到满足该版本要求的 Java，请在 Java 管理器中安装")
 	}
-	return ResolveRuntimeExecutable(picked)
+	return s.ResolveRuntimeExecutable(picked)
 }
 
 // ResolveRuntimeExecutableExactMajor 严格按版本声明的大版本选择启动器管理的
@@ -130,15 +130,15 @@ func ResolveRuntimeExecutableForMajor(major int) (string, error) {
 //
 // 启动/安装链路使用本函数，缺失要求的大版本时返回可操作错误，由前端提示
 // 用户下载对应版本（autoDownloadJava=true 时进入该大版本的真实下载流程）。
-func ResolveRuntimeExecutableExactMajor(major int) (string, error) {
+func (s *Service) ResolveRuntimeExecutableExactMajor(major int) (string, error) {
 	if major <= 0 {
 		return "", errors.New("版本未声明 Java 大版本要求")
 	}
-	rows, appErr := installedRuntimeRows(context.Background())
+	rows, appErr := s.installedRuntimeRows(context.Background())
 	if appErr != nil {
 		return "", errors.New("无法读取已安装的 Java 运行时")
 	}
-	selectedID, _ := selectedRuntimeID(context.Background())
+	selectedID, _ := s.selectedRuntimeID(context.Background())
 	candidates := make([]runtimeCandidate, 0, len(rows))
 	for _, row := range rows {
 		candidates = append(candidates, runtimeCandidate{id: row.ID, major: row.MajorVersion, full: row.FullVersion})
@@ -147,7 +147,7 @@ func ResolveRuntimeExecutableExactMajor(major int) (string, error) {
 	if picked == "" {
 		return "", fmt.Errorf("未找到 Java %d 运行时，请先下载或指定 Java %d", major, major)
 	}
-	return ResolveRuntimeExecutable(picked)
+	return s.ResolveRuntimeExecutable(picked)
 }
 
 // ResolveRuntimeExecutableForInstaller 为加载器安装器选择 Java。
@@ -156,15 +156,15 @@ func ResolveRuntimeExecutableExactMajor(major int) (string, error) {
 // class 文件可由更高版本运行，因此仅对 16 允许“16 优先，否则取不低于 16 的
 // 最小兼容版本”。其它大版本保持精确匹配，避免掩盖 processor 的版本要求。
 // 该宽松策略只用于安装器，不改变游戏启动的严格 Java 要求。
-func ResolveRuntimeExecutableForInstaller(major int) (string, error) {
+func (s *Service) ResolveRuntimeExecutableForInstaller(major int) (string, error) {
 	if major != 16 {
-		return ResolveRuntimeExecutableExactMajor(major)
+		return s.ResolveRuntimeExecutableExactMajor(major)
 	}
-	rows, appErr := installedRuntimeRows(context.Background())
+	rows, appErr := s.installedRuntimeRows(context.Background())
 	if appErr != nil {
 		return "", errors.New("无法读取已安装的 Java 运行时")
 	}
-	selectedID, _ := selectedRuntimeID(context.Background())
+	selectedID, _ := s.selectedRuntimeID(context.Background())
 	candidates := make([]runtimeCandidate, 0, len(rows))
 	for _, row := range rows {
 		candidates = append(candidates, runtimeCandidate{
@@ -175,7 +175,7 @@ func ResolveRuntimeExecutableForInstaller(major int) (string, error) {
 	if picked == "" {
 		return "", fmt.Errorf("未找到 Java 16 或更高的兼容运行时，请安装 Java 16 或 Java 17")
 	}
-	return ResolveRuntimeExecutable(picked)
+	return s.ResolveRuntimeExecutable(picked)
 }
 
 // pickInstallerRuntimeForMajor 是安装器 Java 选型的纯函数部分，便于测试。

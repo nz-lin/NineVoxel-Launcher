@@ -24,11 +24,6 @@ type runtimeInstallCancelRegistry struct {
 	active map[string]map[*runtimeInstallCancelHandle]context.CancelFunc
 }
 
-// runtimeInstallCancels 是包级活动安装表，由互斥锁保护。
-var runtimeInstallCancels = &runtimeInstallCancelRegistry{
-	active: make(map[string]map[*runtimeInstallCancelHandle]context.CancelFunc),
-}
-
 // register 为 taskID 登记一个取消函数，并返回可注销自己的句柄。
 //
 // 同一个 taskID 允许多个活动项并存：取消时全部生效，注销时互不影响。
@@ -147,13 +142,13 @@ func detachRuntimeInstallCancel(ctx context.Context) (context.Context, context.C
 // cancelRuntimeInstall 处理来自服务层的取消请求。
 //
 // taskID 为空属于输入错误；未知/已完成/已进入提交阶段的 taskID 幂等返回 nil。
-func cancelRuntimeInstall(taskID string) *AppError {
+func (s *Service) cancelRuntimeInstall(taskID string) *AppError {
 	taskID = strings.TrimSpace(taskID)
 	if taskID == "" {
 		return newInputError(ErrorCodeRuntimeInstall, messageRuntimeInstallTaskRequired)
 	}
 	// 未找到活动项时直接返回 nil：前端只在 downloading 显示取消按钮，
 	// 点击与安装完成/进入提交阶段的竞态不应被当成错误。
-	runtimeInstallCancels.cancel(taskID)
+	s.cancels.cancel(taskID)
 	return nil
 }

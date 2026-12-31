@@ -21,7 +21,6 @@ import (
 	"strings"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
-	"example.com/ninevoxel/launcher/internal/version"
 )
 
 // JavaVersionMetadata 是版本元数据里与 Java 相关的部分。
@@ -89,7 +88,7 @@ func BuildRuntimeRequirement(meta JavaVersionMetadata) RuntimeRequirement {
 // 参数 req.VersionID 为 Minecraft 版本 id（例如 `1.21.4`）。
 // 返回 `source=unknown` 时不算错误：需求未知是正常状态，界面据此提示手动选择。
 // 只有「版本 id 为空」「元数据不可读」「元数据非法」「数据根不可用」才返回错误。
-func ResolveRuntimeRequirement(req RuntimeRequirementRequest) (RuntimeRequirement, *AppError) {
+func (s *Service) ResolveRuntimeRequirement(req RuntimeRequirementRequest) (RuntimeRequirement, *AppError) {
 	versionID := strings.TrimSpace(req.VersionID)
 	if versionID == "" {
 		return RuntimeRequirement{}, newInputError(ErrorCodeVersionMetadata, messageVersionIDRequired)
@@ -114,8 +113,10 @@ func ResolveRuntimeRequirement(req RuntimeRequirementRequest) (RuntimeRequiremen
 		// 本地没有版本 JSON：先按「版本详情」同一套规则按需获取一次再重试。
 		// 不这样做的话，用户从未打开过该版本详情时，解析 Java 需求必然失败
 		// （历史上就是 VERSION_METADATA_001）。
-		if ensureErr := version.EnsureVersionMetadata(versionID); ensureErr != nil {
-			return RuntimeRequirement{}, newInputError(ErrorCodeVersionMetadata, messageMetadataUnreadable)
+		if s.deps.Versions != nil {
+			if ensureErr := s.deps.Versions.EnsureVersionMetadata(versionID); ensureErr != nil {
+				return RuntimeRequirement{}, newInputError(ErrorCodeVersionMetadata, messageMetadataUnreadable)
+			}
 		}
 		raw, readErr = os.ReadFile(filepath.Join(root, filepath.FromSlash(relPath)))
 		if readErr != nil {

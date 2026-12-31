@@ -28,7 +28,7 @@ type profileDocument struct {
 // EnsureProfile downloads and validates a Fabric or Quilt profile JSON and
 // stores it in the launcher's versions directory. An already valid local file
 // is reused without a network request.
-func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersion string) (string, *Error) {
+func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersion string, ensureMinecraftMetadata func(versionID string) *version.AppError) (string, *Error) {
 	if kind != KindFabric && kind != KindQuilt {
 		return "", inputError("该加载器不使用 profile 元数据安装。")
 	}
@@ -56,7 +56,10 @@ func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersi
 	if resolveErr != nil {
 		return "", profileError("加载器版本目录无效。", false)
 	}
-	if ensureErr := version.EnsureVersionMetadata(mc); ensureErr != nil {
+	if ensureMinecraftMetadata == nil {
+		return "", profileError("无法获取 Minecraft 父版本元数据，请先刷新版本清单。", true)
+	}
+	if ensureErr := ensureMinecraftMetadata(mc); ensureErr != nil {
 		return "", profileError("无法获取 Minecraft 父版本元数据，请先刷新版本清单。", true)
 	}
 	if profileFileValid(absolute, versionID, mc) {

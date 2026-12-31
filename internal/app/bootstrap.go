@@ -57,79 +57,6 @@ func RegisterSettingsService(in Bootstrap) Bootstrap {
 	return in
 }
 
-// RegisterVersionService 把版本清单服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P3-01 在共享装配文件中的**唯一**改动点：卡面（决策记录 D-40）要求
-// `internal/version/wails.go` 归 P3-01 独占，服务注册由装配层在这里追加。
-//
-// 为什么数据根也要在这里注入：
-// P3-01 与 P3-03 是并行开发的两张卡，`internal/version` 在编译期**不依赖**
-// `internal/artifact`（否则两张卡会互相等编译）。`internal/artifact` 才是数据根
-// 的唯一权威（便携版 `data` 优先、回退用户数据目录，见其 `DataRoot`），所以
-// 由装配层把两者接上，避免在 version 包里复制一份目录优先级逻辑。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加版本服务后的副本。
-func RegisterVersionService(in Bootstrap) Bootstrap {
-	// 只在装配阶段注入一次数据根解析：SetDataRootProvider 是包级状态，
-	// 重复注入会覆盖前一次，而 Options 在进程生命周期内只调用一次。
-	version.SetDataRootProvider(func() (string, error) {
-		root, err := artifact.DataRoot()
-		// 必须显式判空后返回 nil：artifact.DataRoot 返回的是 *artifact.Error，
-		// 直接 `return "", err` 会把「typed nil」装进 error 接口变成非 nil，
-		// 让调用方误以为数据根解析失败。
-		if err != nil {
-			return "", err
-		}
-		return root, nil
-	})
-
-	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService
-	// 的注册顺序保持不变（Wails 按注册顺序调用 ServiceStartup）。
-	in.Services = append(in.Services, version.NewWailsService())
-	return in
-}
-
-// RegisterRuntimeService 把运行时探测服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P3-08 在共享装配文件中的**唯一**改动点：卡面只授权追加一行注册。
-// 探测与需求映射都是只读能力（探测缓存留在进程内存、需求直接读版本元数据），
-// 因此不需要像版本服务那样在这里注入数据根 Provider。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加运行时服务后的副本。
-func RegisterRuntimeService(in Bootstrap) Bootstrap {
-	// 用户显式指定的 Java 路径：注入给运行时探测，作为**唯一**候选来源。
-	//
-	// 注入必须早于服务注册：探测在第一次调用 DetectRuntimes 时读取它。
-	// 空串表示「未指定」——此时启动器不探测本机任何 Java（不读 JAVA_HOME、
-	// 不扫 PATH、不遍历常见安装根），只使用自己下载安装的运行时。
-	//
-	// 与 D-57 的镜像开关同一模式：读的是设置服务的内存快照，不做磁盘 IO，
-	// 因此用户改完设置后下一次探测就能看到新值。
-	runtime.SetPreferredJavaPathProvider(func() string {
-		return settings.StringSetting(settings.KeyLaunchJavaPath, "")
-	})
-	// 已绑定的本机 Java 可以有多个；探测只读取这些明确绑定过的路径，
-	// 仍不读取 JAVA_HOME 或扫描 PATH。迁移由 RuntimeService.ServiceStartup 完成。
-	runtime.SetLocalJavaPathProvider(runtime.RegisteredLocalJavaPaths)
-	runtime.SetLegacyJavaPathMigration(
-		func() string { return settings.StringSetting(settings.KeyLaunchJavaPath, "") },
-		func() error {
-			if svc := settings.Svc(); svc != nil {
-				_, err := svc.Update(settings.UpdateRequest{Changes: map[string]any{
-					settings.KeyLaunchJavaPath: "",
-				}})
-				return err
-			}
-			return nil
-		},
-	)
-	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService、
-	// VersionService、DownloadService 的注册顺序保持不变
-	// （Wails 按注册顺序调用 ServiceStartup）。
-	in.Services = append(in.Services, runtime.NewWailsService())
-	return in
-}
-
 // RegisterAccountService 把账号服务追加到装配输入并返回扩充后的输入。
 //
 // 账号子系统（账号 SPI 首期）在运行时服务之后注册：登录/持久化/事件都由
@@ -164,8 +91,13 @@ func Options(in Bootstrap) application.Options {
 	in = RegisterSettingsService(in)
 	// P2-01：在设置服务之后追加启动服务，同样不改变已有顺序。
 	in = RegisterLaunchService(in)
-	// P3-01：在启动服务之后追加版本清单服务，并注入数据根解析。
-	in = RegisterVersionService(in)
+	// P3-01/W2-3：在启动服务之后装配版本清单模块。
+	//
+	// 数据根解析在组合根显式注入（原 version.SetDataRootProvider 包级 setter 已移除）：
+	// internal/version 在编译期不依赖 internal/artifact，internal/artifact 才是数据根
+	// 的唯一权威（便携版 data 优先、回退用户数据目录，见其 DataRoot）。
+	versionService := version.New(version.Deps{DataRoot: artifactDataRoot})
+	in.Services = append(in.Services, version.NewWailsService(versionService))
 	// P3-04：在版本服务之后装配下载模块（只追加注册，不改变已有顺序）。
 	//
 	// 下载源模式注入共享 source 选择器，文件与元数据共用。为什么用 Provider
@@ -180,11 +112,39 @@ func Options(in Bootstrap) application.Options {
 		return mode
 	})
 	// 下载模块经构造注入：计划生成器由版本子系统提供，下载队列不再依赖包级 setter。
-	downloadModule := download.New(download.Deps{PlanSource: version.DownloadPlan})
+	downloadModule := download.New(download.Deps{PlanSource: versionService.DownloadPlan})
 	rootShutdowns = append(rootShutdowns, downloadModule.Shutdown)
 	in.Services = append(in.Services, downloadModule.WailsService())
 	// P3-08：在下载服务之后追加运行时探测服务（只追加注册，不改变已有顺序）。
-	in = RegisterRuntimeService(in)
+	// P3-08/W2-4：在下载服务之后装配运行时模块。
+	//
+	// 依赖经 Deps 显式注入（原 SetPreferredJavaPathProvider / SetLocalJavaPathProvider /
+	// SetLegacyJavaPathMigration 包级 setter 已移除）：
+	//   - 全局 Java 路径与旧设置迁移读设置服务的内存快照，不做磁盘 IO；
+	//   - 本机绑定路径来自运行时自身的记录（由注入的 runtimeService 提供）；
+	//   - 解析 Java 需求时通过版本模块按需补齐版本元数据。
+	// 追加而不是替换：已有服务注册顺序保持不变（Wails 按注册顺序调用 ServiceStartup）。
+	var runtimeService *runtime.Service
+	runtimeService = runtime.New(runtime.Deps{
+		PreferredJavaPath: func() string {
+			return settings.StringSetting(settings.KeyLaunchJavaPath, "")
+		},
+		LocalJavaPaths: func() []string { return runtimeService.RegisteredLocalJavaPaths() },
+		LegacyJavaPath: func() string {
+			return settings.StringSetting(settings.KeyLaunchJavaPath, "")
+		},
+		ClearLegacyJavaPath: func() error {
+			if svc := settings.Svc(); svc != nil {
+				_, err := svc.Update(settings.UpdateRequest{Changes: map[string]any{
+					settings.KeyLaunchJavaPath: "",
+				}})
+				return err
+			}
+			return nil
+		},
+		Versions: versionService,
+	})
+	in.Services = append(in.Services, runtime.NewWailsService(runtimeService))
 	// 账号 SPI 首期：在运行时服务之后追加账号服务（只追加注册，不改变已有顺序）。
 	in = RegisterAccountService(in)
 	in.Services = append(in.Services, loader.NewWailsService())
@@ -200,7 +160,8 @@ func Options(in Bootstrap) application.Options {
 	// 关闭由组合根登记的钩子负责。
 	instanceService := instance.New(instance.Deps{
 		Downloads:   downloadModule,
-		InstallJava: resolveInstallJava,
+		InstallJava: resolveInstallJava(runtimeService),
+		Versions:    versionService,
 	})
 	in.Services = append(in.Services, application.NewService(instanceService))
 	rootShutdowns = append(rootShutdowns, func() { _ = instanceService.ServiceShutdown() })
@@ -225,10 +186,10 @@ func Options(in Bootstrap) application.Options {
 			}
 			return instanceToLaunchConfig(config), nil
 		},
-		JavaRuntimeByID:     runtime.ResolveRuntimeExecutable,
-		SelectedJavaRuntime: runtime.ResolveSelectedRuntimeExecutable,
+		JavaRuntimeByID:     runtimeService.ResolveRuntimeExecutable,
+		SelectedJavaRuntime: runtimeService.ResolveSelectedRuntimeExecutable,
 		// 严格按版本要求的大版本自动匹配：缺失时如实报错并触发下载流程，不静默用更高版本替代。
-		JavaForMajor: runtime.ResolveRuntimeExecutableExactMajor,
+		JavaForMajor: runtimeService.ResolveRuntimeExecutableExactMajor,
 		// 真实游玩统计：launch 在 Cmd.Wait() 返回并完成 finalize 后回调持久化。
 		// 由实例服务负责写入 instance.json 与 SQLite 索引，避免 launch 反向依赖。
 		PlaySession: func(record launch.PlaySessionRecord) {
@@ -260,34 +221,49 @@ func Options(in Bootstrap) application.Options {
 	}
 }
 
+// artifactDataRoot 把 artifact.DataRoot 适配成版本模块的数据根解析函数。
+//
+// 必须显式判空后返回 nil：artifact.DataRoot 返回的是 *artifact.Error，
+// 直接 `return "", err` 会把「typed nil」装进 error 接口变成非 nil，
+// 让调用方误以为数据根解析失败。
+func artifactDataRoot() (string, error) {
+	root, err := artifact.DataRoot()
+	if err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
 // resolveInstallJava 解析加载器安装器使用的 Java 路径（由组合根注入给实例模块）。
 //
 // 与启动使用同一优先级：实例运行时 → 实例路径 → 全局路径 → 按 MC 版本要求自动匹配。
 // 安装器对 Java 版本同样敏感，Java 16 可由更高的兼容版本运行安装器；游戏启动仍
 // 由 launch 按版本声明单独严格匹配。
-func resolveInstallJava(customPath, customRuntimeID, mcVersion string) (string, error) {
-	if customRuntimeID != "" {
-		return runtime.ResolveRuntimeExecutable(customRuntimeID)
-	}
-	if customPath != "" {
-		return customPath, nil
-	}
-	if globalPath := settings.StringSetting(settings.KeyLaunchJavaPath, ""); globalPath != "" {
-		return globalPath, nil
-	}
-	// 没有显式配置时按版本要求自动匹配：安装器对 Java 版本同样敏感。
-	if major := launch.RequiredJavaMajorForVersion(mcVersion); major > 0 {
-		if path, majorErr := runtime.ResolveRuntimeExecutableForInstaller(major); majorErr == nil {
-			return path, nil
+func resolveInstallJava(runtimes *runtime.Service) instance.InstallJavaResolver {
+	return func(customPath, customRuntimeID, mcVersion string) (string, error) {
+		if customRuntimeID != "" {
+			return runtimes.ResolveRuntimeExecutable(customRuntimeID)
 		}
-		// 除 Java 16 会优先使用兼容的更高版本外，其它要求仍严格匹配；
-		// 不允许低于要求的大版本，以免掩盖 processor 的版本要求。
-		if major == 16 {
-			return "", fmt.Errorf("该版本需要 Java 16 或更高的兼容运行时，请先安装 Java 16 或 Java 17")
+		if customPath != "" {
+			return customPath, nil
 		}
-		return "", fmt.Errorf("该版本需要 Java %d 才能运行加载器安装器，请先安装或指定 Java %d", major, major)
+		if globalPath := settings.StringSetting(settings.KeyLaunchJavaPath, ""); globalPath != "" {
+			return globalPath, nil
+		}
+		// 没有显式配置时按版本要求自动匹配：安装器对 Java 版本同样敏感。
+		if major := launch.RequiredJavaMajorForVersion(mcVersion); major > 0 {
+			if path, majorErr := runtimes.ResolveRuntimeExecutableForInstaller(major); majorErr == nil {
+				return path, nil
+			}
+			// 除 Java 16 会优先使用兼容的更高版本外，其它要求仍严格匹配；
+			// 不允许低于要求的大版本，以免掩盖 processor 的版本要求。
+			if major == 16 {
+				return "", fmt.Errorf("该版本需要 Java 16 或更高的兼容运行时，请先安装 Java 16 或 Java 17")
+			}
+			return "", fmt.Errorf("该版本需要 Java %d 才能运行加载器安装器，请先安装或指定 Java %d", major, major)
+		}
+		return runtimes.ResolveSelectedRuntimeExecutable()
 	}
-	return runtime.ResolveSelectedRuntimeExecutable()
 }
 
 // instanceToLaunchConfig 是实例解析结果到启动器内部配置的唯一映射点。

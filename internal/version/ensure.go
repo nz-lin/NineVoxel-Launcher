@@ -16,10 +16,10 @@ package version
 // 返回 nil 表示元数据可用；失败时返回与 GetVersionDetail 相同的错误码
 // （`VERSION_LAYOUT_001` 数据根不可用、`VERSION_MANIFEST_001` 清单缓存不可用、
 // `VERSION_JSON_001` 下载或校验失败）。
-func EnsureVersionMetadata(versionID string) *AppError {
-	root, rootErr := resolveDataRoot()
+func (s *Service) EnsureVersionMetadata(versionID string) *AppError {
+	root, rootErr := s.resolveDataRoot()
 	if rootErr != nil {
 		return rootErr
 	}
-	return ensureVersionMetadata(root, versionID)
+	return s.ensureVersionMetadata(root, versionID)
 }

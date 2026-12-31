@@ -35,7 +35,7 @@ func TestManifestMirrorSourceModeAndProviderCaches(t *testing.T) {
 	})
 
 	setSourceMode(t, source.ModeBMCLAPI)
-	status, appErr := RefreshManifest()
+	status, appErr := svc.RefreshManifest()
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
@@ -54,7 +54,7 @@ func TestManifestMirrorSourceModeAndProviderCaches(t *testing.T) {
 
 	// 切回官方模式时必须读官方槽，而不是吞掉 BMCL 槽。
 	setSourceMode(t, source.ModeOfficial)
-	status, appErr = RefreshManifest()
+	status, appErr = svc.RefreshManifest()
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
@@ -86,7 +86,7 @@ func TestManifestAutoFallbackToMirror(t *testing.T) {
 	setSourceMode(t, source.ModeAuto)
 	source.DefaultSelector().Reset()
 
-	status, appErr := RefreshManifest()
+	status, appErr := svc.RefreshManifest()
 	if appErr != nil {
 		t.Fatal(appErr)
 	}

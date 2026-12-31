@@ -157,7 +157,7 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 	// 下载计划按**原版版本**构建：加载器版本的依赖库没有独立的官方安装计划，
 	// 但它们的原生库与资源都来自原版版本。加载器专有库缺失时会留在最终校验里，
 	// 如实报告需要重装。
-	prepared, prepErr := prepareForRepair(repairBaseVersion(manifest, versionID))
+	prepared, prepErr := s.prepareForRepair(repairBaseVersion(manifest, versionID))
 	if prepErr != nil {
 		return report, fmt.Errorf("无法解析该版本的下载信息：%w", prepErr)
 	}
@@ -511,5 +511,13 @@ func artifactsFromManifest(manifest core.Manifest) installArtifacts {
 	return artifacts
 }
 
-// prepareForRepair 提供版本安装信息；测试可替换以避免访问线上元数据。
-var prepareForRepair = version.PrepareInstallation
+// prepareForRepairHook 是测试替换点：不设置时走注入的版本服务解析安装信息。
+var prepareForRepairHook func(string) (version.Installation, error)
+
+// prepareForRepair 提供版本安装信息（版本服务经组合根注入）。
+func (s *InstanceService) prepareForRepair(versionID string) (version.Installation, error) {
+	if prepareForRepairHook != nil {
+		return prepareForRepairHook(versionID)
+	}
+	return s.prepareInstallation(versionID)
+}

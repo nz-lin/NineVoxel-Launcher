@@ -103,7 +103,7 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 	fixture := newRuntimeTestFixture(t, host.roundTrip)
 
 	events := make(chan recordedRuntimeEvent, 256)
-	runtimeProgressSink = func(taskID, state string, progress float64, errorCode string) {
+	svc.progressSink = func(taskID, state string, progress float64, errorCode string) {
 		events <- recordedRuntimeEvent{TaskID: taskID, State: state, Progress: progress, ErrorCode: errorCode}
 	}
 
@@ -120,7 +120,7 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 	if err := os.WriteFile(markerPath, []byte("existing runtime"), 0o644); err != nil {
 		t.Fatalf("写入已有 runtime 标记文件失败: %v", err)
 	}
-	if appErr := saveRuntime(context.Background(), runtimeRow{
+	if appErr := svc.saveRuntime(context.Background(), runtimeRow{
 		ID: otherID, Kind: SourceDownloaded, MajorVersion: 17, FullVersion: "17.0.9",
 		Platform: currentPlatformName(), Arch: arch, Bitness: bitnessValue(currentBitness()),
 		Vendor: VendorZulu, SHA256: strings.Repeat("d", 64), SourceName: sourceNameZulu,
@@ -133,7 +133,7 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 	request := InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true}
 	resultCh := make(chan runtimeCancelInstallResult, 1)
 	go func() {
-		accepted, appErr := InstallRuntimeFromSource(request)
+		accepted, appErr := svc.InstallRuntimeFromSource(request)
 		resultCh <- runtimeCancelInstallResult{accepted: accepted, appErr: appErr}
 	}()
 
@@ -164,7 +164,7 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 		t.Errorf("taskId = %q 不符合 runtimeId 约定", taskID)
 	}
 
-	service := &RuntimeService{}
+	service := &RuntimeService{svc: svc}
 	if err := service.CancelRuntimeInstall(RuntimeInstallCancelRequest{TaskID: taskID}); err != nil {
 		t.Fatalf("取消请求本身不应报错: %v", err)
 	}
@@ -201,8 +201,8 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 	if last.State != runtimeEventStateCancelled || last.Progress != 0 || last.ErrorCode != ErrorCodeRuntimeInstallCancelled {
 		t.Errorf("末次事件异常: %+v", last)
 	}
-	if runtimeInstallCancels.contains(taskID) || runtimeInstallCancels.total() != 0 {
-		t.Errorf("取消后活动登记项应清空，total=%d", runtimeInstallCancels.total())
+	if svc.cancels.contains(taskID) || svc.cancels.total() != 0 {
+		t.Errorf("取消后活动登记项应清空，total=%d", svc.cancels.total())
 	}
 	if _, err := os.Stat(filepath.Join(fixture.runtimeDir(), wantID)); !os.IsNotExist(err) {
 		t.Errorf("取消后不应留下最终 runtime 目录，Stat err = %v", err)
@@ -216,7 +216,7 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 			t.Errorf("取消后 staging 未清理: %s", entry.Name())
 		}
 	}
-	rows, rowsErr := installedRuntimeRows(context.Background())
+	rows, rowsErr := svc.installedRuntimeRows(context.Background())
 	if rowsErr != nil || len(rows) != 1 || rows[0].ID != otherID {
 		t.Fatalf("取消后应只保留已有 runtime 行，rows=%+v err=%v", rows, rowsErr)
 	}
@@ -241,7 +241,7 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 
 	// 取消后重新安装同一版本应正常开始并成功。
 	blockArchive.Store(false)
-	accepted, appErr := InstallRuntimeFromSource(request)
+	accepted, appErr := svc.InstallRuntimeFromSource(request)
 	if appErr != nil {
 		t.Fatalf("取消后重新安装同一版本失败: %v", appErr)
 	}
@@ -251,15 +251,15 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(fixture.runtimeDir(), wantID, filepath.FromSlash(executableRel))); err != nil {
 		t.Errorf("重新安装后找不到可执行文件: %v", err)
 	}
-	rows, rowsErr = installedRuntimeRows(context.Background())
+	rows, rowsErr = svc.installedRuntimeRows(context.Background())
 	if rowsErr != nil || len(rows) != 2 {
 		t.Errorf("重新安装后应有 2 行，实际 rows=%d err=%v", len(rows), rowsErr)
 	}
 	if marker, err := os.ReadFile(markerPath); err != nil || string(marker) != "existing runtime" {
 		t.Errorf("重新安装后已有 runtime 文件受影响: content=%q err=%v", string(marker), err)
 	}
-	if runtimeInstallCancels.total() != 0 {
-		t.Errorf("重新安装完成后活动登记项总数 = %d，期望 0", runtimeInstallCancels.total())
+	if svc.cancels.total() != 0 {
+		t.Errorf("重新安装完成后活动登记项总数 = %d，期望 0", svc.cancels.total())
 	}
 	recorded = drainRecordedRuntimeEvents(events)
 	if len(recorded) == 0 || recorded[len(recorded)-1].State != runtimeEventStateCompleted {
@@ -272,7 +272,7 @@ func TestCancelRuntimeInstallDuringDownload(t *testing.T) {
 
 // TestCancelRuntimeInstallRejectsEmptyTaskIDAndIgnoresUnknown 验证取消接口的输入校验与幂等约定。
 func TestCancelRuntimeInstallRejectsEmptyTaskIDAndIgnoresUnknown(t *testing.T) {
-	service := &RuntimeService{}
+	service := &RuntimeService{svc: svc}
 	for _, taskID := range []string{"runtime-install-does-not-exist", "task-already-finished"} {
 		if err := service.CancelRuntimeInstall(RuntimeInstallCancelRequest{TaskID: taskID}); err != nil {
 			t.Errorf("未知/已完成 taskId %q 应幂等返回 nil，实际 %v", taskID, err)
@@ -289,7 +289,7 @@ func TestCancelRuntimeInstallRejectsEmptyTaskIDAndIgnoresUnknown(t *testing.T) {
 			t.Errorf("空 taskId 错误内容异常: %+v", appErr)
 		}
 	}
-	if runtimeInstallCancels.cancel("runtime-install-does-not-exist") {
+	if svc.cancels.cancel("runtime-install-does-not-exist") {
 		t.Error("取消不存在的 taskId 不应报告找到活动项")
 	}
 }
@@ -452,7 +452,7 @@ func TestInstallRuntimeFromSourceTimeoutEmitsFailedNotCancelled(t *testing.T) {
 	fixture := newRuntimeTestFixture(t, host.roundTrip)
 	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
 	defer cancel()
-	_, appErr := installRuntimeFromSource(ctx, InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
+	_, appErr := svc.installRuntimeFromSource(ctx, InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
 	requireCode(t, appErr, ErrorCodeRuntimeSource)
 	if appErr.Message != messageRuntimeSourceTimeout || !appErr.Retryable {
 		t.Errorf("安装超时应保持来源超时/可重试语义，实际 %+v", appErr)
@@ -472,10 +472,10 @@ func TestInstallRuntimeFromSourceTimeoutEmitsFailedNotCancelled(t *testing.T) {
 	_, arch, _ := zuluPlatformInfo(goruntime.GOOS, goruntime.GOARCH, 21)
 	wantID, _ := sourceRuntimeID(zuluComponentKey, &JavaRelease{Major: 21, FullVersion: "21.0.13.0.3", Arch: arch})
 	taskID := runtimeEventTaskPrefix + wantID
-	if runtimeInstallCancels.contains(taskID) || runtimeInstallCancels.total() != 0 {
-		t.Errorf("超时返回后活动登记表应已清空，total=%d", runtimeInstallCancels.total())
+	if svc.cancels.contains(taskID) || svc.cancels.total() != 0 {
+		t.Errorf("超时返回后活动登记表应已清空，total=%d", svc.cancels.total())
 	}
-	rows, rowsErr := installedRuntimeRows(context.Background())
+	rows, rowsErr := svc.installedRuntimeRows(context.Background())
 	if rowsErr != nil || len(rows) != 0 {
 		t.Fatalf("超时后不应写入数据库，rows=%d err=%v", len(rows), rowsErr)
 	}
@@ -495,13 +495,13 @@ func TestRuntimeInstallCancelIsIgnoredDuringCommitting(t *testing.T) {
 	archive := runtimeTestZip(t, map[string]string{"zulu-21/" + runtimeTestExecutableRel(): "java"})
 	host := newZuluTestHost(t, archive)
 	fixture := newRuntimeTestFixture(t, host.roundTrip)
-	service := &RuntimeService{}
+	service := &RuntimeService{svc: svc}
 	cancelResults := make(chan error, 1)
 	sawCommitting := false
-	runtimeProgressSink = func(taskID, state string, progress float64, errorCode string) {
+	svc.progressSink = func(taskID, state string, progress float64, errorCode string) {
 		if state == runtimeEventStateCommitting {
 			sawCommitting = true
-			if runtimeInstallCancels.contains(taskID) {
+			if svc.cancels.contains(taskID) {
 				cancelResults <- fmt.Errorf("committing 阶段仍登记着取消句柄")
 			} else {
 				cancelResults <- service.CancelRuntimeInstall(RuntimeInstallCancelRequest{TaskID: taskID})
@@ -511,7 +511,7 @@ func TestRuntimeInstallCancelIsIgnoredDuringCommitting(t *testing.T) {
 			TaskID: taskID, State: state, Progress: progress, ErrorCode: errorCode,
 		})
 	}
-	accepted, appErr := InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
+	accepted, appErr := svc.InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
 	if appErr != nil {
 		t.Fatalf("committing 阶段的取消不应中止安装，实际失败: %v", appErr)
 	}
@@ -532,7 +532,7 @@ func TestRuntimeInstallCancelIsIgnoredDuringCommitting(t *testing.T) {
 	if len(fixture.events) == 0 || fixture.events[len(fixture.events)-1].State != runtimeEventStateCompleted {
 		t.Errorf("末次事件应为 completed，实际 %+v", fixture.events)
 	}
-	rows, rowsErr := installedRuntimeRows(context.Background())
+	rows, rowsErr := svc.installedRuntimeRows(context.Background())
 	if rowsErr != nil || len(rows) != 1 {
 		t.Errorf("安装应正常落库 1 行，实际 rows=%d err=%v", len(rows), rowsErr)
 	}

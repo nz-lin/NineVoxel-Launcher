@@ -29,7 +29,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/fsutil"
@@ -122,11 +121,6 @@ var manifestAllowedHosts = map[string]bool{
 	"repo.maven.apache.org":            true,
 }
 
-// DataRootProvider 由外部注入数据根解析函数，避免本包在编译期依赖 artifact 包。
-//
-// 返回数据根的绝对路径；失败时返回错误（此时缓存读写不可用）。
-type DataRootProvider func() (string, error)
-
 // 包级可注入点。
 //
 // 这些变量只在包内可见：生产代码不可替换，测试可临时改写以注入假时钟、
@@ -151,58 +145,11 @@ var (
 	renameFile = os.Rename
 )
 
-// 包级状态。
-var (
-	// stateMu 保护 dataRootProvider、currentSnapshot 与 lastManifestErrorCode。
-	// 它同时充当刷新互斥：同一时刻只允许一个刷新流程。
-	stateMu sync.Mutex
-
-	// dataRootProvider 为数据根解析函数；未注入时为 nil。
-	dataRootProvider DataRootProvider
-
-	// currentSnapshot 为当前使用的清单状态（内存副本）；nil 表示尚未加载。
-	currentSnapshot *manifestSnapshot
-
-	// lastManifestErrorCode 记录最近一次获取失败的稳定错误码。
-	lastManifestErrorCode string
-)
-
 // logger 返回版本模块的日志器。
 //
 // 日志只记录条数、耗时、stale 与错误码，不记录 URL 查询串、响应体或用户目录。
 func logger() *logging.Logger {
 	return logging.Default.WithComponent("version")
-}
-
-// SetDataRootProvider 设置数据根提供者。
-//
-// 由装配层在 P3-03 完成后注入（例如指向 artifact.DataRoot）；
-// 未注入时任何缓存读写都返回 VERSION_LAYOUT_001，而不是静默使用当前目录。
-func SetDataRootProvider(provider DataRootProvider) {
-	stateMu.Lock()
-	defer stateMu.Unlock()
-
-	dataRootProvider = provider
-}
-
-// resolveDataRoot 解析数据根目录。
-//
-// 返回绝对路径；未注入或 provider 返回空路径/错误时返回 VERSION_LAYOUT_001。
-func resolveDataRoot() (string, *AppError) {
-	stateMu.Lock()
-	provider := dataRootProvider
-	stateMu.Unlock()
-
-	if provider == nil {
-		return "", newSystemError(ErrorCodeDataRootUnavailable, messageDataRootUnavailable, false)
-	}
-
-	root, err := provider()
-	root = strings.TrimSpace(root)
-	if err != nil || root == "" {
-		return "", newSystemError(ErrorCodeDataRootUnavailable, messageDataRootUnavailable, true)
-	}
-	return root, nil
 }
 
 // ListVersions 返回按类型过滤并分页后的版本列表。
@@ -213,16 +160,16 @@ func resolveDataRoot() (string, *AppError) {
 //   - 完全没有缓存且刷新失败时返回错误码，**不返回空列表假装成功**。
 //
 // Type 为空时只返回 release + snapshot；显式传 old_beta / old_alpha 才返回旧预览版。
-func ListVersions(req VersionListRequest) (VersionListResult, *AppError) {
-	root, appErr := resolveDataRoot()
+func (s *Service) ListVersions(req VersionListRequest) (VersionListResult, *AppError) {
+	root, appErr := s.resolveDataRoot()
 	if appErr != nil {
 		return VersionListResult{}, appErr
 	}
 
-	stateMu.Lock()
-	defer stateMu.Unlock()
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
 
-	snapshot, appErr := ensureSnapshotLocked(root)
+	snapshot, appErr := s.ensureSnapshotLocked(root)
 	if appErr != nil {
 		return VersionListResult{}, appErr
 	}
@@ -278,18 +225,18 @@ func ListVersions(req VersionListRequest) (VersionListResult, *AppError) {
 //
 // 该函数**不发起网络请求**：只读内存与磁盘缓存，因此 UI 可以在离线时安全轮询。
 // 数据根不可用时返回 VERSION_LAYOUT_001。
-func GetManifestStatus() (ManifestStatus, *AppError) {
-	root, appErr := resolveDataRoot()
+func (s *Service) GetManifestStatus() (ManifestStatus, *AppError) {
+	root, appErr := s.resolveDataRoot()
 	if appErr != nil {
 		return ManifestStatus{}, appErr
 	}
 
-	stateMu.Lock()
-	defer stateMu.Unlock()
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
 
 	var stale *manifestSnapshot
 	for _, provider := range manifestProviderOrder() {
-		snapshot := cachedSnapshotLocked(root, provider)
+		snapshot := s.cachedSnapshotLocked(root, provider)
 		if snapshot == nil {
 			continue
 		}
@@ -304,7 +251,7 @@ func GetManifestStatus() (ManifestStatus, *AppError) {
 		// 无缓存时仍返回「不可用」状态而不是错误：状态查询本身是诊断入口。
 		return ManifestStatus{
 			Available:     false,
-			LastErrorCode: lastManifestErrorCode,
+			LastErrorCode: s.lastManifestErrorCode,
 		}, nil
 	}
 	return statusOf(stale), nil
@@ -314,22 +261,22 @@ func GetManifestStatus() (ManifestStatus, *AppError) {
 //
 // 与 ListVersions 的降级策略不同：刷新失败时**返回错误**，让 UI 明确提示
 // 「刷新失败，当前使用缓存」；成功时清空上次错误码。
-func RefreshManifest() (ManifestStatus, *AppError) {
-	root, appErr := resolveDataRoot()
+func (s *Service) RefreshManifest() (ManifestStatus, *AppError) {
+	root, appErr := s.resolveDataRoot()
 	if appErr != nil {
 		return ManifestStatus{}, appErr
 	}
 
-	stateMu.Lock()
-	defer stateMu.Unlock()
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
 
 	startedAt := nowFunc()
 	var lastErr *AppError
 	for _, provider := range manifestProviderOrder() {
-		fresh, fetchErr := fetchManifest(context.Background(), root, provider)
+		fresh, fetchErr := s.fetchManifest(context.Background(), root, provider)
 		if fetchErr == nil {
-			setSnapshotForProvider(provider, fresh)
-			lastManifestErrorCode = ""
+			s.setSnapshotForProvider(provider, fresh)
+			s.lastManifestErrorCode = ""
 			logger().Info("版本清单已刷新", logging.Fields{
 				Attributes: map[string]string{
 					"count":      fmt.Sprintf("%d", len(fresh.versions)),
@@ -341,20 +288,20 @@ func RefreshManifest() (ManifestStatus, *AppError) {
 			return statusOf(fresh), nil
 		}
 		lastErr = fetchErr
-		lastManifestErrorCode = fetchErr.Code
-		if existing := cachedSnapshotLocked(root, provider); existing != nil {
+		s.lastManifestErrorCode = fetchErr.Code
+		if existing := s.cachedSnapshotLocked(root, provider); existing != nil {
 			markStaleLocked(existing, fetchErr.Code)
 		}
 	}
 	logger().Warn("版本清单刷新失败", logging.Fields{
-		ErrorCode: lastManifestErrorCode,
+		ErrorCode: s.lastManifestErrorCode,
 		Attributes: map[string]string{
 			"durationMs": fmt.Sprintf("%d", nowFunc().Sub(startedAt).Milliseconds()),
 		},
 	})
 	var fallback *manifestSnapshot
 	for _, provider := range manifestProviderOrder() {
-		if existing := cachedSnapshotLocked(root, provider); existing != nil {
+		if existing := s.cachedSnapshotLocked(root, provider); existing != nil {
 			if fallback == nil || existing.fetchedAtMs > fallback.fetchedAtMs {
 				fallback = existing
 			}
@@ -373,24 +320,24 @@ func RefreshManifest() (ManifestStatus, *AppError) {
 // ensureSnapshotLocked 返回可用清单，必要时先刷新。
 //
 // 调用前提：持有 stateMu。返回的 snapshot 可能带 stale 标记，但不会是 nil。
-func ensureSnapshotLocked(root string) (*manifestSnapshot, *AppError) {
+func (s *Service) ensureSnapshotLocked(root string) (*manifestSnapshot, *AppError) {
 	now := nowFunc()
 	var stale *manifestSnapshot
 	var lastErr *AppError
 	for _, provider := range manifestProviderOrder() {
-		snapshot := cachedSnapshotLocked(root, provider)
+		snapshot := s.cachedSnapshotLocked(root, provider)
 		if snapshot != nil && !expiredAt(snapshot, now) {
 			return snapshot, nil
 		}
 		startedAt := nowFunc()
-		fresh, fetchErr := fetchManifest(context.Background(), root, provider)
+		fresh, fetchErr := s.fetchManifest(context.Background(), root, provider)
 		if fetchErr == nil {
-			setSnapshotForProvider(provider, fresh)
-			lastManifestErrorCode = ""
+			s.setSnapshotForProvider(provider, fresh)
+			s.lastManifestErrorCode = ""
 			return fresh, nil
 		}
 		lastErr = fetchErr
-		lastManifestErrorCode = fetchErr.Code
+		s.lastManifestErrorCode = fetchErr.Code
 		logger().Warn("版本清单获取失败", logging.Fields{
 			ErrorCode: fetchErr.Code,
 			Attributes: map[string]string{
@@ -450,9 +397,9 @@ func statusOf(snapshot *manifestSnapshot) ManifestStatus {
 }
 
 // statusOfOrEmpty 在 snapshot 为 nil 时返回不可用状态。
-func statusOfOrEmpty(snapshot *manifestSnapshot) ManifestStatus {
+func (s *Service) statusOfOrEmpty(snapshot *manifestSnapshot) ManifestStatus {
 	if snapshot == nil {
-		return ManifestStatus{Available: false, LastErrorCode: lastManifestErrorCode}
+		return ManifestStatus{Available: false, LastErrorCode: s.lastManifestErrorCode}
 	}
 	return statusOf(snapshot)
 }
@@ -515,7 +462,7 @@ func parseTypeFilter(raw string) map[string]bool {
 // 官方候选继续使用严格白名单重定向校验；BMCLAPI 候选使用放宽到 CDN 的
 // HTTPS/跳数校验。网络失败、状态码异常与非 304 的响应都按 VERSION_MANIFEST_001
 // 返回；结构非法返回 VERSION_MANIFEST_002；地址非法返回 VERSION_URL_001。
-func fetchManifest(ctx context.Context, root string, provider source.ProviderID) (*manifestSnapshot, *AppError) {
+func (s *Service) fetchManifest(ctx context.Context, root string, provider source.ProviderID) (*manifestSnapshot, *AppError) {
 	location, found := manifestLocationFor(provider)
 	if !found {
 		return nil, newInputError(ErrorCodeURLInvalid, messageURLHostNotAllowed)
@@ -536,7 +483,7 @@ func fetchManifest(ctx context.Context, root string, provider source.ProviderID)
 	}
 
 	var etag string
-	if snapshot := snapshotForProvider(provider); snapshot != nil {
+	if snapshot := s.snapshotForProvider(provider); snapshot != nil {
 		etag = snapshot.etag
 	} else if cached, err := readCacheMetaForProvider(root, provider); err == nil {
 		etag = cached.ETag
@@ -570,7 +517,7 @@ func fetchManifest(ctx context.Context, root string, provider source.ProviderID)
 
 	if response.StatusCode == http.StatusNotModified {
 		markMetadataSuccess(provider)
-		return useNotModifiedSnapshot(root, provider, etag)
+		return s.useNotModifiedSnapshot(root, provider, etag)
 	}
 
 	if response.StatusCode != http.StatusOK {
@@ -624,10 +571,10 @@ func fetchManifest(ctx context.Context, root string, provider source.ProviderID)
 //
 // 只有在已有缓存时才会发送 If-None-Match，因此这里旧内容必然存在；
 // 若磁盘缓存已被外部删除，则退化为一次错误（提示稍后重试）。
-func useNotModifiedSnapshot(root string, provider source.ProviderID, etag string) (*manifestSnapshot, *AppError) {
-	previous := snapshotForProvider(provider)
+func (s *Service) useNotModifiedSnapshot(root string, provider source.ProviderID, etag string) (*manifestSnapshot, *AppError) {
+	previous := s.snapshotForProvider(provider)
 	if previous == nil {
-		cached, loadErr := loadCacheForProvider(root, provider)
+		cached, loadErr := s.loadCacheForProvider(root, provider)
 		if loadErr != nil || cached == nil {
 			return nil, newExternalError(ErrorCodeManifestFetch, messageManifestNetworkFailed, true)
 		}
@@ -893,7 +840,7 @@ func writeFileAtomic(target string, data []byte) error {
 //
 // 无缓存、内容损坏或元数据缺失时返回 nil（调用方按「无缓存」处理）；
 // 元数据缺失但清单存在时，用文件修改时间兜底并标记过期，避免误判为新鲜。
-func loadCache(root string) (*manifestSnapshot, *AppError) {
+func (s *Service) loadCache(root string) (*manifestSnapshot, *AppError) {
 	raw, err := os.ReadFile(cachePath(root))
 	if err != nil {
 		return nil, nil
@@ -902,7 +849,7 @@ func loadCache(root string) (*manifestSnapshot, *AppError) {
 	snapshot, appErr := parseManifest(raw)
 	if appErr != nil {
 		// 缓存损坏：按无缓存处理，让上层重新获取；错误码留给状态查询展示。
-		lastManifestErrorCode = appErr.Code
+		s.lastManifestErrorCode = appErr.Code
 		logger().Warn("版本清单缓存无法解析", logging.Fields{ErrorCode: appErr.Code})
 		return nil, nil
 	}

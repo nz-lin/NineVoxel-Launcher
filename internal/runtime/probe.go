@@ -21,7 +21,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	goruntime "runtime"
@@ -257,19 +256,6 @@ type javaCandidate struct {
 	origin string
 }
 
-// preferredJavaPathProvider 返回启动配置里显式指定的 Java 路径。
-//
-// 默认 nil：本卡不接 launch 配置（`internal/launch` 禁改），
-// 由后续卡在装配层调用 `SetPreferredJavaPathProvider` 接入，属预留接口而非死代码。
-var preferredJavaPathProvider func() string
-
-// SetPreferredJavaPathProvider 注入「用户显式指定的 Java 路径」来源。
-//
-// 传 nil 可清除注入。探测时会把它作为优先级最高的候选。
-func SetPreferredJavaPathProvider(provider func() string) {
-	preferredJavaPathProvider = provider
-}
-
 // nowFunc 返回当前时间；测试可替换。
 var nowFunc = time.Now
 
@@ -284,11 +270,11 @@ var nowFunc = time.Now
 // 不会因为机器上碰巧装了别的 JDK 就多出几项、也不会让启动参数悄悄指向
 // 一个用户没有选择过的运行时。用户要复用外部 JDK 时，必须在设置里显式填路径。
 //
-// 未注入 preferredJavaPathProvider 时返回空列表——「没有可用 Java」是正常状态，
+// 未注入 s.deps.PreferredJavaPath 时返回空列表——「没有可用 Java」是正常状态，
 // 由 runProbeSession 转成引导性告警，而不是伪造一个默认值。
 //
 // 不修改任何环境变量；本函数只读取显式配置，连环境变量都不读。
-func enumerateJavaCandidates() []javaCandidate {
+func (s *Service) enumerateJavaCandidates() []javaCandidate {
 	candidates := make([]javaCandidate, 0, 4)
 	seen := make(map[string]bool, 4)
 
@@ -310,13 +296,13 @@ func enumerateJavaCandidates() []javaCandidate {
 		candidates = append(candidates, javaCandidate{path: clean, origin: origin})
 	}
 
-	if localJavaPathProvider != nil {
-		for _, path := range localJavaPathProvider() {
+	if s.deps.LocalJavaPaths != nil {
+		for _, path := range s.deps.LocalJavaPaths() {
 			add(path, "bound")
 		}
 	}
-	if preferredJavaPathProvider != nil {
-		add(preferredJavaPathProvider(), "preferred")
+	if s.deps.PreferredJavaPath != nil {
+		add(s.deps.PreferredJavaPath(), "preferred")
 	}
 
 	return candidates
@@ -630,21 +616,13 @@ func currentBitness() string {
 	return Bitness32
 }
 
-// probeCache 保存最近一次探测结果（进程内缓存，5 分钟有效）。
-var probeCache struct {
-	mu       sync.Mutex
-	result   RuntimeProbeResult
-	probedAt time.Time
-	valid    bool
-}
-
 // invalidateRuntimeProbeCache 清除探测缓存。
 //
 // 绑定、解绑与选择变化后，下一次列表必须重新读取真实路径，不能复用旧结果。
-func invalidateRuntimeProbeCache() {
-	probeCache.mu.Lock()
-	probeCache.valid = false
-	probeCache.mu.Unlock()
+func (s *Service) invalidateRuntimeProbeCache() {
+	s.probeCache.mu.Lock()
+	s.probeCache.valid = false
+	s.probeCache.mu.Unlock()
 }
 
 // DetectRuntimes 探测本机 Java，命中未过期缓存时直接返回缓存副本。
@@ -652,24 +630,24 @@ func invalidateRuntimeProbeCache() {
 // 探测串行执行：每个候选最多 5 秒，候选上限 32 个；失败候选以告警返回，
 // 不影响其余候选。没有任何候选时返回空列表 + `RUNTIME_NOT_FOUND_001` 告警，
 // 而不是返回错误——「本机没装 Java」是正常状态，界面需要它来引导用户。
-func DetectRuntimes(req DetectRuntimeRequest) (RuntimeProbeResult, *AppError) {
-	probeCache.mu.Lock()
-	defer probeCache.mu.Unlock()
+func (s *Service) DetectRuntimes(req DetectRuntimeRequest) (RuntimeProbeResult, *AppError) {
+	s.probeCache.mu.Lock()
+	defer s.probeCache.mu.Unlock()
 
 	now := nowFunc()
-	if !req.Refresh && probeCache.valid && now.Sub(probeCache.probedAt) < probeCacheTTL {
-		cached := cloneProbeResult(probeCache.result)
+	if !req.Refresh && s.probeCache.valid && now.Sub(s.probeCache.probedAt) < probeCacheTTL {
+		cached := cloneProbeResult(s.probeCache.result)
 		cached.CacheHit = true
 		return cached, nil
 	}
 
 	started := now
-	result := runProbeSession(now)
+	result := s.runProbeSession(now)
 	result.CacheHit = false
 
-	probeCache.result = cloneProbeResult(result)
-	probeCache.probedAt = now
-	probeCache.valid = true
+	s.probeCache.result = cloneProbeResult(result)
+	s.probeCache.probedAt = now
+	s.probeCache.valid = true
 
 	runtimeLog().Info("完成 Java 探测", logging.Fields{
 		Event: "runtime.probe.completed",
@@ -684,8 +662,8 @@ func DetectRuntimes(req DetectRuntimeRequest) (RuntimeProbeResult, *AppError) {
 }
 
 // runProbeSession 执行一次完整探测（不读缓存）。
-func runProbeSession(now time.Time) RuntimeProbeResult {
-	candidates := enumerateJavaCandidates()
+func (s *Service) runProbeSession(now time.Time) RuntimeProbeResult {
+	candidates := s.enumerateJavaCandidates()
 	items := make([]RuntimeSummary, 0, len(candidates))
 	warnings := make([]RuntimeProbeWarning, 0)
 
@@ -736,8 +714,8 @@ func sortRuntimeSummaries(items []RuntimeSummary) {
 //
 // P3-08 只返回「探测到的本机 Java」：已安装 Runtime 由 P3-09 追加，
 // 选中状态也为 P3-09 的职责，因此 `SelectedRuntimeID` 与 `Requirement` 留空。
-func ListRuntimes() (RuntimeList, *AppError) {
-	result, appErr := DetectRuntimes(DetectRuntimeRequest{})
+func (s *Service) ListRuntimes() (RuntimeList, *AppError) {
+	result, appErr := s.DetectRuntimes(DetectRuntimeRequest{})
 	if appErr != nil {
 		return RuntimeList{}, appErr
 	}
@@ -762,18 +740,9 @@ func cloneProbeResult(source RuntimeProbeResult) RuntimeProbeResult {
 	return cloned
 }
 
-// runtimeLogger 是惰性创建的组件日志器。
-//
-// 组件名固定为 `runtime`：日志检索面板按组件过滤，名字漂移会让过滤失效。
-var (
-	runtimeLoggerOnce sync.Once
-	runtimeLogger     *logging.Logger
-)
-
 // runtimeLog 返回带组件标签的日志器。
+//
+// logging.Default.WithComponent 只做轻量结构拷贝，不需要进程级 once 单例。
 func runtimeLog() *logging.Logger {
-	runtimeLoggerOnce.Do(func() {
-		runtimeLogger = logging.Default.WithComponent("runtime")
-	})
-	return runtimeLogger
+	return logging.Default.WithComponent("runtime")
 }

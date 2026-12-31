@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
@@ -68,15 +67,6 @@ type runtimeRow struct {
 	LatestFullVersion string
 }
 
-var (
-	// runtimeDBOnce 保证数据库只打开一次。
-	runtimeDBOnce sync.Once
-	// runtimeDB 是包级数据库句柄。
-	runtimeDB *sql.DB
-	// runtimeDBErr 记录打开失败原因，避免每次调用都重试并重复写日志。
-	runtimeDBErr *AppError
-)
-
 // runtimeDatabaseProvider 返回数据库连接；生产路径使用进程级共享池。
 //
 // runtime 不再自行解析路径、打开连接或执行迁移；测试通过替换本变量
@@ -85,41 +75,35 @@ var runtimeDatabaseProvider database.Provider = func(ctx context.Context) (*sql.
 	return database.Default(ctx)
 }
 
-// runtimeLocalProbeList 是本机探测入口；测试替换为空实现。
-//
-// 单独抽成变量而不是直接调用 ListRuntimes：探测会真的启动 `java -version`，
-// 测试环境里不允许执行真实 Java 进程（卡面约束）。
-var runtimeLocalProbeList = ListRuntimes
-
 // runtimeDatabase 返回数据库句柄（首次调用时从共享池获取）。
 //
 // 迁移已完成于 database.Default：`java_runtimes` 表由 000004 迁移建立，
 // 共享池在 bootstrap 阶段就完成迁移，安装流程第一次落库前表一定存在。
 // 连接归共享池所有，本包不得关闭它。
-func runtimeDatabase() (*sql.DB, *AppError) {
-	runtimeDBOnce.Do(func() {
+func (s *Service) runtimeDatabase() (*sql.DB, *AppError) {
+	s.dbOnce.Do(func() {
 		db, openErr := runtimeDatabaseProvider(context.Background())
 		if openErr != nil {
-			runtimeDBErr = newSystemError(ErrorCodeRuntimeInstall, messageRuntimeDatabaseUnavailable, false)
+			s.dbErr = newSystemError(ErrorCodeRuntimeInstall, messageRuntimeDatabaseUnavailable, false)
 			return
 		}
-		runtimeDB = db
+		s.db = db
 	})
-	if runtimeDBErr != nil {
-		return nil, runtimeDBErr
+	if s.dbErr != nil {
+		return nil, s.dbErr
 	}
-	if runtimeDB == nil {
+	if s.db == nil {
 		return nil, newSystemError(ErrorCodeRuntimeInstall, messageRuntimeDatabaseUnavailable, false)
 	}
-	return runtimeDB, nil
+	return s.db, nil
 }
 
 // saveRuntime 写入或更新一条 Runtime 记录。
 //
 // 冲突时更新「可重新验证」的字段，但**不覆盖** `selected`：
 // 重装同一个 Runtime 不应该顺手改变用户的选择。
-func saveRuntime(ctx context.Context, row runtimeRow) *AppError {
-	db, dbErr := runtimeDatabase()
+func (s *Service) saveRuntime(ctx context.Context, row runtimeRow) *AppError {
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return dbErr
 	}
@@ -193,8 +177,8 @@ ON CONFLICT(id) DO UPDATE SET
 // deleteRuntimeRow 删除一条 Runtime 记录。
 //
 // 幂等：记录不存在时视为成功。用于「卸载」以及「清理磁盘上已不存在的记录」。
-func deleteRuntimeRow(ctx context.Context, runtimeID string) *AppError {
-	db, dbErr := runtimeDatabase()
+func (s *Service) deleteRuntimeRow(ctx context.Context, runtimeID string) *AppError {
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return dbErr
 	}
@@ -243,8 +227,8 @@ func managedRuntimeDir(row runtimeRow) (string, *AppError) {
 }
 
 // installedRuntimeRows 读取全部已安装 Runtime 记录。
-func installedRuntimeRows(ctx context.Context) ([]runtimeRow, *AppError) {
-	db, dbErr := runtimeDatabase()
+func (s *Service) installedRuntimeRows(ctx context.Context) ([]runtimeRow, *AppError) {
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return nil, dbErr
 	}
@@ -299,8 +283,8 @@ ORDER BY major_version DESC, full_version DESC, id ASC`
 }
 
 // findRuntimeRow 按 id 查询单条记录；不存在时返回 (nil, nil)。
-func findRuntimeRow(ctx context.Context, runtimeID string) (*runtimeRow, *AppError) {
-	rows, listErr := installedRuntimeRows(ctx)
+func (s *Service) findRuntimeRow(ctx context.Context, runtimeID string) (*runtimeRow, *AppError) {
+	rows, listErr := s.installedRuntimeRows(ctx)
 	if listErr != nil {
 		return nil, listErr
 	}
@@ -323,8 +307,8 @@ func findRuntimeRow(ctx context.Context, runtimeID string) (*runtimeRow, *AppErr
 // 本机 Java 不在数据根内，因此 `LocalRelPath` 留空、`SourceURI` 与 `SHA1` 也留空；
 // 「选中之后如何定位 java 可执行文件」属于启动流程的绑定问题，不在此处解决。
 // 探测失败或没有匹配项时返回 (nil, nil)，由调用方给出 NOT_FOUND。
-func adoptProbedRuntime(runtimeID string) (*runtimeRow, *AppError) {
-	for _, candidate := range enumerateJavaCandidates() {
+func (s *Service) adoptProbedRuntime(runtimeID string) (*runtimeRow, *AppError) {
+	for _, candidate := range s.enumerateJavaCandidates() {
 		info, probeErr := probeJavaForLocalBinding(candidate.path)
 		if probeErr != nil {
 			continue
@@ -345,10 +329,10 @@ func adoptProbedRuntime(runtimeID string) (*runtimeRow, *AppError) {
 			Vendor:       info.Vendor,
 			CreatedAtMs:  nowMs,
 		}
-		if saveErr := saveRuntime(context.Background(), row); saveErr != nil {
+		if saveErr := s.saveRuntime(context.Background(), row); saveErr != nil {
 			return nil, saveErr
 		}
-		if saveErr := saveLocalJavaPathBinding(row.ID, candidate.path, nowMs); saveErr != nil {
+		if saveErr := s.saveLocalJavaPathBinding(row.ID, candidate.path, nowMs); saveErr != nil {
 			return nil, saveErr
 		}
 		return &row, nil
@@ -357,8 +341,8 @@ func adoptProbedRuntime(runtimeID string) (*runtimeRow, *AppError) {
 }
 
 // selectedRuntimeID 返回当前选中的 Runtime id；没有选中时返回空串。
-func selectedRuntimeID(ctx context.Context) (string, *AppError) {
-	rows, listErr := installedRuntimeRows(ctx)
+func (s *Service) selectedRuntimeID(ctx context.Context) (string, *AppError) {
+	rows, listErr := s.installedRuntimeRows(ctx)
 	if listErr != nil {
 		return "", listErr
 	}
@@ -374,8 +358,8 @@ func selectedRuntimeID(ctx context.Context) (string, *AppError) {
 //
 // 必须在事务里做两步更新：应用层约定「至多一行 selected=1」，
 // 先清后置的顺序保证任何中间时刻都不会出现两个选中行被读到。
-func markSelectedRuntime(ctx context.Context, runtimeID string) *AppError {
-	db, dbErr := runtimeDatabase()
+func (s *Service) markSelectedRuntime(ctx context.Context, runtimeID string) *AppError {
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return dbErr
 	}
@@ -497,7 +481,7 @@ func bitnessValue(value string) int {
 //
 // 本机探测失败不算整体失败：已安装 Runtime 仍然可用，返回列表并把探测失败
 // 记入日志（前端已经从 P3-08 的 warnings 得到过同样的信息，这里不重复造告警）。
-func listRuntimesWithInstalled() (RuntimeList, *AppError) {
+func (s *Service) listRuntimesWithInstalled() (RuntimeList, *AppError) {
 	result := RuntimeList{
 		Items:    make([]RuntimeSummary, 0, 4),
 		Warnings: make([]RuntimeProbeWarning, 0, 1),
@@ -508,7 +492,7 @@ func listRuntimesWithInstalled() (RuntimeList, *AppError) {
 	byID := make(map[string]RuntimeSummary, 8)
 	order := make([]string, 0, 8)
 
-	local, probeErr := runtimeLocalProbeList()
+	local, probeErr := s.detectLocalRuntimes()
 	if probeErr != nil {
 		runtimeLog().Warn("本机 Java 探测失败，仅返回已安装 Runtime", logging.Fields{
 			Event:     "runtime.list.probe_failed",
@@ -525,7 +509,7 @@ func listRuntimesWithInstalled() (RuntimeList, *AppError) {
 		}
 	}
 
-	rows, listErr := installedRuntimeRows(context.Background())
+	rows, listErr := s.installedRuntimeRows(context.Background())
 	if listErr != nil {
 		return RuntimeList{}, listErr
 	}
@@ -536,7 +520,7 @@ func listRuntimesWithInstalled() (RuntimeList, *AppError) {
 		if row.Kind == SourceDownloaded {
 			if dir, dirErr := managedRuntimeDir(row); dirErr == nil {
 				if info, statErr := os.Stat(dir); statErr != nil || !info.IsDir() {
-					if cleanErr := deleteRuntimeRow(context.Background(), row.ID); cleanErr != nil {
+					if cleanErr := s.deleteRuntimeRow(context.Background(), row.ID); cleanErr != nil {
 						runtimeLog().Warn("清理失效的 Runtime 记录失败", logging.Fields{
 							Event:      "runtime.registry.stale_cleanup_failed",
 							ErrorCode:  cleanErr.Code,
@@ -582,19 +566,19 @@ func listRuntimesWithInstalled() (RuntimeList, *AppError) {
 // 孤儿目录，用户既删不掉也看不到它占了多少空间。
 //
 // 记录不存在时按幂等处理，直接返回当前列表——重复点删除不应该报错。
-func UninstallRuntime(req UninstallRuntimeRequest) (RuntimeList, *AppError) {
+func (s *Service) UninstallRuntime(req UninstallRuntimeRequest) (RuntimeList, *AppError) {
 	ctx := context.Background()
 	runtimeID := strings.TrimSpace(req.RuntimeID)
 	if runtimeID == "" {
 		return RuntimeList{}, newInputError(ErrorCodeRuntimeInstall, messageRuntimeUninstallIDRequired)
 	}
 
-	row, findErr := findRuntimeRow(ctx, runtimeID)
+	row, findErr := s.findRuntimeRow(ctx, runtimeID)
 	if findErr != nil {
 		return RuntimeList{}, findErr
 	}
 	if row == nil {
-		return listRuntimesWithInstalled()
+		return s.listRuntimesWithInstalled()
 	}
 	if row.Kind != SourceDownloaded {
 		return RuntimeList{}, newInputError(ErrorCodeRuntimeInstall, messageRuntimeUninstallLocalRejected)
@@ -612,7 +596,7 @@ func UninstallRuntime(req UninstallRuntimeRequest) (RuntimeList, *AppError) {
 		})
 		return RuntimeList{}, newSystemError(ErrorCodeRuntimeInstall, messageRuntimeUninstallFailed, false)
 	}
-	if delErr := deleteRuntimeRow(ctx, runtimeID); delErr != nil {
+	if delErr := s.deleteRuntimeRow(ctx, runtimeID); delErr != nil {
 		return RuntimeList{}, delErr
 	}
 
@@ -620,7 +604,7 @@ func UninstallRuntime(req UninstallRuntimeRequest) (RuntimeList, *AppError) {
 		Event:      "runtime.uninstall.completed",
 		Attributes: map[string]string{"runtimeId": runtimeID},
 	})
-	return listRuntimesWithInstalled()
+	return s.listRuntimesWithInstalled()
 }
 
 // SelectRuntime 选择要使用的 Runtime。
@@ -631,12 +615,12 @@ func UninstallRuntime(req UninstallRuntimeRequest) (RuntimeList, *AppError) {
 // major 需求校验的输入来自版本元数据，而 `SelectRuntimeRequest`（冻结契约）
 // 不含 versionId，因此这里只能做「环境兼容」这一层；需要「是否满足某版本
 // 所需的 Java 大版本」时，由调用方先 ResolveRuntimeRequirement 再自行比较。
-func SelectRuntime(req SelectRuntimeRequest) (RuntimeList, *AppError) {
+func (s *Service) SelectRuntime(req SelectRuntimeRequest) (RuntimeList, *AppError) {
 	runtimeID := strings.TrimSpace(req.RuntimeID)
 	if runtimeID == "" {
 		return RuntimeList{}, newInputError(ErrorCodeRuntimeRequirement, messageRuntimeSelectionRequired)
 	}
-	row, findErr := findRuntimeRow(context.Background(), runtimeID)
+	row, findErr := s.findRuntimeRow(context.Background(), runtimeID)
 	if findErr != nil {
 		return RuntimeList{}, findErr
 	}
@@ -644,7 +628,7 @@ func SelectRuntime(req SelectRuntimeRequest) (RuntimeList, *AppError) {
 		// 表中没有这条记录：它可能只存在于本机探测结果里（用户在本机 Java 条目上
 		// 点了「选用」）。选择需要持久化选中态，因此先把探测结果补录进表，
 		// 再走同一套选择逻辑；否则 UPDATE 会改到 0 行并报 NOT_FOUND。
-		adopted, adoptErr := adoptProbedRuntime(runtimeID)
+		adopted, adoptErr := s.adoptProbedRuntime(runtimeID)
 		if adoptErr != nil {
 			return RuntimeList{}, adoptErr
 		}
@@ -662,14 +646,14 @@ func SelectRuntime(req SelectRuntimeRequest) (RuntimeList, *AppError) {
 		})
 		return RuntimeList{}, newInputError(ErrorCodeRuntimeRequirement, messageRuntimeIncompatible)
 	}
-	if selectErr := markSelectedRuntime(context.Background(), runtimeID); selectErr != nil {
+	if selectErr := s.markSelectedRuntime(context.Background(), runtimeID); selectErr != nil {
 		return RuntimeList{}, selectErr
 	}
 	runtimeLog().Info("已选择 Runtime", logging.Fields{
 		Event:      "runtime.selected",
 		Attributes: map[string]string{"runtimeId": runtimeID, "forced": boolText(req.Force)},
 	})
-	return listRuntimesWithInstalled()
+	return s.listRuntimesWithInstalled()
 }
 
 // runtimeSelectionNowMs 返回当前毫秒时间戳，测试可替换。
@@ -689,8 +673,8 @@ func boolText(value bool) string {
 //
 // 只更新两列：检查时间与远端版本串。`UpdateAvailable` 不落库——它由「安装版本 vs
 // 远端版本」现算，落库会让版本号与结论有机会不一致。
-func updateRuntimeLatest(ctx context.Context, runtimeID string, checkedAtMs int64, latestFullVersion string) *AppError {
-	db, dbErr := runtimeDatabase()
+func (s *Service) updateRuntimeLatest(ctx context.Context, runtimeID string, checkedAtMs int64, latestFullVersion string) *AppError {
+	db, dbErr := s.runtimeDatabase()
 	if dbErr != nil {
 		return dbErr
 	}

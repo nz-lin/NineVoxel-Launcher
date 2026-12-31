@@ -101,10 +101,6 @@ var nonInjectionSets = map[string]string{
 // key 形如 `internal/<包>.<函数名>`。每收敛一个包就从中删掉对应条目，
 // 门禁会阻止再把包级注入写回来。条目含义见 docs/重构/模块化改造方案.md W2/W3。
 var injectionPoints = map[string]string{
-	"internal/version.SetDataRootProvider":          "W2-3 version：改为构造注入",
-	"internal/runtime.SetPreferredJavaPathProvider": "W2-4 runtime：改为构造注入",
-	"internal/runtime.SetLocalJavaPathProvider":     "W2-4 runtime：改为构造注入",
-	"internal/runtime.SetLegacyJavaPathMigration":   "W2-4 runtime：改为构造注入",
 	"internal/source.SetDefaultSelector":            "W2-5 source：改为构造注入",
 	"internal/source.SetDefaultModeProvider":        "W2-5 source：改为构造注入",
 	"internal/launch.Configure":                     "W2-7 launch：改为构造注入",

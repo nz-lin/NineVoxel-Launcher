@@ -33,21 +33,21 @@ func setupTestDataRoot(t *testing.T) string {
 	t.Helper()
 
 	dir := t.TempDir()
-	SetDataRootProvider(func() (string, error) { return dir, nil })
+	setTestDataRoot(func() (string, error) { return dir, nil })
 
-	stateMu.Lock()
-	currentSnapshot = nil
-	bmclSnapshot = nil
-	lastManifestErrorCode = ""
-	stateMu.Unlock()
+	svc.stateMu.Lock()
+	svc.currentSnapshot = nil
+	svc.bmclSnapshot = nil
+	svc.lastManifestErrorCode = ""
+	svc.stateMu.Unlock()
 
 	t.Cleanup(func() {
-		stateMu.Lock()
-		currentSnapshot = nil
-		bmclSnapshot = nil
-		lastManifestErrorCode = ""
-		stateMu.Unlock()
-		SetDataRootProvider(nil)
+		svc.stateMu.Lock()
+		svc.currentSnapshot = nil
+		svc.bmclSnapshot = nil
+		svc.lastManifestErrorCode = ""
+		svc.stateMu.Unlock()
+		setTestDataRoot(nil)
 	})
 
 	return dir
@@ -354,7 +354,7 @@ func TestRefreshManifestWritesCache(t *testing.T) {
 	body := defaultManifestJSON(t)
 	stubManifestResponse(t, body)
 
-	status, appErr := RefreshManifest()
+	status, appErr := svc.RefreshManifest()
 	if appErr != nil {
 		t.Fatalf("刷新不应失败：%v", appErr)
 	}
@@ -399,7 +399,7 @@ func TestRefreshManifestRejectsOversizedBody(t *testing.T) {
 	setupTestDataRoot(t)
 	stubManifestResponse(t, bytes.Repeat([]byte("x"), manifestMaxBodyBytes+1))
 
-	_, appErr := RefreshManifest()
+	_, appErr := svc.RefreshManifest()
 	requireCode(t, appErr, ErrorCodeManifestInvalid)
 	if appErr.Message != messageManifestTooLarge {
 		t.Fatalf("期望文案 %q，实际 %q", messageManifestTooLarge, appErr.Message)
@@ -437,7 +437,7 @@ func TestRefreshManifestReportsFetchFailures(t *testing.T) {
 			setupTestDataRoot(t)
 			stubTransport(t, testCase.transport)
 
-			_, appErr := RefreshManifest()
+			_, appErr := svc.RefreshManifest()
 			requireCode(t, appErr, ErrorCodeManifestFetch)
 			if !appErr.Retryable {
 				t.Fatal("网络与临时状态码错误应标记为可重试")
@@ -464,7 +464,7 @@ func TestRefreshManifestRejectsInvalidRedirect(t *testing.T) {
 				return redirectResponse(request, testCase.target), nil
 			}))
 
-			_, appErr := RefreshManifest()
+			_, appErr := svc.RefreshManifest()
 			requireCode(t, appErr, ErrorCodeURLInvalid)
 			if appErr.Message != testCase.message {
 				t.Fatalf("期望文案 %q，实际 %q", testCase.message, appErr.Message)
@@ -483,7 +483,7 @@ func TestRefreshManifestRejectsTooManyRedirects(t *testing.T) {
 		return redirectResponse(request, "https://piston-meta.mojang.com/redirect/"+request.URL.Path), nil
 	}))
 
-	_, appErr := RefreshManifest()
+	_, appErr := svc.RefreshManifest()
 	requireCode(t, appErr, ErrorCodeURLInvalid)
 	if appErr.Message != messageURLTooManyRedirects {
 		t.Fatalf("期望文案 %q，实际 %q", messageURLTooManyRedirects, appErr.Message)
@@ -511,12 +511,12 @@ func TestRefreshManifestUsesConditionalRequest(t *testing.T) {
 		return response, nil
 	}))
 
-	if _, appErr := RefreshManifest(); appErr != nil {
+	if _, appErr := svc.RefreshManifest(); appErr != nil {
 		t.Fatalf("首次刷新不应失败：%v", appErr)
 	}
 
 	setNow(now.Add(2 * time.Hour))
-	status, appErr := RefreshManifest()
+	status, appErr := svc.RefreshManifest()
 	if appErr != nil {
 		t.Fatalf("条件刷新不应失败：%v", appErr)
 	}
@@ -538,7 +538,7 @@ func TestCacheWriteFailureKeepsOldCache(t *testing.T) {
 
 	firstBody := defaultManifestJSON(t)
 	stubManifestResponse(t, firstBody)
-	if _, appErr := RefreshManifest(); appErr != nil {
+	if _, appErr := svc.RefreshManifest(); appErr != nil {
 		t.Fatalf("首次刷新不应失败：%v", appErr)
 	}
 
@@ -557,7 +557,7 @@ func TestCacheWriteFailureKeepsOldCache(t *testing.T) {
 	}
 	t.Cleanup(func() { renameFile = previousRename })
 
-	status, appErr := RefreshManifest()
+	status, appErr := svc.RefreshManifest()
 	if appErr != nil {
 		t.Fatalf("写入失败不应中断本次展示：%v", appErr)
 	}
@@ -581,7 +581,7 @@ func TestListVersionsOfflineFallbackUsesCache(t *testing.T) {
 	setNow := freezeClock(t, fetchedAt)
 
 	stubManifestResponse(t, defaultManifestJSON(t))
-	if _, appErr := RefreshManifest(); appErr != nil {
+	if _, appErr := svc.RefreshManifest(); appErr != nil {
 		t.Fatalf("预置缓存失败：%v", appErr)
 	}
 
@@ -591,11 +591,11 @@ func TestListVersionsOfflineFallbackUsesCache(t *testing.T) {
 		return nil, errors.New("offline")
 	}))
 
-	stateMu.Lock()
-	currentSnapshot = nil
-	stateMu.Unlock()
+	svc.stateMu.Lock()
+	svc.currentSnapshot = nil
+	svc.stateMu.Unlock()
 
-	result, appErr := ListVersions(VersionListRequest{})
+	result, appErr := svc.ListVersions(VersionListRequest{})
 	if appErr != nil {
 		t.Fatalf("离线降级应返回缓存而不是错误：%v", appErr)
 	}
@@ -620,7 +620,7 @@ func TestListVersionsWithoutCacheReturnsError(t *testing.T) {
 		return nil, errors.New("offline")
 	}))
 
-	result, appErr := ListVersions(VersionListRequest{})
+	result, appErr := svc.ListVersions(VersionListRequest{})
 	requireCode(t, appErr, ErrorCodeManifestFetch)
 	if len(result.Items) != 0 || result.Total != 0 {
 		t.Fatal("失败时不得返回看起来成功的空列表")
@@ -632,12 +632,12 @@ func TestListVersionsFiltersAndPaginates(t *testing.T) {
 	setupTestDataRoot(t)
 	stubManifestResponse(t, defaultManifestJSON(t))
 
-	if _, appErr := RefreshManifest(); appErr != nil {
+	if _, appErr := svc.RefreshManifest(); appErr != nil {
 		t.Fatalf("预置缓存失败：%v", appErr)
 	}
 
 	// 默认只返回 release + snapshot，不展示旧预览版。
-	defaultResult, appErr := ListVersions(VersionListRequest{})
+	defaultResult, appErr := svc.ListVersions(VersionListRequest{})
 	if appErr != nil {
 		t.Fatalf("默认查询不应失败：%v", appErr)
 	}
@@ -651,7 +651,7 @@ func TestListVersionsFiltersAndPaginates(t *testing.T) {
 	}
 
 	// 显式请求 old_alpha 才返回旧预览版。
-	oldResult, appErr := ListVersions(VersionListRequest{Type: versionTypeOldAlpha})
+	oldResult, appErr := svc.ListVersions(VersionListRequest{Type: versionTypeOldAlpha})
 	if appErr != nil {
 		t.Fatalf("旧预览版查询不应失败：%v", appErr)
 	}
@@ -660,7 +660,7 @@ func TestListVersionsFiltersAndPaginates(t *testing.T) {
 	}
 
 	// 分页：offset 超界时返回空页但 total 保持。
-	paged, appErr := ListVersions(VersionListRequest{Offset: 10, Limit: 2})
+	paged, appErr := svc.ListVersions(VersionListRequest{Offset: 10, Limit: 2})
 	if appErr != nil {
 		t.Fatalf("分页查询不应失败：%v", appErr)
 	}
@@ -669,7 +669,7 @@ func TestListVersionsFiltersAndPaginates(t *testing.T) {
 	}
 
 	// Limit 超上限时截断到 200，负 offset 纠正为 0。
-	clamped, appErr := ListVersions(VersionListRequest{Offset: -5, Limit: 9999})
+	clamped, appErr := svc.ListVersions(VersionListRequest{Offset: -5, Limit: 9999})
 	if appErr != nil {
 		t.Fatalf("边界参数不应失败：%v", appErr)
 	}
@@ -678,7 +678,7 @@ func TestListVersionsFiltersAndPaginates(t *testing.T) {
 	}
 
 	// 多个类型用逗号分隔。
-	multi, appErr := ListVersions(VersionListRequest{Type: "release,old_alpha"})
+	multi, appErr := svc.ListVersions(VersionListRequest{Type: "release,old_alpha"})
 	if appErr != nil {
 		t.Fatalf("多类型查询不应失败：%v", appErr)
 	}
@@ -687,7 +687,7 @@ func TestListVersionsFiltersAndPaginates(t *testing.T) {
 	}
 
 	// 未知类型不匹配任何版本，但不报错。
-	unknown, appErr := ListVersions(VersionListRequest{Type: "nonsense"})
+	unknown, appErr := svc.ListVersions(VersionListRequest{Type: "nonsense"})
 	if appErr != nil {
 		t.Fatalf("未知类型不应报错：%v", appErr)
 	}
@@ -700,11 +700,11 @@ func TestListVersionsFiltersAndPaginates(t *testing.T) {
 func TestVersionSummaryDoesNotExposeURL(t *testing.T) {
 	setupTestDataRoot(t)
 	stubManifestResponse(t, defaultManifestJSON(t))
-	if _, appErr := RefreshManifest(); appErr != nil {
+	if _, appErr := svc.RefreshManifest(); appErr != nil {
 		t.Fatalf("预置缓存失败：%v", appErr)
 	}
 
-	result, appErr := ListVersions(VersionListRequest{})
+	result, appErr := svc.ListVersions(VersionListRequest{})
 	if appErr != nil {
 		t.Fatalf("查询不应失败：%v", appErr)
 	}
@@ -726,29 +726,29 @@ func TestVersionSummaryDoesNotExposeURL(t *testing.T) {
 
 // TestDataRootProviderMissingReturnsLayoutError 验证未注入数据根时三个入口都返回 VERSION_LAYOUT_001。
 func TestDataRootProviderMissingReturnsLayoutError(t *testing.T) {
-	stateMu.Lock()
-	currentSnapshot = nil
-	lastManifestErrorCode = ""
-	stateMu.Unlock()
-	SetDataRootProvider(nil)
-	t.Cleanup(func() { SetDataRootProvider(nil) })
+	svc.stateMu.Lock()
+	svc.currentSnapshot = nil
+	svc.lastManifestErrorCode = ""
+	svc.stateMu.Unlock()
+	setTestDataRoot(nil)
+	t.Cleanup(func() { setTestDataRoot(nil) })
 
-	_, listErr := ListVersions(VersionListRequest{})
+	_, listErr := svc.ListVersions(VersionListRequest{})
 	requireCode(t, listErr, ErrorCodeDataRootUnavailable)
 
-	_, statusErr := GetManifestStatus()
+	_, statusErr := svc.GetManifestStatus()
 	requireCode(t, statusErr, ErrorCodeDataRootUnavailable)
 
-	_, refreshErr := RefreshManifest()
+	_, refreshErr := svc.RefreshManifest()
 	requireCode(t, refreshErr, ErrorCodeDataRootUnavailable)
 }
 
 // TestDataRootProviderErrorReturnsLayoutError 验证 provider 返回错误时的降级行为。
 func TestDataRootProviderErrorReturnsLayoutError(t *testing.T) {
-	SetDataRootProvider(func() (string, error) { return "", errors.New("no data root") })
-	t.Cleanup(func() { SetDataRootProvider(nil) })
+	setTestDataRoot(func() (string, error) { return "", errors.New("no data root") })
+	t.Cleanup(func() { setTestDataRoot(nil) })
 
-	_, appErr := GetManifestStatus()
+	_, appErr := svc.GetManifestStatus()
 	requireCode(t, appErr, ErrorCodeDataRootUnavailable)
 	if !appErr.Retryable {
 		t.Fatal("数据根不可用属于环境问题，修正后应可重试")
@@ -759,7 +759,7 @@ func TestDataRootProviderErrorReturnsLayoutError(t *testing.T) {
 func TestGetManifestStatusWithoutCache(t *testing.T) {
 	setupTestDataRoot(t)
 
-	status, appErr := GetManifestStatus()
+	status, appErr := svc.GetManifestStatus()
 	if appErr != nil {
 		t.Fatalf("无缓存时状态查询不应报错：%v", appErr)
 	}
@@ -777,7 +777,7 @@ func TestLoadCacheWithoutMetaFallsBackToMtime(t *testing.T) {
 		t.Fatalf("预置缓存失败：%v", err)
 	}
 
-	snapshot, appErr := loadCache(root)
+	snapshot, appErr := svc.loadCache(root)
 	if appErr != nil {
 		t.Fatalf("加载缓存不应失败：%v", appErr)
 	}
@@ -799,11 +799,11 @@ func TestLoadCacheReportsExpiredState(t *testing.T) {
 	setNow := freezeClock(t, fetchedAt)
 
 	stubManifestResponse(t, defaultManifestJSON(t))
-	if _, appErr := RefreshManifest(); appErr != nil {
+	if _, appErr := svc.RefreshManifest(); appErr != nil {
 		t.Fatalf("预置缓存失败：%v", appErr)
 	}
 
-	fresh, appErr := loadCache(root)
+	fresh, appErr := svc.loadCache(root)
 	if appErr != nil || fresh == nil {
 		t.Fatalf("应能加载缓存：%v", appErr)
 	}
@@ -812,7 +812,7 @@ func TestLoadCacheReportsExpiredState(t *testing.T) {
 	}
 
 	setNow(fetchedAt.Add(manifestCacheTTL))
-	stale, appErr := loadCache(root)
+	stale, appErr := svc.loadCache(root)
 	if appErr != nil || stale == nil {
 		t.Fatalf("应能加载缓存：%v", appErr)
 	}
@@ -826,7 +826,7 @@ func TestVersionServiceDelegates(t *testing.T) {
 	setupTestDataRoot(t)
 	stubManifestResponse(t, defaultManifestJSON(t))
 
-	service := &VersionService{}
+	service := &VersionService{svc: svc}
 
 	status, err := service.RefreshManifest()
 	if err != nil {

@@ -177,6 +177,8 @@ type InstanceService struct {
 	downloads Downloads
 	// installJava 解析加载器安装器使用的 Java；由组合根经 Deps 注入。
 	installJava InstallJavaResolver
+	// versions 是版本子系统能力（安装计划、元数据获取）；由组合根经 Deps 注入。
+	versions Versions
 }
 
 var openInstanceDirectory = func(target string) error { return platform.Current.Directory.OpenDirectory(target) }
@@ -186,7 +188,7 @@ var openInstanceDirectory = func(target string) error { return platform.Current.
 // 生产路径的数据库连接使用进程级共享池（database.Default），由组合根在打开
 // 共享池并完成迁移之后调用；测试可直接构造 &InstanceService{root: ...} 隔离数据根。
 func New(deps Deps) *InstanceService {
-	return &InstanceService{dbProvider: database.Default, downloads: deps.Downloads, installJava: deps.InstallJava}
+	return &InstanceService{dbProvider: database.Default, downloads: deps.Downloads, installJava: deps.InstallJava, versions: deps.Versions}
 }
 
 func (s *InstanceService) openLocked() error {

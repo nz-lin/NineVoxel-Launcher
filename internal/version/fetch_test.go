@@ -62,11 +62,11 @@ func setupFetchEnv(t *testing.T, respond func(*http.Request) (*http.Response, er
 	root := t.TempDir()
 	env := &fetchTestEnv{root: root}
 
-	SetDataRootProvider(func() (string, error) { return root, nil })
-	stateMu.Lock()
-	currentSnapshot = nil
-	lastManifestErrorCode = ""
-	stateMu.Unlock()
+	setTestDataRoot(func() (string, error) { return root, nil })
+	svc.stateMu.Lock()
+	svc.currentSnapshot = nil
+	svc.lastManifestErrorCode = ""
+	svc.stateMu.Unlock()
 	clearEnsureCallsForTest()
 
 	previousEnsure := ensureHTTPClientFactory
@@ -90,11 +90,11 @@ func setupFetchEnv(t *testing.T, respond func(*http.Request) (*http.Response, er
 	t.Cleanup(func() {
 		ensureHTTPClientFactory = previousEnsure
 		newManifestHTTPClient = previousManifest
-		SetDataRootProvider(nil)
-		stateMu.Lock()
-		currentSnapshot = nil
-		lastManifestErrorCode = ""
-		stateMu.Unlock()
+		setTestDataRoot(nil)
+		svc.stateMu.Lock()
+		svc.currentSnapshot = nil
+		svc.lastManifestErrorCode = ""
+		svc.stateMu.Unlock()
 		clearEnsureCallsForTest()
 	})
 	return env
@@ -102,8 +102,8 @@ func setupFetchEnv(t *testing.T, respond func(*http.Request) (*http.Response, er
 
 // clearEnsureCallsForTest 清空并发去重表，避免测试互相影响。
 func clearEnsureCallsForTest() {
-	ensureCalls.Range(func(key, _ any) bool {
-		ensureCalls.Delete(key)
+	svc.ensureCalls.Range(func(key, _ any) bool {
+		svc.ensureCalls.Delete(key)
 		return true
 	})
 }
@@ -135,9 +135,9 @@ func installManifestSnapshot(t *testing.T, entries []map[string]any) {
 	}
 	snapshot.fetchedAtMs = nowFunc().UnixMilli()
 
-	stateMu.Lock()
-	currentSnapshot = snapshot
-	stateMu.Unlock()
+	svc.stateMu.Lock()
+	svc.currentSnapshot = snapshot
+	svc.stateMu.Unlock()
 }
 
 // localVersionJSONPath 返回版本 JSON 在数据根下的绝对路径。
@@ -172,7 +172,7 @@ func TestEnsureVersionMetadataSkipsNetworkWhenLocalFileExists(t *testing.T) {
 	})
 	writeLocalVersionJSON(t, env.root, fetchTestVersionID, fetchTestDocument(fetchTestVersionID))
 
-	if err := ensureVersionMetadata(env.root, fetchTestVersionID); err != nil {
+	if err := svc.ensureVersionMetadata(env.root, fetchTestVersionID); err != nil {
 		t.Fatalf("本地已就位时不应报错：%v", err.Message)
 	}
 	if got := atomic.LoadInt32(&env.calls); got != 0 {
@@ -189,7 +189,7 @@ func TestEnsureVersionMetadataRejectsMissingManifest(t *testing.T) {
 		return nil, fmt.Errorf("没有清单时不应发起元数据请求")
 	})
 
-	err := ensureVersionMetadata(env.root, fetchTestVersionID)
+	err := svc.ensureVersionMetadata(env.root, fetchTestVersionID)
 	requireCode(t, err, ErrorCodeManifestFetch)
 	if !err.Retryable {
 		t.Fatalf("清单缺失应标记为可重试")
@@ -214,7 +214,7 @@ func TestEnsureVersionMetadataRejectsUnknownVersion(t *testing.T) {
 		manifestEntryForFetch("1.21.4", strings.Repeat("a", 40), "https://piston-meta.mojang.com/v1/packages/a/1.21.4.json"),
 	})
 
-	err := ensureVersionMetadata(env.root, fetchTestVersionID)
+	err := svc.ensureVersionMetadata(env.root, fetchTestVersionID)
 	requireCode(t, err, ErrorCodeManifestFetch)
 	if !err.Retryable {
 		t.Fatalf("清单缺条目应标记为可重试")
@@ -238,7 +238,7 @@ func TestEnsureVersionMetadataDownloadsAndWrites(t *testing.T) {
 		),
 	})
 
-	if err := ensureVersionMetadata(env.root, fetchTestVersionID); err != nil {
+	if err := svc.ensureVersionMetadata(env.root, fetchTestVersionID); err != nil {
 		t.Fatalf("按需获取元数据失败：%v", err.Message)
 	}
 	if got := atomic.LoadInt32(&env.calls); got != 1 {
@@ -255,7 +255,7 @@ func TestEnsureVersionMetadataDownloadsAndWrites(t *testing.T) {
 	}
 
 	// 再次调用：本地已就位，不再联网。
-	if err := ensureVersionMetadata(env.root, fetchTestVersionID); err != nil {
+	if err := svc.ensureVersionMetadata(env.root, fetchTestVersionID); err != nil {
 		t.Fatalf("第二次调用不应报错：%v", err.Message)
 	}
 	if got := atomic.LoadInt32(&env.calls); got != 1 {
@@ -278,7 +278,7 @@ func TestEnsureVersionMetadataRejectsChecksumMismatch(t *testing.T) {
 		),
 	})
 
-	err := ensureVersionMetadata(env.root, fetchTestVersionID)
+	err := svc.ensureVersionMetadata(env.root, fetchTestVersionID)
 	requireCode(t, err, ErrorCodeVersionJSON)
 	if err.Retryable {
 		t.Fatalf("哈希不一致不应标记为可重试")
@@ -306,7 +306,7 @@ func TestEnsureVersionMetadataRejectsOversizedResponse(t *testing.T) {
 		),
 	})
 
-	err := ensureVersionMetadata(env.root, fetchTestVersionID)
+	err := svc.ensureVersionMetadata(env.root, fetchTestVersionID)
 	requireCode(t, err, ErrorCodeVersionJSON)
 	if !strings.Contains(err.Message, "超出允许的大小") {
 		t.Fatalf("提示语应说明超出大小上限，实际 %q", err.Message)
@@ -330,7 +330,7 @@ func TestEnsureVersionMetadataRejectsNotFound(t *testing.T) {
 		),
 	})
 
-	err := ensureVersionMetadata(env.root, fetchTestVersionID)
+	err := svc.ensureVersionMetadata(env.root, fetchTestVersionID)
 	requireCode(t, err, ErrorCodeVersionJSON)
 	if err.Retryable {
 		t.Fatalf("404 不应标记为可重试")
@@ -370,7 +370,7 @@ func TestEnsureVersionMetadataRejectsNetworkFailure(t *testing.T) {
 		),
 	})
 
-	err := ensureVersionMetadata(env.root, fetchTestVersionID)
+	err := svc.ensureVersionMetadata(env.root, fetchTestVersionID)
 	requireCode(t, err, ErrorCodeVersionJSON)
 	if !err.Retryable {
 		t.Fatalf("网络失败应标记为可重试")
@@ -383,7 +383,7 @@ func TestEnsureVersionMetadataRejectsEmptyRoot(t *testing.T) {
 		return nil, fmt.Errorf("缺少根目录时不应发起请求")
 	})
 
-	err := ensureVersionMetadata("   ", fetchTestVersionID)
+	err := svc.ensureVersionMetadata("   ", fetchTestVersionID)
 	requireCode(t, err, ErrorCodeVersionJSON)
 }
 
@@ -413,7 +413,7 @@ func TestEnsureVersionMetadataDeduplicatesConcurrentCalls(t *testing.T) {
 	for index := 0; index < callers; index++ {
 		go func(slot int) {
 			defer wait.Done()
-			errs[slot] = ensureVersionMetadata(env.root, fetchTestVersionID)
+			errs[slot] = svc.ensureVersionMetadata(env.root, fetchTestVersionID)
 		}(index)
 	}
 
@@ -440,7 +440,7 @@ func TestListVersionsDoesNotFetchVersionMetadata(t *testing.T) {
 		manifestEntryForFetch("1.20.4", strings.Repeat("b", 40), "https://piston-meta.mojang.com/v1/packages/b.json"),
 	})
 
-	result, appErr := ListVersions(VersionListRequest{})
+	result, appErr := svc.ListVersions(VersionListRequest{})
 	if appErr != nil {
 		t.Fatalf("列表查询失败：%v", appErr.Message)
 	}
@@ -483,7 +483,7 @@ func TestBuildCompatReportMarksEvaluated(t *testing.T) {
 		),
 	})
 
-	view, appErr := buildCompatReport(CompatReportRequest{
+	view, appErr := svc.buildCompatReport(CompatReportRequest{
 		VersionID:     fetchTestVersionID,
 		GameDirectory: env.root,
 	})
@@ -515,7 +515,7 @@ func TestGetVersionDetailEnsuresMetadata(t *testing.T) {
 		),
 	})
 
-	detail, appErr := getVersionDetail(VersionDetailRequest{VersionID: fetchTestVersionID})
+	detail, appErr := svc.getVersionDetail(VersionDetailRequest{VersionID: fetchTestVersionID})
 	if appErr != nil {
 		t.Fatalf("详情查询失败：%v", appErr.Message)
 	}

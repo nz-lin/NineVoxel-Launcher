@@ -27,7 +27,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	goruntime "runtime"
@@ -293,29 +292,20 @@ var runtimeTransferFactory = func(stagingRoot string) download.TransferFunc {
 	return transport.Transfer
 }
 
-// runtimeProgressSink 是进度事件的接缝，测试可替换。
-var runtimeProgressSink = emitRuntimeProgress
-
-// runtimeEmitterOnce 保证发射器只创建一次。
-var (
-	runtimeEmitterOnce sync.Once
-	runtimeEmitterInst *events.Emitter
-)
-
 // runtimeEmitter 返回事件发射器，并惰性绑定当前 Wails 应用。
-func runtimeEmitter() *events.Emitter {
-	runtimeEmitterOnce.Do(func() {
-		runtimeEmitterInst = events.NewEmitter()
+func (s *Service) runtimeEmitter() *events.Emitter {
+	s.emitterOnce.Do(func() {
+		s.emitter = events.NewEmitter()
 		if app := application.Get(); app != nil {
-			runtimeEmitterInst.BindApp(app)
+			s.emitter.BindApp(app)
 		}
 	})
-	return runtimeEmitterInst
+	return s.emitter
 }
 
 // emitRuntimeProgress 发射一次安装进度事件（复用下载任务事件，D-45）。
-func emitRuntimeProgress(taskID, state string, progress float64, errorCode string) {
-	emitter := runtimeEmitter()
+func (s *Service) emitRuntimeProgress(taskID, state string, progress float64, errorCode string) {
+	emitter := s.runtimeEmitter()
 	if emitter == nil {
 		return
 	}
@@ -354,13 +344,15 @@ type installProgress struct {
 	lastEmitMs int64
 	// now 为时钟。
 	now func() int64
+	// emit 为进度发射回调（通常是 Service.emitProgress），nil 时静默。
+	emit func(taskID, state string, progress float64, errorCode string)
 }
 
 // newInstallProgress 创建进度跟踪器。
 //
 // totalBytes 为待下载内容的总字节数；为 0（清单未声明大小）时回退到按文件数
 // 计算，避免出现「永远 0%」。
-func newInstallProgress(taskID string, totalBytes int64, totalFiles int) *installProgress {
+func newInstallProgress(taskID string, totalBytes int64, totalFiles int, emit func(taskID, state string, progress float64, errorCode string)) *installProgress {
 	return &installProgress{
 		taskID:     taskID,
 		totalBytes: totalBytes,
@@ -368,6 +360,7 @@ func newInstallProgress(taskID string, totalBytes int64, totalFiles int) *instal
 		now: func() int64 {
 			return time.Now().UnixMilli()
 		},
+		emit: emit,
 	}
 }
 
@@ -420,7 +413,9 @@ func (p *installProgress) report(state, errorCode string) {
 	if progress > 1 {
 		progress = 1
 	}
-	runtimeProgressSink(p.taskID, state, progress, errorCode)
+	if p.emit != nil {
+		p.emit(p.taskID, state, progress, errorCode)
+	}
 }
 
 // reportUnthrottled 在候选切换后立即同步回退后的真实进度。
@@ -433,14 +428,14 @@ func (p *installProgress) reportUnthrottled(state, errorCode string) {
 //
 // 流程：许可校验 → 平台映射 → 取 all.json → 取组件 manifest → 限额与磁盘预检 →
 // 幂等判定 → 逐文件下载并校验 → 清单校验 → 事务提交 → 写库 → 发完成事件。
-func InstallRuntime(req InstallRuntimeRequest) (download.TaskAccepted, *AppError) {
+func (s *Service) InstallRuntime(req InstallRuntimeRequest) (download.TaskAccepted, *AppError) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	return installRuntime(ctx, req)
+	return s.installRuntime(ctx, req)
 }
 
 // installRuntime 是 InstallRuntime 的内部实现（测试直接调用以便注入 ctx）。
-func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.TaskAccepted, *AppError) {
+func (s *Service) installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.TaskAccepted, *AppError) {
 	if !req.AcceptLicense {
 		return download.TaskAccepted{}, newInputError(ErrorCodeRuntimeInstall, messageRuntimeLicenseRequired)
 	}
@@ -526,10 +521,10 @@ func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.Ta
 			VerifiedAtMs: nowMs,
 			CreatedAtMs:  nowMs,
 		}
-		if saveErr := saveRuntime(ctx, row); saveErr != nil {
+		if saveErr := s.saveRuntime(ctx, row); saveErr != nil {
 			return download.TaskAccepted{}, saveErr
 		}
-		progress := newInstallProgress(taskID, 0, 0)
+		progress := newInstallProgress(taskID, 0, 0, s.emitProgress)
 		progress.report(runtimeEventStateCompleted, "")
 		runtimeLog().Info("Runtime 已存在且校验通过，跳过安装", logging.Fields{
 			Event:      "runtime.install.skipped",
@@ -571,7 +566,7 @@ func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.Ta
 		}
 		totalBytes += entry.Downloads.Raw.Size
 	}
-	progress := newInstallProgress(taskID, totalBytes, stats.fileCount)
+	progress := newInstallProgress(taskID, totalBytes, stats.fileCount, s.emitProgress)
 	progress.report(runtimeEventStateDownloading, "")
 
 	transfer := runtimeTransferFactory(stagingDir)
@@ -609,7 +604,7 @@ func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.Ta
 		VerifiedAtMs: nowMs,
 		CreatedAtMs:  nowMs,
 	}
-	if saveErr := saveRuntime(ctx, row); saveErr != nil {
+	if saveErr := s.saveRuntime(ctx, row); saveErr != nil {
 		progress.report(runtimeEventStateFailed, saveErr.Code)
 		return download.TaskAccepted{}, saveErr
 	}

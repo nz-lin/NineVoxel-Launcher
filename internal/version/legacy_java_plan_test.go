@@ -26,7 +26,7 @@ func TestLegacyReleaseGetsJavaBaselineWithoutBlockingInstall(t *testing.T) {
 		}
 	}
 
-	prepared, err := PrepareInstallation("1.6.4")
+	prepared, err := svc.PrepareInstallation("1.6.4")
 	if err != nil {
 		t.Fatalf("1.6.4 安装计划不应被 Java 要求阻断: %v", err)
 	}
@@ -51,7 +51,7 @@ func TestUnknownJavaRequirementDoesNotBlockInstallation(t *testing.T) {
 		t.Fatalf("无法识别的版本不应猜测 Java 要求，实际 %+v", plan.JavaVersion)
 	}
 	requireWarningCode(t, plan.Warnings, WarningJavaVersionUnknown)
-	if _, err := PrepareInstallation("custom-unknown-java"); err != nil {
+	if _, err := svc.PrepareInstallation("custom-unknown-java"); err != nil {
 		t.Fatalf("Java 未知不应单独阻断安装: %v", err)
 	}
 
@@ -60,7 +60,7 @@ func TestUnknownJavaRequirementDoesNotBlockInstallation(t *testing.T) {
 	delete(incomplete, "downloads")
 	delete(incomplete, "javaVersion")
 	writeVersionMetadata(t, root, "incomplete-no-client", incomplete)
-	if _, err := PrepareInstallation("incomplete-no-client"); err == nil || !strings.Contains(err.Error(), "版本安装计划不完整") {
+	if _, err := svc.PrepareInstallation("incomplete-no-client"); err == nil || !strings.Contains(err.Error(), "版本安装计划不完整") {
 		t.Fatalf("缺少客户端下载仍应拒绝安装，实际 err=%v", err)
 	}
 }
