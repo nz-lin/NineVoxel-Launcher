@@ -203,11 +203,14 @@ func Options(in Bootstrap) application.Options {
 	// 账号 SPI 首期：在运行时服务之后追加账号服务（只追加注册，不改变已有顺序）。
 	in = RegisterAccountService(in)
 	in.Services = append(in.Services, loader.NewWailsService())
-	in.Services = append(in.Services, content.NewWailsService())
+	// 内容服务：依赖由组合根显式构造（内容模块不再有包级 setter），
+	// 实例活跃查询由启动子系统提供，避免 internal/content 直接依赖 internal/launch。
+	contentService := content.New(content.Deps{
+		InstanceActivity: content.ActivityFunc(launch.InstanceActiveState),
+	})
+	in.Services = append(in.Services, application.NewService(contentService))
+	rootShutdowns = append(rootShutdowns, contentService.ServiceShutdown)
 	in.Services = append(in.Services, instance.NewWailsService())
-	// 内容子系统的实例可写检查由装配层注入启动子系统的活跃查询，
-	// 避免 internal/content 直接依赖 internal/launch。
-	content.SetInstanceActivity(content.ActivityFunc(launch.InstanceActiveState))
 
 	// 账号子系统与启动链路的唯一衔接点：集中注入 launch 的全部外部解析器。
 	// 解析器本身只读，凭证只在本进程内流转，不经过前端；绝对游戏目录与
@@ -392,6 +395,13 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	})
 }
 
+// rootShutdowns 是组合根在装配时登记的模块实例关闭钩子。
+//
+// 组合根在进程内只装配一次：Options 写入、应用退出时读取，因此不需要加锁。
+// 这里登记的是具体模块实例的方法（如 content 模块的 *Service.ServiceShutdown），
+// 而不是包级单例的关闭函数。
+var rootShutdowns []func()
+
 // shutdownApplicationServices 并行停止启动器持有的后台工作并等待退出：
 // 游戏进程、实例安装 worker、内容任务、下载队列全部取消，避免关窗后残留
 // 进程/连接/文件句柄。等待有硬上限，防止异常 goroutine 永久阻塞退出。
@@ -399,9 +409,9 @@ func shutdownApplicationServices(timeout time.Duration) {
 	shutdowns := []func(){
 		launch.ShutdownActiveLaunch,
 		instance.ShutdownDefaultInstanceService,
-		content.ShutdownDefaultContentService,
 		download.ShutdownDownloadQueue,
 	}
+	shutdowns = append(shutdowns, rootShutdowns...)
 	done := make(chan struct{})
 	go func() {
 		var wg sync.WaitGroup

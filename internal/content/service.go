@@ -50,6 +50,9 @@ type Service struct {
 	// allowHTTP 只由测试/开发注入打开；生产默认只允许 HTTPS 下载。
 	allowHTTP bool
 
+	// activity 查询实例是否处于启动生命周期；由组合根经 Deps 注入，nil 视为始终空闲。
+	activity InstanceActivity
+
 	// 实例级锁：writeLocks 保护同一实例的内容写入；gates 串行化同一实例的
 	// 安装任务（下载不持有 writeLocks，允许其他实例并行下载）。
 	writeLocks *keyedMutexSet
@@ -133,14 +136,16 @@ func (s *Service) lockInstanceWrite(instanceID string) (func(), error) {
 	locks := s.writeLocks
 	s.mu.Unlock()
 	unlock := locks.lock(instanceID)
-	if err := CheckInstanceMutable(instanceID); err != nil {
+	if err := s.checkInstanceMutable(instanceID); err != nil {
 		unlock()
 		return nil, err
 	}
 	return unlock, nil
 }
 
-// newService 构造可注入依赖的服务，供测试与装配使用。
+// newService 构造可注入依赖的服务，供测试使用（显式指定数据根、API 地址与 HTTP 客户端）。
+//
+// 生产路径走 New(Deps)：数据根与 HTTP 客户端按需惰性解析。
 func newService(root, apiBase string, client *http.Client) *Service {
 	s := &Service{root: root, apiBase: apiBase, client: client, now: time.Now}
 	s.ensureRuntimeStateLocked()

@@ -14,6 +14,9 @@ var ErrInstanceRunning = errors.New(InstanceRunningWriteMessage)
 
 // InstanceActivity 是内容写入前置检查所需的最小能力：
 // ActiveState 返回实例当前状态，active 表示处于启动生命周期。
+//
+// 该接口定义在消费方（本包），实现由组合根注入（见 Deps.InstanceActivity），
+// content 不反向依赖 launch。
 type InstanceActivity interface {
 	ActiveState(instanceID string) (state string, active bool)
 }
@@ -24,23 +27,14 @@ type ActivityFunc func(instanceID string) (state string, active bool)
 // ActiveState 实现 InstanceActivity。
 func (f ActivityFunc) ActiveState(instanceID string) (string, bool) { return f(instanceID) }
 
-// instanceActivity 是包内可变注入点，默认视为空闲（仅测试/离线场景）。
-var instanceActivity ActivityFunc = func(string) (string, bool) { return "", false }
-
-// SetInstanceActivity 由装配层注入启动子系统的实例活跃查询。
-func SetInstanceActivity(activity InstanceActivity) {
-	if activity == nil {
-		instanceActivity = func(string) (string, bool) { return "", false }
-		return
+// checkInstanceMutable 检查实例是否允许写入；运行或正在启动/退出时拒绝。
+//
+// 未注入活跃查询（参见 Deps.InstanceActivity）时视为空闲，仅测试/离线场景会走到。
+func (s *Service) checkInstanceMutable(instanceID string) error {
+	if s == nil || s.activity == nil {
+		return nil
 	}
-	instanceActivity = func(instanceID string) (string, bool) {
-		return activity.ActiveState(instanceID)
-	}
-}
-
-// CheckInstanceMutable 检查实例是否允许写入；运行或正在启动/退出时拒绝。
-func CheckInstanceMutable(instanceID string) error {
-	if _, active := instanceActivity(instanceID); active {
+	if _, active := s.activity.ActiveState(instanceID); active {
 		return ErrInstanceRunning
 	}
 	return nil

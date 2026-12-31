@@ -109,7 +109,7 @@ func (s *Service) StartInstallTask(req InstallRequest) (ContentTask, error) {
 	if !validModrinthID(req.ProjectID) {
 		return ContentTask{}, errors.New("Modrinth 项目标识无效")
 	}
-	if err := CheckInstanceMutable(req.InstanceID); err != nil {
+	if err := s.checkInstanceMutable(req.InstanceID); err != nil {
 		return ContentTask{}, err
 	}
 	req.Kind = kind
@@ -232,7 +232,7 @@ func (s *Service) runContentTask(ctx context.Context, taskID string, req Install
 		s.finishTask(taskID, TaskStatusFailed, err)
 		return
 	}
-	if err := CheckInstanceMutable(req.InstanceID); err != nil {
+	if err := s.checkInstanceMutable(req.InstanceID); err != nil {
 		s.finishTask(taskID, TaskStatusFailed, err)
 		return
 	}
@@ -301,7 +301,7 @@ func (s *Service) executeInstallTask(ctx context.Context, taskID string, paths i
 		}
 		return InstallResult{Files: []InstalledFile{}, Message: message}, nil
 	}
-	if err := CheckInstanceMutable(req.InstanceID); err != nil {
+	if err := s.checkInstanceMutable(req.InstanceID); err != nil {
 		return InstallResult{}, err
 	}
 
@@ -344,7 +344,7 @@ func (s *Service) executeInstallTask(ctx context.Context, taskID string, paths i
 	s.mu.Unlock()
 	unlock := writeLocks.lock(req.InstanceID)
 	defer unlock()
-	if err := CheckInstanceMutable(req.InstanceID); err != nil {
+	if err := s.checkInstanceMutable(req.InstanceID); err != nil {
 		cleanupPlannedTemps(planned)
 		return InstallResult{}, err
 	}
