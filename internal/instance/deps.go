@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/source"
 	"example.com/ninevoxel/launcher/internal/version"
@@ -56,6 +57,9 @@ type Deps struct {
 	LaunchActivity func(instanceID string) (string, bool)
 	// JavaReadiness 解析实例启动所需 Java 可用性（由 launch 模块注入）。
 	JavaReadiness func(instanceID string) (launch.JavaReadiness, *launch.Error)
+	// RebuildEmitter 是核心重建进度事件发射器；由组合根创建并绑定应用实例。
+	// nil 时模块内部自建一个未绑定发射器（单测与无界面场景）。
+	RebuildEmitter *events.Emitter
 }
 
 // defaultInstanceSelector 是未注入选择器时（单测直接构造 &InstanceService{}）使用的固定仅官方选择器。

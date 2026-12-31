@@ -60,7 +60,7 @@ func layerOf(pkg string) layer {
 var allowedEdges = map[string][]string{
 	"main":                    {"internal/app", "internal/artifact", "internal/buildinfo", "internal/content", "internal/database", "internal/events", "internal/launch", "internal/logging", "internal/platform", "internal/settings"},
 	"cmd/loader-capabilities": {"internal/loader", "internal/loadercap"},
-	"internal/app":            {"internal/account", "internal/artifact", "internal/content", "internal/core", "internal/download", "internal/instance", "internal/launch", "internal/loader", "internal/logging", "internal/platform", "internal/runtime", "internal/settings", "internal/source", "internal/version"},
+	"internal/app":            {"internal/account", "internal/artifact", "internal/content", "internal/core", "internal/download", "internal/events", "internal/instance", "internal/launch", "internal/loader", "internal/logging", "internal/platform", "internal/runtime", "internal/settings", "internal/source", "internal/version"},
 	"internal/account":        {"internal/artifact", "internal/buildinfo", "internal/database", "internal/events", "internal/logging", "internal/skin"},
 	"internal/artifact":       {"internal/platform"},
 	"internal/buildinfo":      {},
@@ -100,10 +100,7 @@ var nonInjectionSets = map[string]string{
 //
 // key 形如 `internal/<包>.<函数名>`。每收敛一个包就从中删掉对应条目，
 // 门禁会阻止再把包级注入写回来。条目含义见 docs/重构/模块化改造方案.md W2/W3。
-var injectionPoints = map[string]string{
-	"internal/instance.BindCoreRebuildEmitterToApp": "W3 组合根收口：绑定动作上移 internal/app",
-	"internal/settings.BindEmitterToApp":            "W3 组合根收口：绑定动作上移 internal/app",
-}
+var injectionPoints = map[string]string{}
 
 // repoRoot 从当前目录向上查找 go.mod，返回仓库根与模块路径。
 func repoRoot(t *testing.T) string {

@@ -100,7 +100,7 @@ func (s *InstanceService) RebuildInstanceCore(req IDRequest) (RebuildCoreResult,
 		return RebuildCoreResult{}, errors.New("实例正在安装，请等待完成后再重建")
 	}
 	s.mu.Unlock()
-	return s.rebuildInstanceCore(context.Background(), item.ID, emitRebuildProgress)
+	return s.rebuildInstanceCore(context.Background(), item.ID, s.emitRebuildProgress)
 }
 
 // rebuildInstanceCore 是实例级重建实现。

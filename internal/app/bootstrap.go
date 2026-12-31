@@ -18,6 +18,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/content"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/instance"
 	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/loader"
@@ -28,21 +29,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsEvents "github.com/wailsapp/wails/v3/pkg/events"
 )
-
-// RegisterSettingsService 把设置服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P1-04 在共享装配文件中的**唯一**改动点：卡面明确要求在 bootstrap.go
-// 追加一行 SettingsService 注册。由于本卡禁止修改 main.go，而服务列表由
-// main.go 构造后传入，这里采用「在装配输入上追加」而不是「改 main.go」的做法：
-// main() 传给 Options 的 Bootstrap 会先在 Options 内部被补齐设置服务。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加设置服务后的副本。
-func RegisterSettingsService(in Bootstrap) Bootstrap {
-	// 追加而不是替换：保证 AppService、LogService 的注册顺序不变
-	// （Wails 按注册顺序调用 ServiceStartup，顺序变化会影响启动语义）。
-	in.Services = append(in.Services, settings.NewWailsService())
-	return in
-}
 
 // RegisterAccountService 把账号服务追加到装配输入并返回扩充后的输入。
 //
@@ -80,6 +66,13 @@ func Options(in Bootstrap) application.Options {
 	// 下载源模式由共享 source 选择器承载：版本元数据、加载器元数据、下载传输共用同一份
 	// 健康度与模式，闭包只读设置服务内存快照（不做磁盘 IO），每次选择候选地址前取最新开关。
 	// 原 source.SetDefaultModeProvider 包级 setter 已移除（W2-5）。
+	// 1) P1-04/W3：设置模块在组合根最先构造，后续模块的设置读取函数依赖其内存快照。
+	settingsModule := settings.New()
+	rootSettingsModule = settingsModule
+	// 核心重建进度发射器：由组合根创建并绑定应用实例。
+	instanceEmitter := events.NewEmitter()
+	rootInstanceEmitter = instanceEmitter
+
 	sourceSelector := source.NewSelector(source.SelectorOptions{
 		ModeProvider: func() source.Mode {
 			mode, ok := source.ParseMode(settings.StringSetting(settings.KeyDownloadSourceMode, string(source.ModeAuto)))
@@ -130,6 +123,8 @@ func Options(in Bootstrap) application.Options {
 		InstallJava: resolveInstallJava(runtimeService),
 		Versions:    versionService,
 		Selector:    sourceSelector,
+		// 核心重建进度发射器由组合根创建并绑定。
+		RebuildEmitter: instanceEmitter,
 	})
 	// W2-7：启动模块经 New(Resolvers) 构造（原 launch.Configure 与包级 setter 已移除）。
 	// 账号子系统与启动链路的唯一衔接点：解析器本身只读，凭证只在本进程内流转，不经过前端；
@@ -173,7 +168,7 @@ func Options(in Bootstrap) application.Options {
 
 	// ===== 按改造前的注册顺序追加服务 =====
 	// 1) P1-04：设置服务
-	in = RegisterSettingsService(in)
+	in.Services = append(in.Services, settingsModule.WailsService())
 	// 2) P2-01：启动服务（模块实例已装配完成）
 	in.Services = append(in.Services, launch.NewWailsService(launchModule))
 	// 3) 版本服务
@@ -334,7 +329,9 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	//
 	// 重建耗时以分钟计，没有进度事件前端只能显示一个不动的「重建中」。
 	// 绑定失败不影响重建本身，只是界面拿不到中间进度。
-	instance.BindCoreRebuildEmitterToApp(wailsApp)
+	if rootInstanceEmitter != nil {
+		rootInstanceEmitter.BindApp(wailsApp)
+	}
 
 	// 设置服务的发射器：`settings.changed.v1` 必须绑定应用实例才能推送。
 	//
@@ -342,7 +339,9 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	// 「发射器尚未绑定应用实例，事件 "settings.changed.v1" 未发送」：
 	// 落盘本身是成功的，只是变更通知送不到前端，界面要靠保存后的手动
 	// refreshSnapshot 兜底，事件通道形同虚设。
-	settings.BindEmitterToApp(wailsApp)
+	if rootSettingsModule != nil {
+		rootSettingsModule.BindApp(wailsApp)
+	}
 
 	// P2-06：注册应用退出钩子，确保关闭应用时不会留下孤儿游戏进程。
 	//
@@ -390,6 +389,12 @@ func AttachLaunchWindow(window *application.WebviewWindow) {
 		}
 	})
 }
+
+// rootSettingsModule 与 rootInstanceEmitter 是组合根构造、待应用实例就绪后绑定的部件。
+var (
+	rootSettingsModule  *settings.Module
+	rootInstanceEmitter *events.Emitter
+)
 
 // rootShutdowns 是组合根在装配时登记的模块实例关闭钩子。
 //

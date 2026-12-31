@@ -154,7 +154,8 @@ func TestRebuildCoreReportsMonotonicProgress(t *testing.T) {
 // 单元测试与命令行场景下没有 Wails 应用实例；进度上报失败只能影响观感，
 // 绝不能让重建本身因此崩溃。
 func TestEmitRebuildProgressWithoutBinding(t *testing.T) {
-	emitRebuildProgress("正在构建核心资源", 0.5)
+	s := New(Deps{})
+	s.emitRebuildProgress("正在构建核心资源", 0.5)
 }
 
 // ===== 暂存校验 =====

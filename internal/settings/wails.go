@@ -14,60 +14,54 @@ package settings
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	"example.com/ninevoxel/launcher/internal/events"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// 服务相关的包级状态。
+// sharedService 为进程内唯一的设置服务实例。
 //
-// 之所以需要包级位置：服务在 Options() 阶段构造（此时应用实例还不存在），
-// 而发射器必须等应用实例就绪后才能绑定。两者之间通过这两个变量衔接，
-// 避免为了传递一个指针而改动 main.go 的装配顺序。
-var (
-	// sharedService 为进程内唯一的设置服务实例。
-	sharedService *Service
+// 设置包的其他包级读取函数（StringSetting 等）也要访问同一份内存快照，
+// 因此实例由 New 在装配阶段写入此处；New 只在组合根调用一次。
+var sharedService *Service
 
-	// sharedEmitter 为设置服务使用的发射器，待应用实例就绪后绑定。
-	sharedEmitter = events.NewEmitter()
+// Module 是设置模块实例：持有事件发射器，服务本体经 WailsService 注册。
+type Module struct {
+	// emitter 为设置变更事件发射器，应用实例就绪后由组合根调用 BindApp 绑定。
+	emitter *events.Emitter
+}
 
-	// sharedOnce 保证服务只初始化一次（Options 可能因测试被多次调用）。
-	sharedOnce sync.Once
-)
+// New 构造设置模块：打开数据库并执行迁移；失败时降级为内存存储，
+// 并把稳定错误码写入快照，由界面如实提示（设置不可用不应阻止应用启动）。
+func New() *Module {
+	// 使用 Background 上下文：服务生命周期与进程相同，
+	// 迁移与首次读取都在启动阶段完成，不依赖任何请求上下文。
+	emitter := events.NewEmitter()
+	sharedService = NewService(context.Background(), emitter)
+	return &Module{emitter: emitter}
+}
+
+// WailsService 返回设置的 Wails 服务包装，可直接加入 application.Options.Services。
+func (m *Module) WailsService() application.Service {
+	return application.NewService(&WailsService{})
+}
+
+// BindApp 把设置服务的发射器绑定到应用实例。
+//
+// 必须在 application.New 之后调用（由组合根 internal/app 的启动钩子驱动），
+// 否则 `settings.changed.v1` 无法发射。wailsApp 为 nil 时不做任何处理。
+func (m *Module) BindApp(wailsApp *application.App) {
+	if m == nil || wailsApp == nil {
+		return
+	}
+	m.emitter.BindApp(wailsApp)
+}
 
 // WailsService 是设置子系统的 Wails 服务包装。
 //
 // 对外只暴露两个方法（接口冻结清单 §8.5）：Snapshot 与 Update。
 // Wails 会把服务的每个导出方法映射为前端绑定，因此其余内部动作必须保持未导出。
 type WailsService struct{}
-
-// NewWailsService 创建并注册设置服务。
-//
-// 返回值可直接加入 application.Options.Services。
-// 服务本体在此处初始化：打开数据库、执行迁移；失败时降级为内存存储，
-// 并把稳定错误码写入快照，由界面如实提示（设置不可用不应阻止应用启动）。
-func NewWailsService() application.Service {
-	sharedOnce.Do(func() {
-		// 使用 Background 上下文：服务生命周期与进程相同，
-		// 迁移与首次读取都在启动阶段完成，不依赖任何请求上下文。
-		sharedService = NewService(context.Background(), sharedEmitter)
-	})
-
-	return application.NewService(&WailsService{})
-}
-
-// BindEmitterToApp 把设置服务的发射器绑定到应用实例。
-//
-// 必须在 application.New 之后调用（由 internal/app 的启动钩子驱动），
-// 否则 `settings.changed.v1` 无法发射。
-// 参数 wailsApp 为应用实例；nil 时不做任何处理。
-func BindEmitterToApp(wailsApp *application.App) {
-	if wailsApp == nil {
-		return
-	}
-	sharedEmitter.BindApp(wailsApp)
-}
 
 // Svc 返回进程内的设置服务实例。
 //

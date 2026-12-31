@@ -19,6 +19,7 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/database"
+	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/loader"
 	"example.com/ninevoxel/launcher/internal/platform"
@@ -186,6 +187,8 @@ type InstanceService struct {
 	launchActivity func(instanceID string) (string, bool)
 	// javaReadiness 解析启动所需 Java 可用性；由组合根注入 launch 模块方法。
 	javaReadiness func(instanceID string) (launch.JavaReadiness, *launch.Error)
+	// rebuildEmitter 是核心重建进度事件的发射器；由组合根注入并绑定应用实例。
+	rebuildEmitter *events.Emitter
 }
 
 var openInstanceDirectory = func(target string) error { return platform.Current.Directory.OpenDirectory(target) }
@@ -195,7 +198,11 @@ var openInstanceDirectory = func(target string) error { return platform.Current.
 // 生产路径的数据库连接使用进程级共享池（database.Default），由组合根在打开
 // 共享池并完成迁移之后调用；测试可直接构造 &InstanceService{root: ...} 隔离数据根。
 func New(deps Deps) *InstanceService {
-	return &InstanceService{dbProvider: database.Default, downloads: deps.Downloads, installJava: deps.InstallJava, versions: deps.Versions, selector: deps.Selector, launchActivity: deps.LaunchActivity, javaReadiness: deps.JavaReadiness}
+	rebuildEmitter := deps.RebuildEmitter
+	if rebuildEmitter == nil {
+		rebuildEmitter = events.NewEmitter()
+	}
+	return &InstanceService{dbProvider: database.Default, downloads: deps.Downloads, installJava: deps.InstallJava, versions: deps.Versions, selector: deps.Selector, launchActivity: deps.LaunchActivity, javaReadiness: deps.JavaReadiness, rebuildEmitter: rebuildEmitter}
 }
 
 func (s *InstanceService) openLocked() error {
