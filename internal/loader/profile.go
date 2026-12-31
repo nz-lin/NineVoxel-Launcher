@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"net/http"
 	"net/url"
 	"os"
@@ -139,28 +139,8 @@ func writeProfileAtomic(absolute string, body []byte) error {
 	if err := os.MkdirAll(directory, 0755); err != nil {
 		return errors.New("创建加载器版本目录失败。")
 	}
-	temp, err := os.CreateTemp(directory, ".loader-profile-*")
-	if err != nil {
-		return errors.New("创建加载器安装配置失败。")
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-	if _, err := temp.Write(body); err != nil {
-		temp.Close()
+	if err := fsutil.WriteFileAtomic(absolute, body, 0o644); err != nil {
 		return errors.New("写入加载器安装配置失败。")
-	}
-	if err := temp.Sync(); err != nil {
-		temp.Close()
-		return errors.New("同步加载器安装配置失败。")
-	}
-	if err := temp.Close(); err != nil {
-		return fmt.Errorf("关闭加载器安装配置失败：%w", err)
-	}
-	if err := os.Chmod(tempPath, 0644); err != nil {
-		return errors.New("设置加载器安装配置权限失败。")
-	}
-	if err := os.Rename(tempPath, absolute); err != nil {
-		return errors.New("提交加载器安装配置失败。")
 	}
 	return nil
 }

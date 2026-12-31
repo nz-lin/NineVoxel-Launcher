@@ -5,6 +5,7 @@
  * `bindings/.../internal/runtime`：绑定文件由 Leader 统一串行执行
  * `wails3 generate bindings` 生成，注入写法在绑定尚未生成时也不会破坏前端类型检查。
  */
+import { callBound, callBoundNormalize } from './call'
 import { toAppError } from './errors'
 import { RuntimeService } from '../../bindings/example.com/ninevoxel/launcher/internal/runtime'
 import { subscribeDownloadTaskChanged } from './download'
@@ -300,14 +301,7 @@ export function normalizeRuntimeVersions(raw: unknown): number[] {
  */
 export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
   /** 统一包装：调用绑定 + 归一化，异常转 AppError。 */
-  const call = async <T>(invoke: () => Promise<unknown>, normalize: (raw: unknown) => T): Promise<T> => {
-    try {
-      const raw = await invoke()
-      return normalize(raw)
-    } catch (error) {
-      throw toAppError(error)
-    }
-  }
+  const call = callBoundNormalize
 
   return {
     /** 探测设置中指定的 Java 路径。 */
@@ -325,7 +319,7 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       if (versionId.trim() === '') {
         throw toAppError({
           code: RUNTIME_ERROR_CODE.versionMetadata,
-          message: '版本标识不能为空。',
+          message: '版本信息不能为空。',
           retryable: false,
         })
       }
@@ -428,7 +422,7 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       if (taskId.trim() === '') {
         throw toAppError({
           code: RUNTIME_ERROR_CODE.installFailed,
-          message: '缺少要取消的 Java 安装任务标识。',
+          message: '缺少要取消的 Java 安装任务。',
           retryable: false,
         })
       }
@@ -450,7 +444,7 @@ export function createRuntimeService(api: RuntimeBindingsApi): RuntimeService {
       if (!Number.isFinite(request.majorVersion) || request.majorVersion <= 0) {
         throw toAppError({
           code: RUNTIME_ERROR_CODE.requirementUnmet,
-          message: '要安装的 Java 大版本无效。',
+          message: '要安装的 Java 版本无效。',
           retryable: false,
         })
       }

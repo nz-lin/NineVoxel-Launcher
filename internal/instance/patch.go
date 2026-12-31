@@ -2,6 +2,7 @@ package instance
 
 import (
 	"errors"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,28 +153,8 @@ func launchVersionIDOf(item Instance) string {
 // 不在原地覆盖：写入过程中崩溃会留下半个 JSON，下次启动直接失败。临时文件
 // 前缀以点开头，不会被当作版本标识。
 func writePatchFileAtomic(patchDir, versionID string, content []byte) error {
-	temp, createErr := os.CreateTemp(patchDir, ".patch-*.json")
-	if createErr != nil {
-		return errors.New("无法创建版本覆盖文件")
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-	if _, writeErr := temp.Write(content); writeErr != nil {
-		temp.Close()
+	if err := fsutil.WriteFileAtomic(filepath.Join(patchDir, versionID+".json"), content, 0o644); err != nil {
 		return errors.New("写入版本覆盖失败")
-	}
-	if syncErr := temp.Sync(); syncErr != nil {
-		temp.Close()
-		return errors.New("同步版本覆盖失败")
-	}
-	if closeErr := temp.Close(); closeErr != nil {
-		return errors.New("关闭版本覆盖文件失败")
-	}
-	if chmodErr := os.Chmod(tempPath, 0644); chmodErr != nil {
-		return errors.New("设置版本覆盖权限失败")
-	}
-	if renameErr := os.Rename(tempPath, filepath.Join(patchDir, versionID+".json")); renameErr != nil {
-		return errors.New("提交版本覆盖失败")
 	}
 	return nil
 }

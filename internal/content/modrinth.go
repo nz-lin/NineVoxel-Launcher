@@ -40,7 +40,7 @@ func isModLoader(loader string) bool {
 func loaderCandidates(loader string) []string {
 	switch strings.ToLower(strings.TrimSpace(loader)) {
 	case "quilt":
-		// Quilt 运行时兼容 Fabric 模组；Prism 同样把 Fabric 作为可用来源。
+		// Quilt 运行时兼容 Fabric 模组，因此把 Fabric 作为可用来源。
 		return []string{"quilt", "fabric"}
 	default:
 		return []string{strings.ToLower(strings.TrimSpace(loader))}

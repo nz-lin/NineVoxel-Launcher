@@ -1,8 +1,3 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
 import { errorMessage, toAppError } from './services/errors'
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { TitleBar } from './components/TitleBar';
@@ -214,7 +209,7 @@ export default function App() {
       return { ok: true, canceled: true, message: '已取消选择，保持原有设置。' };
     }
     if (picked.errorCode) {
-      return { ok: false, message: picked.errorMessage || `文件选择器不可用（${picked.errorCode}）` };
+      return { ok: false, message: picked.errorMessage || '无法打开文件选择器，请重试' };
     }
     if (!picked.javaPath) {
       return { ok: false, message: '未取得 Java 路径，请重试。' };
@@ -248,11 +243,10 @@ export default function App() {
     const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
     const ok = await launcherSettings.updateSettings({ ...settings, theme: nextTheme });
     if (!ok) {
-      const detail = launcherSettings.saveError || '主题写入失败';
-      showToast(`主题切换失败，已恢复原主题：${detail}`, 'error');
+      showToast('主题切换失败，已恢复原主题', 'error');
       return;
     }
-    showToast(nextTheme === 'light' ? '已切换为明亮界面 (Light Theme)' : '已切换为暗黑界面 (Dark Theme)');
+    showToast(nextTheme === 'light' ? '已切换为浅色模式' : '已切换为深色模式');
   };
 
   const currentInstance = instances.find((i) => i.id === instancesState.selectedId) || instances[0];
@@ -660,7 +654,7 @@ export default function App() {
     }
     const inst = instances.find(item => item.id === folderPathOrId || item.folderPath === folderPathOrId);
     if (inst) { void instanceService.openFolder(inst.id).catch(reportError); }
-    else { showToast('此目录的打开入口尚未接入。'); }
+    else { showToast('无法打开该目录。'); }
   };
 
   const handleTrashChanged = async () => {
@@ -1061,7 +1055,7 @@ export default function App() {
       {pendingForceStop && (
         <ConfirmDialog
           title="强制结束游戏"
-          message="强制结束会直接终止 JVM，游戏可能来不及保存世界数据或配置。仅在普通停止无响应时使用，确认继续？"
+          message="强制结束会直接关闭游戏进程，游戏可能来不及保存世界数据或配置。仅在普通停止无响应时使用，确认继续？"
           confirmLabel="强制结束"
           danger
           onConfirm={confirmForceStop}
@@ -1072,8 +1066,8 @@ export default function App() {
       {pendingGracefulStop && (
         <ConfirmDialog
           title="请求停止游戏"
-          message="Minecraft 客户端通常不会响应启动器发出的停止请求（关闭 stdin 不会触发游戏内保存退出）。继续后启动器最多等待 10 秒；若进程未自行退出，将强制结束并可能丢失未保存的世界数据。要安全退出，请在游戏内使用“保存并退出到标题画面”。"
-          confirmLabel="继续请求（超时将强杀）"
+          message="Minecraft 客户端通常不会响应启动器发出的停止请求。继续后启动器最多等待 10 秒；若游戏未自行退出，将强制关闭并可能丢失未保存的世界数据。要安全退出，请在游戏内使用“保存并退出到标题画面”。"
+          confirmLabel="继续请求（超时后强制关闭）"
           danger
           onConfirm={confirmGracefulStop}
           onCancel={() => setPendingGracefulStop(false)}

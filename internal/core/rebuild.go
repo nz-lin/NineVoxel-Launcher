@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -481,26 +482,8 @@ func writeJournal(root string, journal *rebuildJournal) error {
 		return errors.New("重建事务日志无法编码")
 	}
 	path := filepath.Join(directory, journal.OperationID+".json")
-	temp, createErr := os.CreateTemp(directory, ".journal-*.json")
-	if createErr != nil {
-		return errors.New("无法创建事务日志临时文件")
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-
-	if _, writeErr := temp.Write(encoded); writeErr != nil {
-		temp.Close()
+	if writeErr := fsutil.WriteFileAtomic(path, encoded, 0o600); writeErr != nil {
 		return errors.New("无法写入事务日志")
-	}
-	if syncErr := temp.Sync(); syncErr != nil {
-		temp.Close()
-		return errors.New("无法同步事务日志")
-	}
-	if closeErr := temp.Close(); closeErr != nil {
-		return errors.New("无法关闭事务日志临时文件")
-	}
-	if renameErr := os.Rename(tempPath, path); renameErr != nil {
-		return errors.New("无法提交事务日志")
 	}
 	return nil
 }

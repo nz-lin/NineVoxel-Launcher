@@ -430,7 +430,7 @@ type LaunchPlan struct {
 	// LegacyAppletWindow 非空表示本次由 Java 引导器以 Applet 包装窗口启动旧版游戏。
 	//
 	// 1.4.7/1.5.2 的游戏入口不解析 --width/--height，改由 LegacyAppletWindow 在
-	// 同一 JVM 里创建 AWT 窗口，行为参考 Prism 的 LegacyFrame。仅供进程层内嵌
+	// 同一 JVM 里创建 AWT 窗口，用于兼容旧版游戏窗口宿主。仅供进程层内嵌
 	// 引导器使用，不进入预览或前端 DTO。
 	LegacyAppletWindow *LegacyAppletWindowSpec `json:"-"`
 

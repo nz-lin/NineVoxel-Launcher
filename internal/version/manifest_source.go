@@ -100,14 +100,12 @@ func markMetadataFailure(provider source.ProviderID, status int, retryAfter time
 }
 
 func newManifestMirrorHTTPClient() *http.Client {
-	return &http.Client{
-		Timeout: manifestHTTPTimeout,
-		Transport: httpclient.UseHTTP11(&http.Transport{
-			Proxy:               platform.ProxyFunc(),
-			TLSHandshakeTimeout: manifestHTTPTimeout,
-		}),
-		CheckRedirect: checkCandidateRedirect,
-	}
+	return httpclient.New(httpclient.Options{
+		Proxy:               platform.ProxyFunc(),
+		Timeout:             manifestHTTPTimeout,
+		TLSHandshakeTimeout: manifestHTTPTimeout,
+		CheckRedirect:       checkCandidateRedirect,
+	})
 }
 
 var manifestMirrorClientFactory = newManifestMirrorHTTPClient

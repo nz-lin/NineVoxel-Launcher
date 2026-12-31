@@ -32,6 +32,7 @@ import (
 	"sync"
 	"time"
 
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/loadercap"
 	"example.com/ninevoxel/launcher/internal/logging"
@@ -136,16 +137,14 @@ var (
 
 	// newManifestHTTPClient 构造清单请求客户端，测试可替换以注入假 Transport。
 	newManifestHTTPClient = func() *http.Client {
-		return &http.Client{
-			Timeout: manifestHTTPTimeout,
-			// 显式设置 Transport：不设时用 http.DefaultTransport，它只读环境变量，
-			// 在 Windows 上通过「Internet 选项」配置的代理会被忽略。
-			Transport: httpclient.UseHTTP11(&http.Transport{
-				Proxy:               platform.ProxyFunc(),
-				TLSHandshakeTimeout: manifestHTTPTimeout,
-			}),
-			CheckRedirect: checkManifestRedirect,
-		}
+		// 显式传入 platform.ProxyFunc()：不设置时只会读环境变量，
+		// 在 Windows 上通过「Internet 选项」配置的代理会被忽略。
+		return httpclient.New(httpclient.Options{
+			Proxy:               platform.ProxyFunc(),
+			Timeout:             manifestHTTPTimeout,
+			TLSHandshakeTimeout: manifestHTTPTimeout,
+			CheckRedirect:       checkManifestRedirect,
+		})
 	}
 
 	// renameFile 是原子替换使用的 rename，测试可替换以模拟写入失败。
@@ -885,36 +884,9 @@ func writeMetaCache(root string, meta manifestMeta) error {
 //
 // 失败时删除临时文件，目标文件保持原内容。
 func writeFileAtomic(target string, data []byte) error {
-	dir := filepath.Dir(target)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-
-	tempFile, err := os.CreateTemp(dir, filepath.Base(target)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tempPath := tempFile.Name()
-
-	if _, err := tempFile.Write(data); err != nil {
-		_ = tempFile.Close()
-		_ = os.Remove(tempPath)
-		return err
-	}
-	if err := tempFile.Sync(); err != nil {
-		_ = tempFile.Close()
-		_ = os.Remove(tempPath)
-		return err
-	}
-	if err := tempFile.Close(); err != nil {
-		_ = os.Remove(tempPath)
-		return err
-	}
-	if err := renameFile(tempPath, target); err != nil {
-		_ = os.Remove(tempPath)
-		return err
-	}
-	return nil
+	return fsutil.WriteFileAtomicWithRename(target, data, 0, func(oldPath, newPath string) error {
+		return renameFile(oldPath, newPath)
+	})
 }
 
 // loadCache 读取磁盘缓存并构建清单状态。

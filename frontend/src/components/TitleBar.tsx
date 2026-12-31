@@ -102,7 +102,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <button
             onClick={onOpenJavaManager}
             className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800/50 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 text-slate-600 dark:text-neutral-300 transition-colors text-[11px] cursor-pointer [--wails-draggable:no-drag]"
-            title="管理本地 javaruntime/ 运行时"
+            title="管理 Java 运行环境"
           >
             <Coffee className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
             <span>Java 环境</span>
@@ -132,10 +132,10 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         <button
           onClick={onOpenConsole}
           className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800/60 text-slate-700 dark:text-neutral-300 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 transition-colors text-xs cursor-pointer [--wails-draggable:no-drag]"
-          title="游戏运行终端与崩溃诊断"
+          title="游戏日志与崩溃诊断"
         >
           <Terminal className="w-3.5 h-3.5 text-slate-500 dark:text-neutral-400" />
-          <span>运行终端</span>
+          <span>游戏日志</span>
         </button>
 
         {/* Light / Dark Mode Toggle Button */}

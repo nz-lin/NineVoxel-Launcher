@@ -155,7 +155,7 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
                             disabled={busy || !item.restorable}
                             onClick={() => void restore(item)}
                             className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-700 dark:text-emerald-300 hover:text-neutral-950 text-xs font-bold flex items-center gap-1.5 disabled:opacity-35 disabled:hover:bg-emerald-500/15 disabled:hover:text-emerald-700 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                            title={item.restorable ? '还原实例' : '该条目缺少可恢复的实例清单'}
+                            title={item.restorable ? '还原实例' : '该条目缺少可恢复的实例信息'}
                           >
                             {restoring ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
                             还原

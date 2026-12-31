@@ -63,16 +63,19 @@ export class ErrorBoundary extends React.Component<React.PropsWithChildren, Erro
               !
             </div>
             <div>
-              <h1 className="text-base font-bold">界面遇到未处理的错误</h1>
+              <h1 className="text-base font-bold">界面出现异常</h1>
               <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
-                启动器没有退出，你可以复制错误信息后重新加载界面。
+                启动器没有退出，你可以重新加载界面；如果反复出现，请复制诊断信息反馈。
               </p>
             </div>
           </div>
 
-          <pre className="max-h-40 overflow-auto rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 p-3 text-[11px] leading-relaxed text-rose-600 dark:text-rose-400 whitespace-pre-wrap break-words font-mono">
-            {error.message || String(error)}
-          </pre>
+          <details className="rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 p-3 text-[11px] text-slate-600 dark:text-neutral-400">
+            <summary className="cursor-pointer select-none font-semibold">诊断信息</summary>
+            <pre className="mt-2 max-h-40 overflow-auto leading-relaxed text-rose-600 dark:text-rose-400 whitespace-pre-wrap break-words font-mono">
+              {error.stack || error.message || String(error)}
+            </pre>
+          </details>
 
           <div className="flex items-center justify-end gap-2">
             <button
@@ -82,7 +85,7 @@ export class ErrorBoundary extends React.Component<React.PropsWithChildren, Erro
               }}
               className="px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-200 hover:bg-slate-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
             >
-              复制错误信息
+              复制诊断信息
             </button>
             <button
               type="button"

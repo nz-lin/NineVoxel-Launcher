@@ -22,73 +22,60 @@ import type {
   StartLoginRequest,
 } from '../types/account'
 import type { EventEnvelopeBody } from '../types/events'
-import { toAppError } from './errors'
+import { callBound } from './call'
 
 /** 订阅函数返回的解绑函数。 */
 export type Unsubscribe = () => void
 
-/**
- * 统一执行一次绑定调用并归一化错误。
- *
- * 成功后原样返回；失败时抛 `AppError`（含稳定错误码与脱敏文案）。
- */
-async function call<T>(operation: () => Promise<T>): Promise<T> {
-  try {
-    return await operation()
-  } catch (cause) {
-    throw toAppError(cause)
-  }
-}
-
 /** 读取全部账号来源（微软/离线/Yggdrasil/Ninevoxel 占位）。 */
 export async function fetchProviders(): Promise<ProviderView[]> {
-  const list = await call(() => AccountService.ListProviders())
+  const list = await callBound(() => AccountService.ListProviders())
   return list.providers ?? []
 }
 
 /** 读取账号列表与当前选中账号（事件丢失后的权威快照）。 */
 export async function fetchAccounts(): Promise<AccountList> {
-  return call(() => AccountService.ListAccounts())
+  return callBound(() => AccountService.ListAccounts())
 }
 
 /** 开始一次登录并返回会话快照。 */
 export async function startLogin(request: StartLoginRequest): Promise<LoginSessionView> {
-  return call(() => AccountService.StartLogin(request))
+  return callBound(() => AccountService.StartLogin(request))
 }
 
 /** 轮询一次登录会话。 */
 export async function pollLogin(sessionId: string): Promise<LoginSessionView> {
-  return call(() => AccountService.PollLogin({ sessionId }))
+  return callBound(() => AccountService.PollLogin({ sessionId }))
 }
 
 /** 为多档案账号选择档案。 */
 export async function selectProfile(sessionId: string, profileId: string): Promise<LoginSessionView> {
-  return call(() => AccountService.SelectProfile({ sessionId, profileId }))
+  return callBound(() => AccountService.SelectProfile({ sessionId, profileId }))
 }
 
 /** 取消登录会话（幂等）。 */
 export async function cancelLogin(sessionId: string): Promise<LoginSessionView> {
-  return call(() => AccountService.CancelLogin({ sessionId }))
+  return callBound(() => AccountService.CancelLogin({ sessionId }))
 }
 
 /** 切换当前账号。 */
 export async function selectAccount(accountId: string): Promise<AccountList> {
-  return call(() => AccountService.SelectAccount({ accountId }))
+  return callBound(() => AccountService.SelectAccount({ accountId }))
 }
 
 /** 删除账号（后端会尽力在服务端注销）。 */
 export async function deleteAccount(accountId: string): Promise<AccountList> {
-  return call(() => AccountService.DeleteAccount({ accountId }))
+  return callBound(() => AccountService.DeleteAccount({ accountId }))
 }
 
 /** 刷新账号凭证。 */
 export async function refreshAccount(accountId: string): Promise<AccountView> {
-  return call(() => AccountService.RefreshAccount({ accountId }))
+  return callBound(() => AccountService.RefreshAccount({ accountId }))
 }
 
 /** 解析自定义 Yggdrasil 地址（ALI 发现 + 元数据）。 */
 export async function resolveYggdrasilSite(apiUrl: string): Promise<SiteInfoView> {
-  return call(() => AccountService.ResolveYggdrasilSite({ apiUrl }))
+  return callBound(() => AccountService.ResolveYggdrasilSite({ apiUrl }))
 }
 
 /**

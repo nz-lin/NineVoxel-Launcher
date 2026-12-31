@@ -26,6 +26,7 @@ import (
 
 	goruntime "runtime"
 
+	"example.com/ninevoxel/launcher/internal/javaversion"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
@@ -81,18 +82,6 @@ const (
 //   - 第二优先级：`(build ...)` 行（部分实现只给这一行）；
 //   - `1.8.0_x` 按旧式语义取第二段；其余取开头数字段。
 var (
-	// javaVersionPattern 匹配带引号的版本行。
-	javaVersionPattern = regexp.MustCompile(`(?:java|openjdk)\s+version\s+"([^"]+)"`)
-
-	// buildPattern 匹配 `(build 21.0.1+12-LTS-29)` 一类构建行。
-	buildPattern = regexp.MustCompile(`(?:Runtime Environment|Server VM|64-Bit Server VM|32-Bit Server VM)\s+\(build\s+([^)]+)\)`)
-
-	// leadingVersionPattern 匹配版本串开头的数字段。
-	leadingVersionPattern = regexp.MustCompile(`^([0-9]+)`)
-
-	// legacyVersionPrefixPattern 匹配 `1.8`、`1.7` 这类旧式前缀。
-	legacyVersionPrefixPattern = regexp.MustCompile(`^1\.([0-9]+)`)
-
 	// urlLikePattern 用于从版本行里剔除可能的 URL 片段（防御异常输出）。
 	urlLikePattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>|]*`)
 
@@ -131,29 +120,11 @@ type JavaVersionInfo struct {
 //
 // 该函数是纯函数：不访问文件系统、不启动进程，测试可以直接喂字符串。
 func ParseJavaVersionOutput(output string) (JavaVersionInfo, bool) {
-	lines := strings.Split(output, "\n")
-
-	// 第一优先级：带引号的版本行。
-	for _, line := range lines {
-		if matches := javaVersionPattern.FindStringSubmatch(line); len(matches) >= 2 {
-			if major, ok := majorFromVersionString(matches[1]); ok {
-				info := buildJavaVersionInfo(output, line, matches[1], major)
-				return info, true
-			}
-		}
+	result, ok := javaversion.Parse(output)
+	if !ok {
+		return JavaVersionInfo{}, false
 	}
-
-	// 第二优先级：`(build ...)` 行。
-	for _, line := range lines {
-		if matches := buildPattern.FindStringSubmatch(line); len(matches) >= 2 {
-			if major, ok := majorFromVersionString(matches[1]); ok {
-				info := buildJavaVersionInfo(output, line, matches[1], major)
-				return info, true
-			}
-		}
-	}
-
-	return JavaVersionInfo{}, false
+	return buildJavaVersionInfo(output, result.Line, result.Full, result.Major), true
 }
 
 // ParseJavaVersionString 把版本串转换为主版本号。
@@ -169,31 +140,7 @@ func ParseJavaVersionString(version string) (int, bool) {
 
 // majorFromVersionString 把版本串转换为主版本号（内部实现）。
 func majorFromVersionString(version string) (int, bool) {
-	trimmed := strings.TrimSpace(version)
-	if trimmed == "" {
-		return 0, false
-	}
-
-	if matches := legacyVersionPrefixPattern.FindStringSubmatch(trimmed); len(matches) >= 2 {
-		major, err := strconv.Atoi(matches[1])
-		if err != nil {
-			return 0, false
-		}
-		// `1.0` / `1.1` 不是旧式命名，按现代语义走下面的分支。
-		if major >= 2 {
-			return major, true
-		}
-	}
-
-	if matches := leadingVersionPattern.FindStringSubmatch(trimmed); len(matches) >= 2 {
-		major, err := strconv.Atoi(matches[1])
-		if err != nil {
-			return 0, false
-		}
-		return major, true
-	}
-
-	return 0, false
+	return javaversion.ParseMajorString(version)
 }
 
 // buildJavaVersionInfo 汇总单行命中后的完整解析结果。

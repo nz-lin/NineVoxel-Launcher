@@ -13,7 +13,7 @@ export const DownloadSection: React.FC<SettingsSectionBaseProps> = ({
       <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
       <div>
         <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">下载源</h2>
-        <p className="text-[11px] text-slate-500 dark:text-neutral-400">仅影响 Minecraft 文件与元数据；优先使用所选来源，无法获取时回退到官方源。</p>
+        <p className="text-[11px] text-slate-500 dark:text-neutral-400">仅影响游戏文件与版本信息；优先使用所选来源，无法获取时回退到官方源。</p>
       </div>
     </div>
 
@@ -22,7 +22,7 @@ export const DownloadSection: React.FC<SettingsSectionBaseProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         {[
           { id: 'auto' as const, name: '自动选择（推荐）', desc: '官方优先，慢或失败时自动切换 BMCLAPI' },
-          { id: 'official' as const, name: '仅官方源', desc: '只用官方文件与元数据' },
+          { id: 'official' as const, name: '仅官方源', desc: '只使用官方文件与版本信息' },
           { id: 'bmclapi' as const, name: 'BMCLAPI 优先', desc: '镜像优先，失败回退官方源' },
         ].map((src) => (
           <label key={src.id} className={`flex items-start gap-2 p-3 rounded-xl border cursor-pointer transition-all ${
@@ -39,7 +39,7 @@ export const DownloadSection: React.FC<SettingsSectionBaseProps> = ({
           </label>
         ))}
       </div>
-      <p className="mt-2 text-[11px] text-slate-500 dark:text-neutral-400">文件仍会校验完整性；选择 BMCLAPI 优先或以自动模式回退到 BMCLAPI 时，版本信息与校验值也以 BMCLAPI 提供的元数据为准。</p>
+      <p className="mt-2 text-[11px] text-slate-500 dark:text-neutral-400">文件仍会校验完整性；选择 BMCLAPI 优先或以自动模式回退到 BMCLAPI 时，版本信息与文件校验也以 BMCLAPI 提供的信息为准。</p>
     </fieldset>
   </div>
 );

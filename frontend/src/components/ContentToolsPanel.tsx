@@ -49,7 +49,7 @@ function formatBytes(bytes: number): string {
 
 /** 格式化删除时间；无效时间显示占位。 */
 function formatTime(ms: number): string {
-  if (!ms) return '时间未知'
+  if (!ms) return '时间信息不完整'
   try {
     return new Date(ms).toLocaleString('zh-CN', { hour12: false })
   } catch {
@@ -106,7 +106,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
       const problems = updated.indexProblems?.length ?? 0
       setMessage({
         kind: 'ok',
-        text: problems > 0 ? `扫描完成，已对账 ${problems} 条索引问题。` : '扫描完成，索引与磁盘一致。',
+        text: problems > 0 ? `已检查并修正 ${problems} 个记录不一致的文件。` : '本地文件记录正常。',
       })
       if (trashOpen) void loadTrash()
     } catch (cause) {
@@ -198,7 +198,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
           type="button"
           onClick={() => { void handleIdentify() }}
           disabled={busy !== ''}
-          title="对未关联的本地导入文件计算 SHA-512 并查询 Modrinth"
+          title="识别本地导入文件的内容来源"
           className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-emerald-500/60 text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
         >
           {busy === 'identify' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
@@ -227,7 +227,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
       {busy === 'identify' && (
         <div role="status" className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-neutral-400">
           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          <span>正在计算本地文件 SHA-512 并查询 Modrinth 项目信息，请稍候…</span>
+          <span>正在识别本地内容，请稍候…</span>
         </div>
       )}
 

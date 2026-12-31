@@ -54,9 +54,9 @@ describe('DownloadsDrawer', () => {
     expect(screen.getAllByText(/来源：/)).toHaveLength(3)
   })
 
-  it('为九种后端阶段显示中文标签', () => {
+  it('为九种下载阶段显示中文标签', () => {
     expect(['queued', 'resolving', 'downloading', 'verifying', 'committing', 'completed', 'failed', 'cancelled']
-      .map(downloadStageLabel)).toEqual(['排队中', '解析任务', '下载中', '校验文件', '写入目标目录', '已完成', '失败', '已取消'])
+      .map(downloadStageLabel)).toEqual(['排队中', '准备下载', '下载中', '校验文件', '保存文件', '已完成', '失败', '已取消'])
     expect(downloadStageLabel('paused')).toBe('已暂停')
   })
 
@@ -119,7 +119,7 @@ describe('DownloadsDrawer', () => {
 
     const installation = within(screen.getByRole('region', { name: '实例安装' }))
     const downloads = within(screen.getByRole('region', { name: '文件下载' }))
-    expect(installation.getByText('处理加载器产物 2/4')).toBeTruthy()
+    expect(installation.getByText('安装加载器 2/4')).toBeTruthy()
     expect(installation.getByText('整体安装进度（估算） 88%')).toBeTruthy()
     expect(installation.queryByText('安装完成')).toBeNull()
     expect(downloads.getAllByText('已完成')).toHaveLength(2)

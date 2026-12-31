@@ -10,7 +10,7 @@ import (
 
 // 本文件实现「实例级版本声明覆盖」的校验。
 //
-// 语义与 Prism 的 `patches/<uid>.json` 对齐：补丁是**声明覆盖**，不是文件
+// 补丁是**声明覆盖**，不是文件
 // 迁移。它只改变 mainClass / libraries / arguments / inheritsFrom 等声明，
 // jar、libraries、assets 仍然从共享核心读取。
 //

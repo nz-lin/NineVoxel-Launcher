@@ -1,4 +1,4 @@
-import { toAppError } from './errors'
+import { callBoundNormalize } from './call'
 import type {
   ClearDownloadResult,
   DownloadTaskError,
@@ -197,17 +197,7 @@ export function normalizeDownloadTaskFilter(filter?: Partial<DownloadTaskFilter>
  */
 export function createDownloadService(api: DownloadBindingsApi): DownloadService {
   /** 统一包装：调用绑定 + 归一化，异常转 AppError。 */
-  const call = async <T>(
-    invoke: () => Promise<unknown>,
-    normalize: (raw: unknown) => T,
-  ): Promise<T> => {
-    try {
-      const raw = await invoke()
-      return normalize(raw)
-    } catch (error) {
-      throw toAppError(error)
-    }
-  }
+  const call = callBoundNormalize
 
   return {
     /** 按安装计划入队。 */

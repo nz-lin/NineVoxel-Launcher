@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -134,26 +135,8 @@ func writeIndexAtomic(root string, index *Index) error {
 		return errors.New("版本索引无法编码")
 	}
 
-	temp, createErr := os.CreateTemp(filepath.Dir(absolute), ".versions-*.json")
-	if createErr != nil {
-		return errors.New("无法创建版本索引临时文件")
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-
-	if _, writeErr := temp.Write(encoded); writeErr != nil {
-		temp.Close()
+	if writeErr := fsutil.WriteFileAtomic(absolute, encoded, 0o600); writeErr != nil {
 		return errors.New("无法写入版本索引")
-	}
-	if syncErr := temp.Sync(); syncErr != nil {
-		temp.Close()
-		return errors.New("无法同步版本索引")
-	}
-	if closeErr := temp.Close(); closeErr != nil {
-		return errors.New("无法关闭版本索引临时文件")
-	}
-	if renameErr := os.Rename(tempPath, absolute); renameErr != nil {
-		return errors.New("无法提交版本索引")
 	}
 	return nil
 }

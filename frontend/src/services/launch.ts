@@ -678,7 +678,7 @@ export function isPlanSafeToLaunch(preview: LaunchPlanPreview): boolean {
 export function describePlanBlockers(preview: LaunchPlanPreview): string[] {
   const reasons: string[] = []
   if (preview.unresolvedPlaceholders.length > 0) {
-    reasons.push(`存在未解析的占位符：${preview.unresolvedPlaceholders.join('、')}`)
+    reasons.push(`启动参数中有无法识别的字段：${preview.unresolvedPlaceholders.join('、')}`)
   }
   for (const warning of preview.warnings) {
     if (warning.severity === 'blocking') {

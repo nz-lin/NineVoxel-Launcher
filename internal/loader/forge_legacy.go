@@ -521,7 +521,7 @@ func legacyNativeClassifier(natives map[string]string) string {
 }
 
 // legacyLibraryApplies 按旧版 versionInfo 的 rules 判断当前平台是否需要该库。
-// 规则顺序与 Minecraft/HMCL 一致：有匹配规则时以最后一条的 action 为准；只写了
+// 规则顺序与 Minecraft 一致：有匹配规则时以最后一条的 action 为准；只写了
 // 其它平台 allow 的库，在当前平台默认不适用。
 func legacyLibraryApplies(rules []forgeLibraryRule) bool {
 	if len(rules) == 0 {

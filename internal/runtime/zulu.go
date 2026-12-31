@@ -3,12 +3,10 @@ package runtime
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/platform"
@@ -70,20 +68,14 @@ var zuluHTTPClientFactory = newZuluHTTPClient
 
 // newZuluHTTPClient 构造带白名单与超时的 HTTP 客户端。
 func newZuluHTTPClient() *http.Client {
-	transport := httpclient.UseHTTP11(&http.Transport{
-		Proxy: platform.ProxyFunc(),
-		DialContext: (&net.Dialer{
-			Timeout:   runtimeSourceDialTimeout,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+	return httpclient.New(httpclient.Options{
+		Proxy:                 platform.ProxyFunc(),
+		DialTimeout:           runtimeSourceDialTimeout,
 		TLSHandshakeTimeout:   runtimeSourceDialTimeout,
 		ResponseHeaderTimeout: runtimeSourceOverallTimeout,
 		MaxIdleConnsPerHost:   2,
+		CheckRedirect:         checkZuluRedirect,
 	})
-	return &http.Client{
-		Transport:     transport,
-		CheckRedirect: checkZuluRedirect,
-	}
 }
 
 // checkZuluRedirect 校验每一次重定向的目标。

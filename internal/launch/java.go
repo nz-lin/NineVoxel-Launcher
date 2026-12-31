@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 
+	"example.com/ninevoxel/launcher/internal/javaversion"
 	"example.com/ninevoxel/launcher/internal/platform"
 
 	"os"
@@ -25,7 +26,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -72,27 +72,6 @@ const (
 	// noExtensionWarning 是「所选文件没有扩展名」时的提示文案。
 	noExtensionWarning = "所选文件没有扩展名，已尝试当作 Java 程序校验。"
 )
-
-// javaVersionPattern 匹配 `java -version` 输出中的带引号版本号。
-//
-// 覆盖形态：`java version "1.8.0_401"`、`openjdk version "17.0.9" 2023-10-17`、
-// `openjdk version "21" 2023-09-19`、`java version "21.0.1" 2023-10-17 LTS`。
-// 组 1 为引号内的版本号文本。
-var javaVersionPattern = regexp.MustCompile(`(?:java|openjdk)\s+version\s+"([^"]+)"`)
-
-// buildPattern 匹配 `OpenJDK Runtime Environment (build 21.0.1+12-LTS-29)` 一类构建行。
-//
-// 组 1 为 build 后的版本串（可能带 `+` 与后缀）。该格式作为**补充**来源：
-// 当带引号版本行缺失时用它提取版本号；两者都存在时以带引号行优先。
-var buildPattern = regexp.MustCompile(`(?:Runtime Environment|Server VM|64-Bit Server VM)\s+\(build\s+([^)]+)\)`)
-
-// leadingVersionPattern 匹配版本串开头的数字段（`17.0.9` → `17`、`21` → `21`）。
-var leadingVersionPattern = regexp.MustCompile(`^([0-9]+)`)
-
-// legacyVersionPrefixPattern 匹配 `1.8.0_x` 这类旧式版本串的 `1.` 前缀。
-//
-// 用于把 `1.8.0_401` 的主版本识别为 `8` 而不是 `1`。
-var legacyVersionPrefixPattern = regexp.MustCompile(`^1\.([0-9]+)`)
 
 // pathLikePattern 匹配类绝对路径片段，用于版本行脱敏。
 //
@@ -298,29 +277,7 @@ func runJavaVersion(absPath string) (*javaVersionProbe, []string, *Error) {
 //
 // 参数 output 为合并后的完整输出。
 func parseJavaMajorVersion(output string) (int, bool) {
-	// 优先按行处理：同一份输出可能同时含多个候选行（Runtime Environment 行、
-	// VM 行），逐行扫描并按优先级取第一个能解析出数字的。
-	lines := strings.Split(output, "\n")
-
-	// 第一优先级：带引号的版本行。
-	for _, line := range lines {
-		if matches := javaVersionPattern.FindStringSubmatch(line); len(matches) >= 2 {
-			if major, ok := majorFromVersionString(matches[1]); ok {
-				return major, true
-			}
-		}
-	}
-
-	// 第二优先级：`(build ...)` 行（部分实现只给这一行）。
-	for _, line := range lines {
-		if matches := buildPattern.FindStringSubmatch(line); len(matches) >= 2 {
-			if major, ok := majorFromVersionString(matches[1]); ok {
-				return major, true
-			}
-		}
-	}
-
-	return 0, false
+	return javaversion.ParseMajor(output)
 }
 
 // majorFromVersionString 把版本串转换为主版本号。
@@ -332,34 +289,7 @@ func parseJavaMajorVersion(output string) (int, bool) {
 //
 // 无法提取时返回 0 与 false。
 func majorFromVersionString(version string) (int, bool) {
-	trimmed := strings.TrimSpace(version)
-	if trimmed == "" {
-		return 0, false
-	}
-
-	// 旧式 `1.8.0_401`：主版本是第二段 8，而不是第一段 1。
-	if matches := legacyVersionPrefixPattern.FindStringSubmatch(trimmed); len(matches) >= 2 {
-		major, err := strconv.Atoi(matches[1])
-		if err != nil {
-			return 0, false
-		}
-		// 只有 `1.x` 且 x >= 2 才按旧式语义解释：
-		// `1.0` / `1.1` 等真正的主版本 1 不在此列（现代 JDK 不会出现，但保持严谨）。
-		if major >= 2 {
-			return major, true
-		}
-	}
-
-	// 现代 `17.0.9` / `21` / `21.0.1+12-LTS-29`：取开头数字段。
-	if matches := leadingVersionPattern.FindStringSubmatch(trimmed); len(matches) >= 2 {
-		major, err := strconv.Atoi(matches[1])
-		if err != nil {
-			return 0, false
-		}
-		return major, true
-	}
-
-	return 0, false
+	return javaversion.ParseMajorString(version)
 }
 
 // buildJavaDisplay 构造 Java 可执行文件的脱敏展示形态。

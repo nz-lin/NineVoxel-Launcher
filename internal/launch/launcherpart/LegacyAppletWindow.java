@@ -19,7 +19,7 @@ import javax.swing.JFrame;
 /**
  * 为不解析 --width/--height 的 1.4.7、1.5.2 提供由启动器控制的窗口。
  *
- * <p>思路与 Prism Launcher 的 LegacyFrame 一致：不依赖旧游戏读取命令行，而是把
+ * <p>思路是基于 AWT 窗口启动旧游戏：不依赖旧游戏读取命令行，而是把
  * MinecraftApplet 放进自己的 AWT/Swing 窗口，以首选尺寸调用 pack。旧游戏仍运行在
  * 原来的 JVM 进程中，启动器的进程句柄、输出管道和退出码语义不变。这里不读写
  * options.txt，也不改动玩家的语言或其它游戏选项。</p>
@@ -95,7 +95,7 @@ final class LegacyAppletWindow extends JFrame {
 
     /**
      * 旧版把游戏目录保存在 Minecraft 的私有静态 File 字段里。进程工作目录已经正确，
-     * 这里再像 Prism 一样同步该字段，兼容不读取 user.dir 的旧构建。
+     * 这里同时同步该字段，兼容不读取 user.dir 的旧构建。
      */
     private static void prepareLegacyGameDirectory() {
         String gameDir = System.getProperty("user.dir");
@@ -152,7 +152,7 @@ final class LegacyAppletWindow extends JFrame {
     }
 
     /**
-     * AppletStub 与容器二合一，和 Prism 的 net.minecraft.Launcher 承担相同职责。
+     * AppletStub 与容器二合一，由本窗口承担宿主职责。
      * 它只转发旧游戏的 Applet 生命周期与尺寸请求，不触碰选项文件。
      */
     private static final class LegacyAppletHost extends Applet implements AppletStub {

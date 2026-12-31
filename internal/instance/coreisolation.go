@@ -184,13 +184,13 @@ func (s *InstanceService) removeInstanceCoreVersion(instanceID, versionID string
 // Wails 方法中都调用本函数，并在取得实例级锁后再次检查。
 func CheckInstanceMutable(instanceID string) error {
 	if _, active := launchActiveState(instanceID); active {
-		return errors.New(InstanceRunningWriteMessage)
+		return launch.ErrInstanceRunning
 	}
 	return nil
 }
 
 // InstanceRunningWriteMessage 是运行中拒绝写入时对用户展示的统一文案。
-const InstanceRunningWriteMessage = "实例正在运行，退出游戏后才能修改内容。"
+const InstanceRunningWriteMessage = launch.InstanceRunningWriteMessage
 
 // launchActiveState 抽成变量便于测试注入运行状态。
 var launchActiveState = launch.InstanceActiveState

@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -53,21 +53,15 @@ var metadataAllowedHosts = map[string]bool{
 }
 
 func newMetadataHTTPClient() *http.Client {
-	transport := httpclient.UseHTTP11(&http.Transport{
-		Proxy: platform.ProxyFunc(),
-		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+	return httpclient.New(httpclient.Options{
+		Proxy:                 platform.ProxyFunc(),
+		Timeout:               metadataRequestTimeout,
+		DialTimeout:           10 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Second,
 		MaxIdleConnsPerHost:   2,
+		CheckRedirect:         checkMetadataRedirect,
 	})
-	return &http.Client{
-		Timeout:       metadataRequestTimeout,
-		Transport:     transport,
-		CheckRedirect: checkMetadataRedirect,
-	}
 }
 
 func checkMetadataRedirect(req *http.Request, via []*http.Request) error {
@@ -734,28 +728,8 @@ func writeMetadataCache(absolute string, body []byte) error {
 	if err := os.MkdirAll(directory, 0755); err != nil {
 		return errors.New("创建加载器元数据缓存目录失败。")
 	}
-	temp, err := os.CreateTemp(directory, ".loader-metadata-*")
-	if err != nil {
-		return errors.New("创建加载器元数据缓存失败。")
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-	if _, err := temp.Write(body); err != nil {
-		temp.Close()
+	if err := fsutil.WriteFileAtomic(absolute, body, 0o644); err != nil {
 		return errors.New("写入加载器元数据缓存失败。")
-	}
-	if err := temp.Sync(); err != nil {
-		temp.Close()
-		return errors.New("同步加载器元数据缓存失败。")
-	}
-	if err := temp.Close(); err != nil {
-		return errors.New("关闭加载器元数据缓存失败。")
-	}
-	if err := os.Chmod(tempPath, 0644); err != nil {
-		return errors.New("设置加载器元数据缓存权限失败。")
-	}
-	if err := os.Rename(tempPath, absolute); err != nil {
-		return errors.New("提交加载器元数据缓存失败。")
 	}
 	return nil
 }

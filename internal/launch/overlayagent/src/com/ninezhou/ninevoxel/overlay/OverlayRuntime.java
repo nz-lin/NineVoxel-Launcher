@@ -432,29 +432,29 @@ final class OverlayRuntime {
 
     private static void configurePlatformLabels() {
         if (platform == PLATFORM_RENDERPEARL) {
-            platformTag = "LWJGL 3 · RenderPearl";
-            backendLabel = "RenderPearl 帧末 Hook";
-            hookLabel = "GameRenderer.render";
+            platformTag = "LWJGL 3 · 新渲染";
+            backendLabel = "游戏画面合成";
+            hookLabel = "画面帧结束时绘制";
             inputCheckOk = true;
-            inputCheckDesc = "已释放光标并过滤 SDL 输入事件，点击/按键不会穿透到游戏";
+            inputCheckDesc = "已接管鼠标键盘，操作面板时不会影响游戏";
         } else if (platform == PLATFORM_SDL) {
             platformTag = "LWJGL 3 · SDL3";
-            backendLabel = "LWJGL3-SDL (SDL3)";
-            hookLabel = "SDLVideo.SDL_GL_SwapWindow";
+            backendLabel = "SDL3 画面";
+            hookLabel = "画面交换时绘制";
             inputCheckOk = true;
-            inputCheckDesc = "已释放光标并过滤 SDL 输入事件，点击/按键不会穿透到游戏";
+            inputCheckDesc = "已接管鼠标键盘，操作面板时不会影响游戏";
         } else if (platform == PLATFORM_GLFW) {
             platformTag = "LWJGL 3 · GLFW";
-            backendLabel = "LWJGL3-GLFW (GLFW)";
-            hookLabel = "GLFW.glfwSwapBuffers";
+            backendLabel = "GLFW 画面";
+            hookLabel = "画面交换时绘制";
             inputCheckOk = false;
-            inputCheckDesc = "已释放系统光标；GLFW 路径下游戏仍可能收到输入";
+            inputCheckDesc = "已释放系统光标；部分情况下游戏仍可能收到按键";
         } else {
             platformTag = "LWJGL 2 · Display";
-            backendLabel = "LWJGL2";
-            hookLabel = "Display.swapBuffers";
+            backendLabel = "旧版画面";
+            hookLabel = "画面交换时绘制";
             inputCheckOk = true;
-            inputCheckDesc = "LWJGL2 输入过滤已生效，游戏收不到面板内输入";
+            inputCheckDesc = "已接管鼠标键盘，操作面板时不会影响游戏";
         }
     }
 
@@ -476,7 +476,7 @@ final class OverlayRuntime {
                 break;
             case OverlayUi.ACTION_GC:
                 System.gc();
-                showToast(String.format(Locale.ROOT, "已请求 JVM 执行 GC（当前堆占用约 %.2f GB）", memUsedGb));
+                showToast(String.format(Locale.ROOT, "已请求回收内存（当前已用约 %.2f GB）", memUsedGb));
                 break;
             case OverlayUi.ACTION_CHART_WINDOW:
                 chartWindowSec = param == 60 ? 60 : 30;

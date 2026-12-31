@@ -328,7 +328,7 @@ func buildPlaceholderTable(ctx *buildContext) map[string]placeholderValue {
 	// `${auth_access_token}` 缺失后果：联网校验失败；离线账号没有 token 时回落占位 "0"。
 	table["auth_access_token"] = placeholderValue{value: identityOrFallback(ctx.identity.AccessToken, placeholderAccessToken)}
 	// `${auth_session}` 是 1.4.7–1.6.4 旧式参数使用的会话占位符。旧版官方
-	// 会话格式为 token:<accessToken>:<uuid>；离线没有真实令牌时使用 Prism
+	// 会话格式为 token:<accessToken>:<uuid>；离线没有真实令牌时使用
 	// 同款的非空占位 "-"，避免位置参数缺失或因空值错位。
 	table["auth_session"] = placeholderValue{value: legacyAuthSessionValue(ctx.identity), sensitive: true}
 	// `${user_type}` 缺失后果：旧版会按在线身份处理并尝试联网校验。
@@ -351,7 +351,7 @@ func buildPlaceholderTable(ctx *buildContext) map[string]placeholderValue {
 	// 同步视为 `true`（见 `featureEnabled`），因为规则里引用分辨率的前提就是该特性成立。
 	// 用户可通过 `additionalGameArgs` 的 `--width` / `--height` 覆盖（不列入保护参数）；
 	// 正式启动会把全局设置写入 buildContext，使版本模板里带规则的窗口参数直接取
-	// 用户值。这样与 HMCL/PCL 一样，新式版本不依赖额外追加的位置。
+	// 用户值，因此新式版本不依赖额外追加的位置。
 	width := ctx.resolutionWidth
 	if width == "" {
 		width = strconv.Itoa(defaultResolutionWidth)
@@ -1298,7 +1298,7 @@ func buildLaunchPlanInternal(gameRoot, resourceRoot, versionID string, merged *m
 	//
 	// identity 放进上下文而不是作为参数层层传递：替换表是**唯一**的取值来源，
 	// 让表构造时就能拿到身份，避免在展开参数时再写一套「身份覆盖」逻辑。
-	// 窗口宽高采用与 HMCL/PCL 相同的流向：新式版本的规则参数直接从占位符取
+	// 窗口宽高直接按规则参数从占位符取，与其他启动器行为一致：新式版本
 	// 本次生效值，而不是先展开成默认 854×480、删除后再从末尾追加。
 	overrideWidth, overrideHeight := resolutionOverrideValues(additionalGameArgs)
 	ctx := &buildContext{
@@ -1367,8 +1367,8 @@ func buildLaunchPlanInternal(gameRoot, resourceRoot, versionID string, merged *m
 		additionalGameArgs = withoutResolutionSizeOverrides(additionalGameArgs)
 	}
 	// 旧式版本（如 1.4.7–1.12.2 及 Forge 1.7.10）只有 minecraftArguments，
-	// 版本 JSON 不提供任何 JVM 参数。HMCL/PCL 在这种情况下使用默认 JVM 基线，
-	// Prism 也会在最终启动参数中确保 natives 路径存在。这里补齐唯一必需的
+	// 版本 JSON 不提供任何 JVM 参数时使用默认 JVM 基线，并在最终启动参数中
+	// 确保 natives 路径存在。这里补齐唯一必需的
 	// java.library.path；classpath 仍由进程层统一注入，不重复添加 -cp。
 	// 现代版本若已由 arguments.jvm 提供该属性则保持原样，避免重复。
 	if !hasJavaLibraryPathArgument(jvmParts) && (needsNatives || len(merged.JVMMajorArguments) == 0) {
@@ -1649,7 +1649,7 @@ func hasJavaLibraryPathArgument(parts []ArgumentPart) bool {
 // resolutionOverrideValues 提取附加参数中最后生效的宽高文本。
 //
 // 支持 `--width 1440` 与 `--width=1440`；同一键出现多次时后值覆盖前值，
-// 与 HMCL/PCL 的“后出现值覆盖旧值”去重语义一致。合法性由
+// 按“后出现值覆盖旧值”的去重语义处理。合法性由
 // validateResolutionOverrides 负责，本函数只读值。
 func resolutionOverrideValues(args []string) (width string, height string) {
 	for index := 0; index < len(args); index++ {
