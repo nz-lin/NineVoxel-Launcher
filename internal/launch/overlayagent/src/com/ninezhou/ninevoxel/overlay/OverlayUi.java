@@ -138,6 +138,10 @@ final class OverlayUi {
         String jvmArgs = "";
         String accountName = "离线玩家";
         String accountType = "离线账号";
+        /** 真实皮肤脸部像素（8×8 RGBA，256 字节）；为 null 时画占位头像。 */
+        byte[] skinFace;
+        /** 真实皮肤帽子层像素（8×8 RGBA，256 字节）；可为 null。 */
+        byte[] skinHat;
         String shotsDesc = "尚无截图";
         String crashDesc = "无";
         boolean inputCheckOk = false;
@@ -766,7 +770,7 @@ final class OverlayUi {
 
         // 账号区域。
         float avatarX = x + w - 18f - 36f;
-        drawAvatar(p, avatarX, y + 20f, 36f);
+        drawAvatar(p, avatarX, y + 20f, 36f, d);
         p.textRight(avatarX - 10f, y + 21f, 12.5f, TEXT_R, TEXT_G, TEXT_B, 1f,
                 p.fit(d.accountName, 12.5f, 118f));
         boolean online = d.accountType.indexOf("正版") >= 0;
@@ -854,14 +858,47 @@ final class OverlayUi {
         p.rect(x + pad, y + pad + topH, inner, 2f, 0f, 0f, 0f, 0.22f);
     }
 
-    private static void drawAvatar(Painter p, float x, float y, float size) {
+    private static void drawAvatar(Painter p, float x, float y, float size, Data d) {
         p.rect(x, y, size, size, 0.18f, 0.28f, 0.38f, 1f);
+        if (d != null && d.skinFace != null && d.skinFace.length == 8 * 8 * 4) {
+            // 启动器已裁剪好当前账号的真实皮肤像素：先画基础脸部，再叠帽子层。
+            drawSkinLayer(p, x, y, size, d.skinFace);
+            if (d.skinHat != null && d.skinHat.length == 8 * 8 * 4) {
+                drawSkinLayer(p, x, y, size, d.skinHat);
+            }
+            p.border(x, y, size, size, 1f, 1f, 1f, 1f, 0.22f);
+            return;
+        }
+        // 无皮肤数据（离线账号或抓取失败）：保留原像素占位头像。
         p.border(x, y, size, size, 1f, 1f, 1f, 1f, 0.22f);
         float u = size / 12f;
         p.rect(x + 2f * u, y + 1f * u, 8f * u, 3f * u, 0.16f, 0.12f, 0.10f, 1f);
         p.rect(x + 3f * u, y + 5f * u, 1.6f * u, 1.6f * u, 0.10f, 0.14f, 0.20f, 1f);
         p.rect(x + 7.4f * u, y + 5f * u, 1.6f * u, 1.6f * u, 0.10f, 0.14f, 0.20f, 1f);
         p.rect(x + 4.5f * u, y + 8.5f * u, 3f * u, 0.9f * u, 0.12f, 0.18f, 0.24f, 1f);
+    }
+
+    /**
+     * 把一层 8×8 RGBA 像素按格绘制到 size×size 区域。
+     *
+     * <p>像素按非预乘 RGBA 解释（与启动器裁剪输出一致）；全透明像素直接跳过，
+     * 半透明像素以 alpha 参与混合，因此帽子层能正确叠在脸部之上。</p>
+     */
+    private static void drawSkinLayer(Painter p, float x, float y, float size, byte[] pixels) {
+        float cell = size / 8f;
+        for (int row = 0; row < 8; row++) {
+            for (int col = 0; col < 8; col++) {
+                int offset = (row * 8 + col) * 4;
+                int alpha = pixels[offset + 3] & 0xFF;
+                if (alpha == 0) {
+                    continue;
+                }
+                float r = (pixels[offset] & 0xFF) / 255f;
+                float g = (pixels[offset + 1] & 0xFF) / 255f;
+                float b = (pixels[offset + 2] & 0xFF) / 255f;
+                p.rect(x + col * cell, y + row * cell, cell, cell, r, g, b, alpha / 255f);
+            }
+        }
     }
 
     private static void drawFpsCard(Painter p, Data d, float x, float y, float w, float h) {

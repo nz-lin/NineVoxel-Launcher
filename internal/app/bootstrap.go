@@ -502,5 +502,6 @@ func (accountIdentityResolver) ResolveIdentity(ctx context.Context, accountID st
 		AccessToken: credentials.AccessToken,
 		UserType:    credentials.UserType,
 		XUID:        credentials.XUID,
+		SkinURL:     profile.SkinURL,
 	}, nil
 }

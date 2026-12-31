@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -155,6 +156,10 @@ final class OverlayRuntime {
     private static String loaderLabel = "原版";
     private static String accountName = "离线玩家";
     private static String accountType = "离线账号";
+    /** 真实皮肤脸部像素（8×8 RGBA，256 字节）；启动器未提供或解码失败时为 null。 */
+    private static byte[] skinFace;
+    /** 真实皮肤帽子层像素（8×8 RGBA，256 字节）；没有帽子层时为 null。 */
+    private static byte[] skinHat;
     private static String platformTag = "LWJGL 3";
     private static String backendLabel = "LWJGL3";
     private static String hookLabel = "";
@@ -1007,6 +1012,10 @@ final class OverlayRuntime {
                 accountType = "离线账号";
             }
 
+            // 真实皮肤头像像素：由启动器裁剪后通过属性传入，缺失时界面退回占位头像。
+            skinFace = decodePixelProperty("ninevoxel.overlay.skinFace");
+            skinHat = decodePixelProperty("ninevoxel.overlay.skinHat");
+
             javaVersion = System.getProperty("java.version", "unknown");
             long max = Runtime.getRuntime().maxMemory();
             maxHeapLabel = (max / (1024L * 1024L)) + " MB";
@@ -1249,6 +1258,8 @@ final class OverlayRuntime {
         uiData.jvmArgs = jvmArgs;
         uiData.accountName = accountName;
         uiData.accountType = accountType;
+        uiData.skinFace = skinFace;
+        uiData.skinHat = skinHat;
         uiData.shotsDesc = shotsDesc;
         uiData.crashDesc = crashDesc;
         uiData.pid = pid;
@@ -1420,6 +1431,25 @@ final class OverlayRuntime {
             return URLDecoder.decode(trimmed, "UTF-8");
         } catch (Throwable ignored) {
             return trimmed;
+        }
+    }
+
+    /**
+     * 解码启动器传入的 8×8 RGBA 像素：属性值是 URL 编码的 Base64，解码后必须正好 256 字节。
+     *
+     * @param key 系统属性名
+     * @return 256 字节像素；缺失、解码失败或长度不符时返回 null（界面退回占位头像）
+     */
+    private static byte[] decodePixelProperty(String key) {
+        String encoded = decodeProperty(key, "");
+        if (encoded.isEmpty()) {
+            return null;
+        }
+        try {
+            byte[] decoded = Base64.getDecoder().decode(encoded);
+            return decoded.length == 8 * 8 * 4 ? decoded : null;
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 

@@ -47,6 +47,11 @@ type AccountIdentity struct {
 
 	// XUID 为 Xbox User ID（对应 `${auth_xuid}` / `${clientid}`）；其他来源为空。
 	XUID string
+
+	// SkinURL 为当前档案的皮肤纹理地址；离线账号或未返回皮肤时为空。
+	//
+	// 仅用于覆盖层头像的真实皮肤像素提取，不参与任何启动占位符替换，也不写入日志。
+	SkinURL string
 }
 
 // AccountIdentityResolver 由装配层注入（`internal/app/bootstrap.go` 里用 account 包实现）。

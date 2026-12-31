@@ -1062,6 +1062,7 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 	plan.OverlayVersionID = versionID
 	plan.OverlayAccountName = identity.Username
 	plan.OverlayAccountType = identity.UserType
+	plan.OverlaySkinFace, plan.OverlaySkinHat = overlaySkinPayload(identity.SkinURL)
 	applyLoaderCompatibilityArguments(plan, resourceRoot, javaResult.MajorVersion)
 
 	return plan, nil
