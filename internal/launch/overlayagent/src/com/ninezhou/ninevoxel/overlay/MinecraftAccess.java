@@ -193,9 +193,9 @@ final class MinecraftAccess {
             if (gameModeReader != null && playerModeReader != null) {
                 Object gameMode = gameModeReader.read(minecraft);
                 if (gameMode != null) {
-                    Object type = playerModeReader.read(gameMode);
-                    if (type != null) {
-                        return localizeGameMode(String.valueOf(type));
+                    String mode = localizeGameMode(playerModeReader.read(gameMode));
+                    if (mode != null) {
+                        return mode;
                     }
                 }
             }
@@ -207,9 +207,9 @@ final class MinecraftAccess {
             if (controllerReader != null && controllerModeReader != null) {
                 Object controller = controllerReader.read(minecraft);
                 if (controller != null) {
-                    Object type = controllerModeReader.read(controller);
-                    if (type != null) {
-                        return localizeGameMode(String.valueOf(type));
+                    String mode = localizeGameMode(controllerModeReader.read(controller));
+                    if (mode != null) {
+                        return mode;
                     }
                 }
             }
@@ -221,9 +221,9 @@ final class MinecraftAccess {
             if (worldInfoReader != null && worldInfoGameTypeReader != null) {
                 Object worldInfo = worldInfoReader.read(level);
                 if (worldInfo != null) {
-                    Object type = worldInfoGameTypeReader.read(worldInfo);
-                    if (type != null) {
-                        return localizeGameMode(String.valueOf(type));
+                    String mode = localizeGameMode(worldInfoGameTypeReader.read(worldInfo));
+                    if (mode != null) {
+                        return mode;
                     }
                 }
             }
@@ -247,7 +247,15 @@ final class MinecraftAccess {
         return "生存";
     }
 
-    private static String localizeGameMode(String raw) {
+    /**
+     * 把游戏模式对象转成中文；只有明确像是游戏模式（枚举名里含 SURVIVAL/CREATIVE/ADVENTURE/SPECTATOR）
+     * 才接受，避免把 1.7.10 某些误命中的非游戏模式对象（如 WorldType）直接显示到 HUD。
+     */
+    private static String localizeGameMode(Object type) {
+        if (type == null) {
+            return null;
+        }
+        String raw = String.valueOf(type);
         String value = raw.toUpperCase(Locale.ROOT);
         if (value.indexOf("SPECTATOR") >= 0) {
             return "旁观";
@@ -261,7 +269,7 @@ final class MinecraftAccess {
         if (value.indexOf("SURVIVAL") >= 0) {
             return "生存";
         }
-        return raw.isEmpty() ? "--" : raw;
+        return null;
     }
 
     private static String readDimension(Object player, Object level) {
