@@ -1,10 +1,14 @@
 package loader
 
-import "strings"
+import (
+	"os"
+	"strings"
+)
 
-// legacyFMLBaseURL 是 Prism Launcher 维护的旧版 FML 运行库归档。Forge 1.5.2
-// 的 FML 会从游戏目录 lib/ 加载这些固定文件，而不是从核心 classpath 的
-// libraries/ 查找；HMCL 与 Prism 都使用同一组文件名与 SHA-1。
+// legacyFMLBaseURL 是旧版 Forge 1.5.2 FML 兼容运行库的下载归档。
+// Forge 1.5.2 的 FML 会从游戏目录 lib/ 加载这些固定文件，而不是从核心
+// classpath 的 libraries/ 查找；清单按公开的旧版运行库文件名与 SHA-1 固定。
+// 可通过环境变量 NINEVOXEL_LEGACY_FML_BASE_URL 指向自建或备用镜像。
 const legacyFMLBaseURL = "https://files.prismlauncher.org/fmllibs/"
 
 // LegacyFMLFile 是旧版 Forge 需要落到实例 .minecraft/lib/ 的兼容运行库。
@@ -46,9 +50,16 @@ func LegacyFMLGameLibraries(minecraftVersion string) []LegacyFMLFile {
 	if strings.TrimSpace(minecraftVersion) != "1.5.2" {
 		return nil
 	}
+	baseURL := strings.TrimSpace(os.Getenv("NINEVOXEL_LEGACY_FML_BASE_URL"))
+	if baseURL == "" {
+		baseURL = legacyFMLBaseURL
+	}
+	if !strings.HasSuffix(baseURL, "/") {
+		baseURL += "/"
+	}
 	result := make([]LegacyFMLFile, len(forge152LegacyFML))
 	for index, item := range forge152LegacyFML {
-		item.URL = legacyFMLBaseURL + item.Name
+		item.URL = baseURL + item.Name
 		item.TargetRelPath = "libraries/legacy-fml/1.5.2/" + item.Name
 		result[index] = item
 	}

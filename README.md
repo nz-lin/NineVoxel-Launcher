@@ -2,6 +2,8 @@
 
 NineVoxel Launcher 是面向 Minecraft Java Edition 的跨平台桌面启动器，基于 Wails v3（Go 后端 + WebView 前端）构建。
 
+> **非官方声明**：本项目为独立开发的非官方启动器，与 Mojang Synergies AB、Microsoft 及其关联公司无任何关联，也未获其认可或授权。Minecraft 是 Mojang Synergies AB 的商标。第三方组件许可与声明见根目录 `THIRD_PARTY_NOTICES.md`，项目自身许可见 `LICENSE`。
+
 当前仓库在 **P3 代码基线** 上已完成实例级内容管理与 Modrinth 目录接入：实例支持本地清单持久化、独立游戏目录、版本资源安装与失败重试、真实游戏启动、状态/停止控制与游戏控制台；Fabric、Quilt、Forge、NeoForge 加载器可真实安装/更新/卸载；模组、光影包、资源包支持真实扫描、启停、排序与回收目录删除，模组工坊可搜索 Modrinth、解析必需依赖、下载并校验 SHA-512 后安装。账号子系统（账号 SPI：微软 PKCE 浏览器登录 + 设备码回退、离线、自定 Yggdrasil、Ninevoxel 占位）已接入账号管理与启动身份；CurseForge、已安装内容自动更新、皮肤/披风上传与 authlib-injector 注入待后续。具体以代码为准。
 
 ## 技术栈

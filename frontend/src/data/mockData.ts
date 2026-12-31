@@ -50,7 +50,7 @@ export const INITIAL_INSTANCES: Instance[] = [
   },
   {
     id: 'inst-2',
-    name: '机械纪元：自动化工业 1.20.1',
+    name: '机械动力：自动化工业 1.20.1',
     mcVersion: '1.20.1',
     loader: 'forge',
     loaderVersion: '47.3.0',
@@ -217,9 +217,9 @@ export const INITIAL_ACCOUNTS: Account[] = [
     uuid: '9e38f1b2-c0de-4a87-9921-88f12a3d09a1',
     type: 'microsoft',
     email: 'alex_voxel@outlook.com',
-    skinUrl: 'https://images.unsplash.com/photo-1566492031773-4f4e44671857?w=120&auto=format&fit=crop&q=80',
-    capeUrl: 'https://minecraft.wiki/images/Mojang_Cape.png',
-    capeName: '15th Anniversary Cape',
+    skinUrl: '',
+    capeUrl: '',
+    capeName: '',
     active: true,
     createdDate: '2023-04-12',
     tokenExpiry: '2026-11-20'
