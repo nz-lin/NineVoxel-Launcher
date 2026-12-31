@@ -264,11 +264,13 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 	resolved := req
 	instanceID := strings.TrimSpace(resolved.InstanceID)
 	instanceCustomJVM := false
+	var launchConfig InstanceLaunchConfig
 	if instanceID != "" {
 		config, err := resolveInstanceLaunchConfig(instanceID)
 		if err != nil {
 			return StartLaunchRequest{}, newInputError(ErrorCodeLaunchRequest, err.Error())
 		}
+		launchConfig = config
 		if !config.Installed {
 			return StartLaunchRequest{}, newInputError(ErrorCodeLaunchRequest,
 				"实例游戏资源尚未安装完成，请先完成安装。")
@@ -333,9 +335,16 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 	}
 	resolved.MemoryMB = memoryMB
 	// 全局 JVM 预设：实例选择自定义参数时不叠加，避免覆盖用户意图。
+	// 预设参数需要按当前 Java 版本与堆上限裁决：不兼容的组合在启动前
+	// 直接以输入错误中止并给出可操作提示，而不是让 JVM 因无法识别参数退出。
 	if !instanceCustomJVM {
-		resolved.AdditionalJvmArgs = append(resolved.AdditionalJvmArgs,
-			jvmPresetArguments(launchSettingString(settings.KeyLaunchJVMPreset, "standard"))...)
+		javaMajor := resolvePresetJavaMajor(resolved.JavaPath, instanceID != "", launchConfig, resolved.VersionID)
+		presetArgs, presetProblem := jvmPresetArguments(
+			launchSettingString(settings.KeyLaunchJVMPreset, "standard"), javaMajor, memoryMB)
+		if presetProblem != "" {
+			return StartLaunchRequest{}, newInputError(ErrorCodeLaunchRequest, presetProblem)
+		}
+		resolved.AdditionalJvmArgs = append(resolved.AdditionalJvmArgs, presetArgs...)
 	}
 	resolved.AdditionalJvmArgs = withMaxHeap(resolved.AdditionalJvmArgs, memoryMB)
 	// 全局窗口参数：实例未自定义时默认使用设置页持久化的全屏/分辨率。
@@ -351,30 +360,6 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 	resolved.AdditionalGameArgs = withWindowArguments(resolved.AdditionalGameArgs, fullscreen, width, height)
 
 	return resolved, nil
-}
-
-// jvmPresetArguments 把持久化的全局 JVM 预设映射为参数列表。
-func jvmPresetArguments(preset string) []string {
-	switch strings.ToLower(strings.TrimSpace(preset)) {
-	case "aikar":
-		return []string{
-			"-XX:+UseG1GC", "-XX:+ParallelRefProcEnabled", "-XX:MaxGCPauseMillis=200",
-			"-XX:+UnlockExperimentalVMOptions", "-XX:+DisableExplicitGC", "-XX:+AlwaysPreTouch",
-			"-XX:G1NewSizePercent=30", "-XX:G1MaxNewSizePercent=40", "-XX:G1HeapRegionSize=8M",
-			"-XX:G1ReservePercent=20", "-XX:G1HeapWastePercent=5", "-XX:G1MixedGCCountTarget=4",
-			"-XX:InitiatingHeapOccupancyPercent=15", "-XX:G1MixedGCLiveThresholdPercent=90",
-			"-XX:G1RSetUpdatingPauseTimePercent=5", "-XX:SurvivorRatio=32",
-			"-XX:+PerfDisableSharedMem", "-XX:MaxTenuringThreshold=1",
-		}
-	case "zgc":
-		return []string{"-XX:+UseZGC"}
-	case "shenandoah":
-		return []string{"-XX:+UseShenandoahGC"}
-	case "standard", "":
-		return nil
-	default:
-		return nil
-	}
 }
 
 // withWindowArguments 去除调用方重复的窗口参数后追加全局设置值。

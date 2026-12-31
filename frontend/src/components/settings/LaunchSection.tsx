@@ -325,11 +325,12 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
             JVM 预设
             {unsupported.has('jvmPreset') && <span className="ml-2 font-normal text-amber-600 dark:text-amber-400">尚未支持（重启后不保留）</span>}
           </label>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {[
-              { id: 'aikar' as const, name: "Aikar's Flags", desc: '经典 Minecraft 调优，稳定帧率' },
-              { id: 'zgc' as const, name: 'Generational ZGC', desc: '需要兼容的 Java 版本' },
-              { id: 'standard' as const, name: '标准 G1GC', desc: '官方默认回收策略' },
+              { id: 'aikar' as const, name: "Aikar's Flags", desc: 'G1 调优，适合大内存与模组实例' },
+              { id: 'zgc' as const, name: 'ZGC', desc: 'Java 11+；21~22 自动启用分代，低停顿' },
+              { id: 'shenandoah' as const, name: 'Shenandoah', desc: 'Java 12+，需包含该 GC 的 OpenJDK' },
+              { id: 'standard' as const, name: 'JVM 默认', desc: '不追加 GC 参数（Java 9+ 默认 G1）' },
             ].map((preset) => (
               <button key={preset.id} type="button" disabled={unsupported.has('jvmPreset')} onClick={() => onSave({ ...settings, jvmPreset: preset.id })}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.jvmPreset === preset.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
