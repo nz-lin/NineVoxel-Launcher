@@ -32,9 +32,18 @@ func jvmPresetArguments(preset string, javaMajor, memoryMB int) ([]string, strin
 		}
 		return aikarArguments(memoryMB), ""
 	case "zgc":
-		return zgcArguments(javaMajor)
+		// ZGC 需要 Java 11+；更低版本不阻断启动，按 JVM 默认回收策略运行，
+		// 与设置页弹窗对用户的说明保持一致。
+		if args, ok := zgcArguments(javaMajor); ok {
+			return args, ""
+		}
+		return nil, ""
 	case "shenandoah":
-		return shenandoahArguments(javaMajor)
+		// Shenandoah 需要 Java 12+；更低版本同样回退到 JVM 默认回收策略。
+		if args, ok := shenandoahArguments(javaMajor); ok {
+			return args, ""
+		}
+		return nil, ""
 	default:
 		return nil, ""
 	}
@@ -77,39 +86,35 @@ func aikarArguments(memoryMB int) []string {
 //   - Java 15~20：ZGC 正式可用，但只有单代；
 //   - Java 21~22：默认仍非分代，需要 ZGenerational 才启用分代 ZGC；
 //   - Java 23+：分代 ZGC 已默认启用，不再追加开关；
-//   - Java 11 以下：不支持 ZGC，直接拒绝。
-func zgcArguments(javaMajor int) ([]string, string) {
+//   - Java 11 以下：不支持 ZGC，返回 ok=false 由调用方回退到 JVM 默认。
+func zgcArguments(javaMajor int) ([]string, bool) {
 	switch {
 	case javaMajor > 0 && javaMajor < 11:
-		return nil, fmt.Sprintf(
-			"当前 Java 版本（Java %d）不支持 ZGC（需要 Java 11 及以上）。请改用 JVM 默认或 Aikar's Flags 预设，或为该实例选择 Java 11 及以上运行时。",
-			javaMajor)
+		return nil, false
 	case javaMajor >= 11 && javaMajor <= 14:
-		return []string{"-XX:+UnlockExperimentalVMOptions", "-XX:+UseZGC"}, ""
+		return []string{"-XX:+UnlockExperimentalVMOptions", "-XX:+UseZGC"}, true
 	case javaMajor >= 21 && javaMajor <= 22:
-		return []string{"-XX:+UseZGC", "-XX:+ZGenerational"}, ""
+		return []string{"-XX:+UseZGC", "-XX:+ZGenerational"}, true
 	default:
-		return []string{"-XX:+UseZGC"}, ""
+		return []string{"-XX:+UseZGC"}, true
 	}
 }
 
 // shenandoahArguments 按 Java 主版本给出 Shenandoah 参数：
 //   - Java 12~14：实验特性，需要 UnlockExperimentalVMOptions；
 //   - Java 15+：正式特性，直接追加开关；
-//   - Java 12 以下：不支持，直接拒绝。
+//   - Java 12 以下：不支持，返回 ok=false 由调用方回退到 JVM 默认。
 //
 // Shenandoah 并非所有 JDK 发行版都包含（如 Oracle JDK 不含），
 // 这里只能做版本判断，发行版差异留给 JVM 启动阶段的报错。
-func shenandoahArguments(javaMajor int) ([]string, string) {
+func shenandoahArguments(javaMajor int) ([]string, bool) {
 	switch {
 	case javaMajor > 0 && javaMajor < 12:
-		return nil, fmt.Sprintf(
-			"当前 Java 版本（Java %d）不支持 Shenandoah（需要 Java 12 及以上，且须为包含该 GC 的 OpenJDK 发行版）。请改用 JVM 默认或 Aikar's Flags 预设，或为该实例选择 Java 12 及以上运行时。",
-			javaMajor)
+		return nil, false
 	case javaMajor >= 12 && javaMajor <= 14:
-		return []string{"-XX:+UnlockExperimentalVMOptions", "-XX:+UseShenandoahGC"}, ""
+		return []string{"-XX:+UnlockExperimentalVMOptions", "-XX:+UseShenandoahGC"}, true
 	default:
-		return []string{"-XX:+UseShenandoahGC"}, ""
+		return []string{"-XX:+UseShenandoahGC"}, true
 	}
 }
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Cpu, Gamepad2, Monitor } from 'lucide-react';
 import { DEFAULT_OVERLAY_HOTKEY, isValidOverlayHotkey } from '../../services/settings';
+import { ConfirmDialog } from '../ConfirmDialog';
 import type { SettingsSectionBaseProps } from './types';
 
 const MIN_MEMORY_MB = 2048;
@@ -92,6 +93,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
   const [resolutionError, setResolutionError] = useState('');
   const [listeningHotkey, setListeningHotkey] = useState(false);
   const [hotkeyError, setHotkeyError] = useState('');
+  const [zgcConfirmOpen, setZgcConfirmOpen] = useState(false);
 
   useEffect(() => {
     if (!listeningHotkey) return undefined;
@@ -213,7 +215,16 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
     onSave({ ...settings, minMemoryMb: value });
   };
 
+  const selectJvmPreset = (preset: typeof settings.jvmPreset) => {
+    if (preset === 'zgc' && settings.jvmPreset !== 'zgc') {
+      setZgcConfirmOpen(true);
+      return;
+    }
+    void onSave({ ...settings, jvmPreset: preset });
+  };
+
   return (
+    <>
     <div className="space-y-6">
       <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
         <div className="flex items-center gap-2.5">
@@ -332,7 +343,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
               { id: 'shenandoah' as const, name: 'Shenandoah', desc: 'Java 12+，需包含该 GC 的 OpenJDK' },
               { id: 'standard' as const, name: 'JVM 默认', desc: '不追加 GC 参数（Java 9+ 默认 G1）' },
             ].map((preset) => (
-              <button key={preset.id} type="button" disabled={unsupported.has('jvmPreset')} onClick={() => onSave({ ...settings, jvmPreset: preset.id })}
+              <button key={preset.id} type="button" disabled={unsupported.has('jvmPreset')} onClick={() => selectJvmPreset(preset.id)}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.jvmPreset === preset.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
                 <div className="text-xs font-bold">{preset.name}</div>
                 <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1">{preset.desc}</div>
@@ -494,5 +505,19 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
         )}
       </div>
     </div>
+    {zgcConfirmOpen && (
+      <ConfirmDialog
+        title="启用 ZGC"
+        message="ZGC 只在 Java 11 及以上版本生效。使用 Java 8 的实例会自动改用默认回收方式，游戏启动不受影响。"
+        confirmLabel="使用 ZGC"
+        cancelLabel="取消"
+        onConfirm={() => {
+          setZgcConfirmOpen(false);
+          void onSave({ ...settings, jvmPreset: 'zgc' });
+        }}
+        onCancel={() => setZgcConfirmOpen(false)}
+      />
+    )}
+    </>
   );
 };

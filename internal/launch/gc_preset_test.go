@@ -75,8 +75,11 @@ func TestJVMPresetArgumentsAikarRejectsLegacyJava(t *testing.T) {
 }
 
 func TestJVMPresetArgumentsZGCByJavaVersion(t *testing.T) {
-	if _, problem := jvmPresetArguments("zgc", 8, 4096); !strings.Contains(problem, "Java 8") || !strings.Contains(problem, "Java 11") {
-		t.Fatalf("Java 8 应被拒绝并说明需要 Java 11，得到: %q", problem)
+	for _, major := range []int{8, 10} {
+		args, problem := jvmPresetArguments("zgc", major, 4096)
+		if problem != "" || len(args) != 0 {
+			t.Fatalf("Java %d 不支持 ZGC，应回退默认 GC 且不阻断启动，得到 args=%v problem=%q", major, args, problem)
+		}
 	}
 
 	cases := []struct {
@@ -112,11 +115,11 @@ func TestJVMPresetArgumentsZGCByJavaVersion(t *testing.T) {
 }
 
 func TestJVMPresetArgumentsShenandoahByJavaVersion(t *testing.T) {
-	if _, problem := jvmPresetArguments("shenandoah", 8, 4096); !strings.Contains(problem, "Java 8") || !strings.Contains(problem, "Java 12") {
-		t.Fatalf("Java 8 应被拒绝并说明需要 Java 12，得到: %q", problem)
-	}
-	if _, problem := jvmPresetArguments("shenandoah", 11, 4096); problem == "" {
-		t.Fatal("Java 11 应被拒绝")
+	for _, major := range []int{8, 11} {
+		args, problem := jvmPresetArguments("shenandoah", major, 4096)
+		if problem != "" || len(args) != 0 {
+			t.Fatalf("Java %d 不支持 Shenandoah，应回退默认 GC 且不阻断启动，得到 args=%v problem=%q", major, args, problem)
+		}
 	}
 
 	args, problem := jvmPresetArguments("shenandoah", 12, 4096)
