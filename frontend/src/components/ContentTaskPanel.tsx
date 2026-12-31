@@ -43,7 +43,7 @@ export const ContentTaskPanel: React.FC<ContentTaskPanelProps> = ({ tasks, onCan
         const active = task.status === 'queued' || task.status === 'running'
         const ratio = task.total > 0 ? Math.min(1, task.current / task.total) : 0
         return (
-          <div key={task.taskId} className="p-3 rounded-xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 text-xs">
+          <div key={task.taskId} className="p-3 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 text-xs">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
                 {/* 优先显示后端解析的项目标题；解析前或失败时回退到项目 ID。 */}

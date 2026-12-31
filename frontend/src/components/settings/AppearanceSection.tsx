@@ -11,7 +11,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
 
   return (
     <>
-      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
         <div className="flex items-center gap-2.5">
           <Palette className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>
@@ -37,7 +37,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
                 className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                   active
                     ? 'bg-emerald-500/10 border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md'
-                    : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+                    : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700'
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -60,7 +60,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
         </div>
       </div>
 
-      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
         <div className="flex items-center gap-2.5">
           <LayoutDashboard className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>
@@ -81,7 +81,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
             className={`p-4 rounded-xl border cursor-pointer transition-all flex items-start justify-between text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
               navMode === 'tabs'
                 ? 'bg-emerald-500/10 border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md'
-                : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+                : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700'
             }`}
           >
             <div className="flex items-start gap-3">
@@ -107,7 +107,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
             className={`p-4 rounded-xl border cursor-pointer transition-all flex items-start justify-between text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
               navMode === 'sidebar'
                 ? 'bg-emerald-500/10 border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md'
-                : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+                : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700'
             }`}
           >
             <div className="flex items-start gap-3">

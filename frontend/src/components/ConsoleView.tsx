@@ -75,7 +75,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
   return (
     <div className="flex-1 bg-slate-100 dark:bg-neutral-950 flex flex-col overflow-hidden transition-colors duration-150">
       {/* Top Console Toolbar */}
-      <div className="h-14 px-6 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-4 bg-white dark:bg-neutral-900/60 shrink-0">
+      <div className="h-14 px-6 border-b border-slate-200 dark:border-neutral-700 flex items-center justify-between gap-4 bg-white dark:bg-neutral-900 shrink-0">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
             <Terminal className="w-4 h-4" />
@@ -138,7 +138,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
       </div>
 
       {/* Filter and Search Sub-bar */}
-      <div className="px-6 py-2 border-b border-slate-200 dark:border-neutral-800/80 bg-slate-50 dark:bg-neutral-900/30 flex items-center justify-between gap-3 text-xs shrink-0">
+      <div className="px-6 py-2 border-b border-slate-200 dark:border-neutral-700/80 bg-slate-50 dark:bg-neutral-900/30 flex items-center justify-between gap-3 text-xs shrink-0">
         <div className="flex items-center gap-1.5">
           {['ALL', 'INFO', 'WARN', 'ERROR', 'FATAL'].map((lvl) => (
             <button
@@ -163,7 +163,7 @@ export const ConsoleView: React.FC<ConsoleViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="搜索日志文本…"
-              className="w-full pl-7 pr-3 py-1 bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 rounded text-[11px] text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
+              className="w-full pl-7 pr-3 py-1 bg-white dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 rounded text-[11px] text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
           </div>
 

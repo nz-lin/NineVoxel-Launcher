@@ -64,7 +64,7 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
     <>
       <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 dark:bg-black/75 backdrop-blur-sm">
         <div role="dialog" aria-modal="true" aria-label="实例回收站" className="w-full max-w-3xl h-[640px] max-h-[86vh] flex flex-col bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl overflow-hidden">
-          <div className="px-5 py-4 flex items-start justify-between gap-4 border-b border-slate-200 dark:border-neutral-800">
+          <div className="px-5 py-4 flex items-start justify-between gap-4 border-b border-slate-200 dark:border-neutral-700">
             <div className="flex items-start gap-3">
               <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                 <ArchiveRestore className="w-4 h-4" />
@@ -127,7 +127,7 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
                   const restoring = trash.busy === `restore:${item.trashId}`;
                   const deleting = trash.busy === `delete:${item.trashId}`;
                   return (
-                    <div key={item.trashId} className="rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50/70 dark:bg-neutral-950/40 p-4">
+                    <div key={item.trashId} className="rounded-xl border border-slate-200 dark:border-neutral-700 bg-slate-50/70 dark:bg-neutral-950/40 p-4">
                       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
                           <div className="w-10 h-10 rounded-xl bg-white dark:bg-neutral-800 border border-slate-200 dark:border-neutral-700 flex items-center justify-center text-xl shrink-0">

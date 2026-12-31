@@ -147,7 +147,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-neutral-950 p-6 flex flex-col transition-colors duration-150">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 mb-5 border-b border-slate-200 dark:border-neutral-800/80">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 mb-5 border-b border-slate-200 dark:border-neutral-700/80">
         <div>
           <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100 flex flex-wrap items-center gap-2">
             <span>全局设置</span>
@@ -173,7 +173,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             role="tablist"
             aria-label="全局设置分类"
             onKeyDown={(e) => handleTabKeyDown(e, false)}
-            className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 shadow-xs"
+            className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 shadow-xs"
           >
             {SETTINGS_SECTIONS.map((item) => {
               const selected = item.id === activeSection;
@@ -207,7 +207,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             aria-label="全局设置分类"
             aria-orientation="vertical"
             onKeyDown={(e) => handleTabKeyDown(e, true)}
-            className="w-52 shrink-0 space-y-1.5 p-2 rounded-2xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 shadow-xs sticky top-0"
+            className="w-52 shrink-0 space-y-1.5 p-2 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 shadow-xs sticky top-0"
           >
             {SETTINGS_SECTIONS.map((item) => {
               const selected = item.id === activeSection;

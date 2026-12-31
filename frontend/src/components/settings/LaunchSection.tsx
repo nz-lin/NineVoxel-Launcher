@@ -215,7 +215,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
         <div className="flex items-center gap-2.5">
           <Cpu className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>
@@ -250,7 +250,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
                   }
                 }}
                 aria-label="最大内存（MB）"
-                className="w-28 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono text-slate-800 dark:text-neutral-200"
+                className="w-28 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 font-mono text-slate-800 dark:text-neutral-200"
               />
               <span className="font-mono text-[11px] text-slate-500 dark:text-neutral-400">MB / {(memoryValueMb / 1024).toFixed(1)} GB</span>
             </div>
@@ -315,7 +315,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
             onChange={(event) => setMinMemoryDraft(event.currentTarget.value)}
             onBlur={(event) => saveMinMemory(event.currentTarget.value)}
             onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-            className="w-28 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono text-slate-800 dark:text-neutral-200 disabled:opacity-50"
+            className="w-28 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 font-mono text-slate-800 dark:text-neutral-200 disabled:opacity-50"
           />
         </div>
         {memoryError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{memoryError}</p>}
@@ -332,7 +332,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
               { id: 'standard' as const, name: '标准 G1GC', desc: '官方默认回收策略' },
             ].map((preset) => (
               <button key={preset.id} type="button" disabled={unsupported.has('jvmPreset')} onClick={() => onSave({ ...settings, jvmPreset: preset.id })}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.jvmPreset === preset.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.jvmPreset === preset.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
                 <div className="text-xs font-bold">{preset.name}</div>
                 <div className="text-[10px] text-slate-500 dark:text-neutral-400 mt-1">{preset.desc}</div>
               </button>
@@ -349,7 +349,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
               { id: 'off' as const, name: '关闭', desc: '使用官方组件' },
             ].map((mode) => (
               <button key={mode.id} type="button" onClick={() => onSave({ ...settings, lwjgl2Arm64Mode: mode.id })}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.lwjgl2Arm64Mode === mode.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.lwjgl2Arm64Mode === mode.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
                 <div className="text-xs font-bold">{mode.name}</div>
                 <div className="text-[10px] text-slate-500 dark:text-neutral-400 mt-1">{mode.desc}</div>
               </button>
@@ -361,7 +361,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
         </div>
       </div>
 
-      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
         <div className="flex items-center gap-2.5">
           <Monitor className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>
@@ -392,11 +392,11 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
             <span className="font-semibold">游戏窗口分辨率</span>
             <label className="flex items-center gap-1.5">
               <span className="text-slate-500 dark:text-neutral-400">宽</span>
-              <input type="number" aria-label="游戏窗口宽度" min={320} max={7680} step={1} value={resolutionDraft.width} disabled={unsupported.has('resolutionWidth')} onChange={(e) => setResolutionDraft((prev) => ({ ...prev, width: e.target.value }))} onBlur={(e) => saveResolution('width', e.currentTarget.value)} className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono disabled:opacity-50" />
+              <input type="number" aria-label="游戏窗口宽度" min={320} max={7680} step={1} value={resolutionDraft.width} disabled={unsupported.has('resolutionWidth')} onChange={(e) => setResolutionDraft((prev) => ({ ...prev, width: e.target.value }))} onBlur={(e) => saveResolution('width', e.currentTarget.value)} className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 font-mono disabled:opacity-50" />
             </label>
             <label className="flex items-center gap-1.5">
               <span className="text-slate-500 dark:text-neutral-400">高</span>
-              <input type="number" aria-label="游戏窗口高度" min={240} max={4320} step={1} value={resolutionDraft.height} disabled={unsupported.has('resolutionHeight')} onChange={(e) => setResolutionDraft((prev) => ({ ...prev, height: e.target.value }))} onBlur={(e) => saveResolution('height', e.currentTarget.value)} className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 font-mono disabled:opacity-50" />
+              <input type="number" aria-label="游戏窗口高度" min={240} max={4320} step={1} value={resolutionDraft.height} disabled={unsupported.has('resolutionHeight')} onChange={(e) => setResolutionDraft((prev) => ({ ...prev, height: e.target.value }))} onBlur={(e) => saveResolution('height', e.currentTarget.value)} className="w-24 px-2 py-1 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 font-mono disabled:opacity-50" />
             </label>
             {resolutionError && <p role="alert" className="w-full text-[11px] text-rose-500">{resolutionError}</p>}
           </div>
@@ -408,7 +408,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
         </div>
       </div>
 
-      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+      <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
         <div className="flex items-center gap-2.5">
           <Gamepad2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>

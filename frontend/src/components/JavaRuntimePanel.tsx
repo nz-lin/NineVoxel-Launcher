@@ -198,13 +198,13 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
   };
 
   const rootClass = isInline
-    ? 'bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 rounded-2xl shadow-xs overflow-hidden flex flex-col'
+    ? 'bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-xs overflow-hidden flex flex-col'
     : 'flex flex-col flex-1 min-h-0';
 
   return (
     <div className={rootClass}>
       {/* Header：弹窗标题保持「Java 管理」，内嵌卡片标题「Java 运行时管理」 */}
-      <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
+      <div className="px-6 py-4 border-b border-slate-200 dark:border-neutral-700 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <div className="w-8 h-8 shrink-0 rounded-lg bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
             <Coffee className="w-4 h-4" />
@@ -228,7 +228,7 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
       </div>
 
       {/* Action strip */}
-      <div className="px-6 py-3 border-b border-slate-200 dark:border-neutral-800/80 bg-slate-100/70 dark:bg-neutral-950/40 text-xs">
+      <div className="px-6 py-3 border-b border-slate-200 dark:border-neutral-700/80 bg-slate-100/70 dark:bg-neutral-950/40 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-slate-600 dark:text-neutral-400">
             启动器会自动根据游戏实例选择对应大版本的 <code className="text-slate-900 dark:text-neutral-200 font-bold">bin/java</code>
@@ -247,7 +247,7 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
       </div>
 
       {installProgress ? (
-        <div className="px-6 py-2.5 border-b border-slate-200 dark:border-neutral-800/80 bg-white dark:bg-neutral-900">
+        <div className="px-6 py-2.5 border-b border-slate-200 dark:border-neutral-700/80 bg-white dark:bg-neutral-900">
           <RuntimeInstallProgressView
             progress={installProgress}
             onCancel={onCancelInstall ? handleCancelInstall : undefined}
@@ -304,7 +304,7 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
                   <span className="text-[10px] text-slate-500 dark:text-neutral-400">{groupRuntimes.length} 个</span>
                 </div>
                 {groupRuntimes.map((r) => (
-                  <div key={r.id} className="p-3 rounded-lg bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div key={r.id} className="p-3 rounded-lg bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-slate-800 dark:text-neutral-200">{r.vendor}</span>
@@ -360,7 +360,7 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
         )}
       </div>
 
-      <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
+      <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-700 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
         <div className="text-xs text-slate-500 dark:text-neutral-400 flex items-center gap-1.5">
           <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
           <span>所有由启动器下载的 Java 运行时独立存放，不修改系统环境变量</span>

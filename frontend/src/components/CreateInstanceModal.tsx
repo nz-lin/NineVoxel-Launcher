@@ -118,9 +118,9 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm">
       <form onSubmit={submit} className="w-full max-w-xl max-h-[85vh] overflow-y-auto bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl">
-        <div className="flex justify-between items-center px-6 py-4 border-b border-slate-200 dark:border-neutral-800">
+        <div className="flex justify-between items-center px-6 py-4 border-b border-slate-200 dark:border-neutral-700">
           <div><h2 className="font-bold">新建 Minecraft 实例</h2><p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">创建独立游戏目录并安装原版游戏资源</p></div>
           <button type="button" disabled={saving} onClick={onClose} aria-label="关闭" className="p-2 disabled:opacity-40 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
@@ -147,7 +147,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
           <div className="space-y-2">
             <span className="text-xs">游戏核心 / 模组加载器</span>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              <button type="button" aria-pressed={loaderType === 'vanilla'} onClick={() => { setLoaderType('vanilla'); setLoaderVersion(''); }} className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === 'vanilla' ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}>Vanilla</button>
+              <button type="button" aria-pressed={loaderType === 'vanilla'} onClick={() => { setLoaderType('vanilla'); setLoaderVersion(''); }} className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === 'vanilla' ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-700 text-slate-600 dark:text-neutral-400'}`}>Vanilla</button>
               {MOD_LOADER_OPTIONS
                 .filter((option) => loaderAvailability.statuses[option.value].status !== 'unsupported')
                 .map((option) => {
@@ -157,7 +157,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                       type="button"
                       aria-pressed={loaderType === option.value}
                       onClick={() => { setLoaderType(option.value); setLoaderVersion(''); }}
-                      className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === option.value ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-800 text-slate-600 dark:text-neutral-400'}`}
+                      className={`p-2.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${loaderType === option.value ? 'bg-emerald-500/15 border-emerald-500 text-emerald-700 dark:text-emerald-300' : 'bg-slate-50 dark:bg-neutral-950 border-slate-200 dark:border-neutral-700 text-slate-600 dark:text-neutral-400'}`}
                     >{option.label}</button>
                   );
                 })}
@@ -169,7 +169,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
               <p className="text-[11px] text-slate-500 dark:text-neutral-400">仅显示该 Minecraft 版本有可用构建的加载器；未列出的加载器暂不支持 Minecraft {version}。</p>
             )}
             {loaderType !== 'vanilla' && (
-              <div className="rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 p-3 space-y-2 text-xs">
+              <div className="rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 p-3 space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold">{MOD_LOADER_OPTIONS.find((item) => item.value === loaderType)?.label} 版本</span>
                   {loaderCatalog.loading && <span className="text-slate-500 dark:text-neutral-400">正在读取官方版本…</span>}
@@ -228,7 +228,7 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
           <p className="text-xs text-slate-500 dark:text-neutral-400">安装将下载客户端、当前平台依赖库和资源文件；下载线路遵循启动器设置。进度与失败信息会保存在实例列表中。</p>
         </fieldset>
         {error && <div role="alert" className="px-6 pb-4 flex gap-2 text-xs text-rose-500"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
-        <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-800 flex justify-end gap-3">
+        <div className="px-6 py-4 border-t border-slate-200 dark:border-neutral-700 flex justify-end gap-3">
           <button type="button" disabled={saving} onClick={onClose} className="text-xs px-3 py-2 cursor-pointer">取消</button>
           <button type="submit" disabled={saving || !canSubmit} className="px-4 py-2 rounded-lg bg-emerald-500 text-neutral-950 font-bold text-xs flex gap-2 items-center disabled:opacity-40 cursor-pointer"><Download className="w-4 h-4" />{saving ? '正在创建…' : '创建并安装'}</button>
         </div>

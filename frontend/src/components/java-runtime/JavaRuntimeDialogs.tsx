@@ -93,7 +93,7 @@ export const BindJavaModal: React.FC<BindJavaModalProps> = ({
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
       <div role="dialog" aria-modal="true" aria-label="绑定本地 Java" className="w-full max-w-md bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl p-6 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-neutral-800">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-neutral-700">
           <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-2">
             <FolderOpen className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
             <span>绑定本地 Java</span>
@@ -178,7 +178,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
   return createPortal(
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm animate-in fade-in duration-150">
       <div role="dialog" aria-modal="true" aria-label="一键下载本地 Java 运行时" className="w-full max-w-md bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl p-6 space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-neutral-800">
+        <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-neutral-700">
           <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-2">
             <Download className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
             <span>一键下载本地 Java 运行时</span>
@@ -189,7 +189,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
         </div>
 
         {installProgress ? (
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700">
             <RuntimeInstallProgressView
               progress={installProgress}
               onCancel={onCancelInstall}
@@ -208,7 +208,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
               Java 版本
             </label>
             {versionsLoading ? (
-              <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 text-[11px] text-slate-500 dark:text-neutral-400">
+              <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-[11px] text-slate-500 dark:text-neutral-400">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-500 dark:text-emerald-400" />
                 <span>正在获取 Java 版本列表…</span>
               </div>
@@ -225,7 +225,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
                   value={selectedMajor}
                   onChange={(e) => onSelectMajor(Number(e.target.value))}
                   disabled={javaVersions.length === 0}
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {selectedMajor > 0 && !javaVersions.includes(selectedMajor) && (
                     <option value={selectedMajor}>Java {selectedMajor}（指定版本，不在可选列表）</option>

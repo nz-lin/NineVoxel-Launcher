@@ -190,7 +190,7 @@ export const JavaRequiredDialog: React.FC<JavaRequiredDialogProps> = ({
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/60 dark:bg-black/75 backdrop-blur-sm">
       <div className="w-full max-w-md bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="px-5 py-4 flex items-start justify-between gap-3 border-b border-slate-200 dark:border-neutral-800">
+        <div className="px-5 py-4 flex items-start justify-between gap-3 border-b border-slate-200 dark:border-neutral-700">
           <div className="flex items-start gap-3">
             <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
               <Coffee className="w-4 h-4" />

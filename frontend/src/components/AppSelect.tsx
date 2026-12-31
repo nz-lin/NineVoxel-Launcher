@@ -116,7 +116,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
         aria-activedescendant={open && highlightedIndex >= 0 ? `${listboxId}-option-${highlightedIndex}` : undefined}
         onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={handleTriggerKeyDown}
-        className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 text-sm text-slate-800 dark:text-neutral-200 flex items-center justify-between gap-2 focus:outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+        className="w-full px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 text-sm text-slate-800 dark:text-neutral-200 flex items-center justify-between gap-2 focus:outline-none focus:border-emerald-500 focus-visible:ring-2 focus-visible:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
       >
         <span className={`truncate ${selected ? '' : 'text-slate-400 dark:text-neutral-400'}`}>
           {selected?.label ?? placeholder}

@@ -156,9 +156,9 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
       : '先生成预览确认实际会创建哪些版本；不会自动开始创建。'
 
   return (
-    <div className="fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+    <div className="fixed inset-0 z-[55] flex items-center justify-center p-4 bg-black/60 dark:bg-black/80 backdrop-blur-sm">
       <div role="dialog" aria-modal="true" aria-label="批量新建实例" className="w-full max-w-3xl max-h-[92vh] flex flex-col bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="flex justify-between items-center px-5 py-4 border-b border-slate-200 dark:border-neutral-800">
+        <div className="flex justify-between items-center px-5 py-4 border-b border-slate-200 dark:border-neutral-700">
           <div>
             <h2 className="font-bold text-sm">批量新建实例</h2>
             <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1">一次选择多个 Minecraft 版本；可同时为每个所选版本或各加载器最新兼容版创建实例。</p>
@@ -205,7 +205,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
           <section className="space-y-2" aria-label="批量创建内容">
             <h3 className="text-xs font-bold">2. 每个版本要创建什么</h3>
             <div className="rounded-xl border border-slate-200 dark:border-neutral-700 overflow-hidden">
-              <label className="flex items-center gap-2.5 px-3 py-2.5 text-xs border-b border-slate-200 dark:border-neutral-800">
+              <label className="flex items-center gap-2.5 px-3 py-2.5 text-xs border-b border-slate-200 dark:border-neutral-700">
                 <input type="checkbox" aria-label="创建原版实例" disabled={busy} checked={includeVanilla} onChange={(event) => setIncludeVanilla(event.target.checked)} className="accent-emerald-500" />
                 <span className="font-semibold">原版 Vanilla</span>
                 <span className="text-slate-500 dark:text-neutral-400 ml-auto">每个所选 Minecraft 版本创建 1 个</span>
@@ -273,7 +273,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-neutral-800 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-5 py-3.5 border-t border-slate-200 dark:border-neutral-700 flex flex-wrap items-center justify-between gap-3">
           <span className="text-[11px] text-slate-500 dark:text-neutral-400 flex-1 min-w-[220px]">{footerHint}</span>
           <div className="flex items-center gap-2">
             <button type="button" disabled={busy} onClick={onClose} className="text-xs px-3 py-2 disabled:opacity-40 cursor-pointer">取消</button>

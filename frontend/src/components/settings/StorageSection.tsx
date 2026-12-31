@@ -14,7 +14,7 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
   maintenance: m,
 }) => (
   <>
-    <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+    <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <HardDrive className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -28,13 +28,13 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
           <span>打开目录</span>
         </button>
       </div>
-      <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
+      <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
         <p>每个实例都有自己的游戏文件、存档和设置。文件夹位置暂不支持更改。</p>
         <p>删除实例后，未被其他实例使用的文件可在下方清理。</p>
       </div>
     </div>
 
-    <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+    <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <RefreshCw className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -49,7 +49,7 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
           {m.rebuildBusy ? '重建中…' : m.previewingRebuild ? '检查空间中…' : '重建核心'}
         </button>
       </div>
-      <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
+      <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
         <p>重建前会检查游戏文件，发现损坏会先尝试修复；无法修复时需要重新安装。</p>
         <p>重建期间新旧文件会短暂同时占用空间，请预留约一份游戏核心的磁盘空间。</p>
         <p>游戏运行时无法重建，请先退出游戏。</p>
@@ -68,7 +68,7 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
       {m.rebuildMessage && <p className="text-[11px] text-slate-600 dark:text-neutral-300">{m.rebuildMessage}</p>}
     </div>
 
-    <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+    <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
       <div className="flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <Trash2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
@@ -81,7 +81,7 @@ export const StorageSection: React.FC<StorageSectionProps> = ({
           {m.cleanupBusy ? '清理中…' : '清理核心'}
         </button>
       </div>
-      <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-800 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
+      <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 space-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
         <p>只删除由启动器安装、且没有任何实例（含回收站）使用的版本；手动放入的文件不会自动删除。</p>
         <p>正在运行或仍被使用的版本会自动跳过；核心运行文件之外的内容不在清理范围内。</p>
       </div>

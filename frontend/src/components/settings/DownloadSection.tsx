@@ -8,7 +8,7 @@ export const DownloadSection: React.FC<SettingsSectionBaseProps> = ({
   onSave,
   saving,
 }) => (
-  <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800 space-y-4 shadow-xs">
+  <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
     <div className="flex items-center gap-2.5">
       <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
       <div>
@@ -28,7 +28,7 @@ export const DownloadSection: React.FC<SettingsSectionBaseProps> = ({
           <label key={src.id} className={`flex items-start gap-2 p-3 rounded-xl border cursor-pointer transition-all ${
             settings.downloadSource === src.id
               ? 'bg-emerald-500/15 border-emerald-500/50 ring-1 ring-emerald-500/20'
-              : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+              : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700'
           }`}>
             <input type="radio" name="download-source-mode" checked={settings.downloadSource === src.id}
               onChange={() => onSave({ ...settings, downloadSource: src.id })} className="mt-0.5 accent-emerald-500" />

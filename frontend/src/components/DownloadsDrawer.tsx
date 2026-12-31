@@ -131,10 +131,10 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white dark:bg-neutral-900 border-l border-slate-200 dark:border-neutral-800 shadow-2xl flex flex-col h-full animate-in slide-in-from-right duration-200"
+        className="w-full max-w-md bg-white dark:bg-neutral-900 border-l border-slate-200 dark:border-neutral-700 shadow-2xl flex flex-col h-full animate-in slide-in-from-right duration-200"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="p-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
+        <div className="p-4 border-b border-slate-200 dark:border-neutral-700 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
           <div className="flex items-center gap-2">
             <Download className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">任务中心</h2>
@@ -198,7 +198,7 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
           <section aria-label="文件下载" className="space-y-2">
             <h3 className="text-[11px] font-semibold text-slate-600 dark:text-neutral-400">文件下载</h3>
             {tasks.map((task) => (
-              <article key={task.id} aria-label={`${task.name} · 文件下载`} className="p-3.5 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-2.5 shadow-xs">
+              <article key={task.id} aria-label={`${task.name} · 文件下载`} className="p-3.5 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-2.5 shadow-xs">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h4 className="text-xs font-semibold text-slate-900 dark:text-neutral-200 truncate">{task.name}</h4>
@@ -231,7 +231,7 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
           </section>
         </div>
 
-        <div className="p-3 border-t border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950/70 text-[11px] text-slate-600 dark:text-neutral-400 flex items-center justify-between">
+        <div className="p-3 border-t border-slate-200 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950/70 text-[11px] text-slate-600 dark:text-neutral-400 flex items-center justify-between">
           <span>
             下载未结束 {tasks.filter((task) => !terminalDownloadStates.has(task.rawState ?? '')).length} 项 · 共 {tasks.length} 项
           </span>

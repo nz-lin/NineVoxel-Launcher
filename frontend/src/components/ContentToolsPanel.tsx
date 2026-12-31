@@ -189,7 +189,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
           type="button"
           onClick={() => { void handleScan() }}
           disabled={busy !== ''}
-          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-emerald-500/60 text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:border-emerald-500/60 text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
         >
           {busy === 'scan' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
           <span>{busy === 'scan' ? '正在重新扫描…' : '重新扫描'}</span>
@@ -199,7 +199,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
           onClick={() => { void handleIdentify() }}
           disabled={busy !== ''}
           title="识别本地导入文件的内容来源"
-          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:border-emerald-500/60 text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+          className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:border-emerald-500/60 text-slate-700 dark:text-neutral-300 flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
         >
           {busy === 'identify' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
           <span>{busy === 'identify' ? '正在识别本地内容…' : '识别本地内容'}</span>
@@ -211,7 +211,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
           className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 cursor-pointer ${
             trashOpen
               ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-400'
-              : 'bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-800 text-slate-700 dark:text-neutral-300 hover:border-emerald-500/60'
+              : 'bg-white dark:bg-neutral-900 border-slate-200 dark:border-neutral-700 text-slate-700 dark:text-neutral-300 hover:border-emerald-500/60'
           }`}
         >
           <Trash2 className="w-3.5 h-3.5" />
@@ -251,7 +251,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
       )}
 
       {trashOpen && (
-        <div className="p-3 rounded-xl bg-white dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800 space-y-2.5">
+        <div className="p-3 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-neutral-200">
               <HardDrive className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
@@ -282,7 +282,7 @@ export const ContentToolsPanel: React.FC<ContentToolsPanelProps> = ({
               {trash.items.map((item) => {
                 const pending = itemBusy(item)
                 return (
-                  <div key={item.trashId} className="p-2.5 rounded-lg bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3 text-[11px]">
+                  <div key={item.trashId} className="p-2.5 rounded-lg bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex items-center justify-between gap-3 text-[11px]">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-slate-800 dark:text-neutral-200 break-all">{item.originalFileName}</span>

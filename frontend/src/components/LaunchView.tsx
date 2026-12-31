@@ -236,7 +236,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
         />
 
         {/* Gradient Scrim for WCAG AA readability */}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-100/90 dark:from-neutral-950 via-slate-900/60 dark:via-neutral-950/60 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/92 via-neutral-950/62 to-transparent dark:from-neutral-950 dark:via-neutral-950/65" />
         <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 dark:from-neutral-950/80 via-transparent to-transparent" />
 
         {/* Top Floating Selector Overlay */}
@@ -553,7 +553,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
               {guideItems.map((guide) => (
                 <div
                   key={guide.id}
-                  className="p-3.5 rounded-xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800/70 hover:border-slate-300 dark:hover:border-neutral-700 transition-colors flex items-start justify-between gap-4 shadow-xs"
+                  className="p-3.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800/70 hover:border-slate-300 dark:hover:border-neutral-700 transition-colors flex items-start justify-between gap-4 shadow-xs"
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-xs">
@@ -575,7 +575,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
           <div className="space-y-3">
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-200">运行环境建议</h2>
 
-            <div className="p-4 rounded-xl bg-white dark:bg-neutral-900/50 border border-slate-200 dark:border-neutral-800/70 space-y-3 text-xs shadow-xs">
+            <div className="p-4 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800/70 space-y-3 text-xs shadow-xs">
               <div className="flex items-start gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <div>

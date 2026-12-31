@@ -457,7 +457,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
         className={`rounded-xl border transition-colors ${
           selected
             ? 'bg-emerald-500/5 dark:bg-neutral-950 border-emerald-500/50 ring-1 ring-emerald-500/20'
-            : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-800'
+            : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-700'
         }`}
       >
         <div className="p-3 flex items-start gap-3">
@@ -675,7 +675,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
           <div className="space-y-3">
             {statusBadge}
 
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-1.5">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-1.5">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-neutral-200">
                 <Globe
                   className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400"
@@ -691,7 +691,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             </div>
 
             {verificationUri.length > 0 && (
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-1.5">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-1.5">
                 <div className="text-[10px] font-semibold text-slate-500 dark:text-neutral-400">
                   授权地址
                 </div>
@@ -801,7 +801,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
           </div>
 
           {verificationUri.length > 0 && (
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 space-y-1.5">
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-1.5">
               <div className="text-[10px] font-semibold text-slate-500 dark:text-neutral-400">
                 授权地址
               </div>
@@ -893,7 +893,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                 disabled={controller.loginBusy}
                 aria-label={`选择游戏档案 ${profile.name}`}
                 title={`选择游戏档案：${profile.name}`}
-                className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-neutral-800 bg-slate-50 dark:bg-neutral-950/40 hover:border-emerald-500/50 hover:bg-emerald-500/5 flex items-center gap-3 text-left transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950/40 hover:border-emerald-500/50 hover:bg-emerald-500/5 flex items-center gap-3 text-left transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {renderAvatar(
                   profile.name,
@@ -1144,7 +1144,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
     if (effectiveKind === 'microsoft') {
       return (
         <div className="space-y-3">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 flex items-start gap-2">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex items-start gap-2">
             <Globe
               className="w-4 h-4 text-emerald-500 dark:text-emerald-400 shrink-0 mt-0.5"
               aria-hidden="true"
@@ -1201,7 +1201,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
     if (effectiveKind === 'offline') {
       return (
         <div className="space-y-3">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 flex items-start gap-2">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex items-start gap-2">
             <User
               className="w-4 h-4 text-slate-500 dark:text-neutral-400 shrink-0 mt-0.5"
               aria-hidden="true"
@@ -1234,7 +1234,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
               spellCheck={false}
               aria-invalid={offlineNameError !== null}
               aria-describedby="account-offline-hint"
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
+              className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
             <p
               id="account-offline-hint"
@@ -1272,7 +1272,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
     if (effectiveKind === 'yggdrasil') {
       return (
         <div className="space-y-3">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 flex items-start gap-2">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex items-start gap-2">
             <Server
               className="w-4 h-4 text-indigo-500 dark:text-indigo-400 shrink-0 mt-0.5"
               aria-hidden="true"
@@ -1307,7 +1307,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
                 placeholder="https://littleskin.cn/api/yggdrasil"
                 autoComplete="off"
                 spellCheck={false}
-                className="flex-1 min-w-0 px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs font-mono text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
+                className="flex-1 min-w-0 px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 rounded-lg text-xs font-mono text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
               />
               <button
                 type="button"
@@ -1364,7 +1364,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
               placeholder="user@example.com"
               autoComplete="username"
               spellCheck={false}
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
+              className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -1388,7 +1388,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
               }}
               placeholder="••••••••"
               autoComplete="current-password"
-              className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
+              className="w-full px-3 py-2 bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 rounded-lg text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
             <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-400 leading-relaxed">
               密码只用于本次登录请求，发起后立即从前端内存清空，不落盘、不进日志。
@@ -1435,7 +1435,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
   return (
     <div className="flex-1 min-h-0 overflow-hidden bg-slate-100 dark:bg-neutral-950 p-6 flex flex-col space-y-4 transition-colors duration-150">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-neutral-800/80 shrink-0">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-200 dark:border-neutral-700/80 shrink-0">
         <div>
           <h1
             id="account-manager-title"
@@ -1501,13 +1501,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
         )}
 
         {/* Body：左侧账号列表，右侧添加账号 */}
-        <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-neutral-800 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800/80 rounded-2xl shadow-xs">
+        <div className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200 dark:divide-neutral-800 bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-xs">
           {/* 左：已保存账号 */}
           <section
             aria-label="已保存账号列表"
             className="flex flex-col min-h-0"
           >
-            <div className="px-5 py-3 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-neutral-950/40">
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-neutral-700 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-neutral-950/40">
               <h3 className="text-xs font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-1.5">
                 <Users
                   className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400"
@@ -1573,7 +1573,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({ controller }) => {
             aria-label="添加账号"
             className="flex flex-col min-h-0"
           >
-            <div className="px-5 py-3 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-neutral-950/40">
+            <div className="px-5 py-3 border-b border-slate-200 dark:border-neutral-700 flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-neutral-950/40">
               <h3 className="text-xs font-bold text-slate-900 dark:text-neutral-100 flex items-center gap-1.5">
                 <UserPlus
                   className="w-3.5 h-3.5 text-emerald-500 dark:text-emerald-400"

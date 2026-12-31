@@ -185,7 +185,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   return (
     <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-neutral-950 p-6 flex flex-col space-y-6 transition-colors duration-150">
       {/* Top Header & Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-neutral-800/80">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-neutral-700/80">
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl font-bold text-slate-900 dark:text-neutral-100">实例管理</h1>
@@ -198,7 +198,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         {/* Primary Action: Create Instance */}
         <div className="flex items-center gap-2">
           {/* View mode toggle */}
-          <div className="flex items-center bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 p-1 rounded-xl text-xs shadow-xs">
+          <div className="flex items-center bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 p-1 rounded-xl text-xs shadow-xs">
             <button
               type="button"
               onClick={() => setViewMode('grouped')}
@@ -238,7 +238,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
           <button
             onClick={() => setGroupModalOpen(true)}
-            className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:bg-slate-50 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200 font-bold text-xs flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
+            className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200 font-bold text-xs flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
           >
             <Layers className="w-4 h-4" />
             <span>分组管理</span>
@@ -246,7 +246,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
           <button
             onClick={onOpenTrash}
-            className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 hover:bg-slate-50 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200 font-bold text-xs flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
+            className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 hover:bg-slate-50 dark:hover:bg-neutral-800 text-slate-700 dark:text-neutral-200 font-bold text-xs flex items-center gap-2 transition-colors shrink-0 cursor-pointer"
             title="查看、还原或永久删除已移除的实例"
           >
             <ArchiveRestore className="w-4 h-4" />
@@ -282,7 +282,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="搜索实例名称、分组、MC 版本或加载器..."
-            className="w-full pl-9 pr-4 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-800 rounded-lg text-xs text-slate-900 dark:text-neutral-200 placeholder-slate-400 dark:placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-xs"
+            className="w-full pl-9 pr-4 py-2 bg-white dark:bg-neutral-900/80 border border-slate-200 dark:border-neutral-700 rounded-lg text-xs text-slate-900 dark:text-neutral-200 placeholder-slate-400 dark:placeholder-neutral-500 focus:outline-none focus:border-emerald-500 transition-colors shadow-xs"
           />
         </div>
 
@@ -318,7 +318,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
         <div
           role="toolbar"
           aria-label="实例批量操作"
-          className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/60 px-3 py-2 text-xs shadow-xs"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 text-xs shadow-xs"
         >
           <span className="font-semibold text-slate-700 dark:text-neutral-200" aria-live="polite">
             已选 {batchSelectedIds.size} 个实例
@@ -382,7 +382,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
 
             return (
               <div key={partitionName} className="space-y-3">
-                <div className="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-neutral-800/60">
+                <div className="flex items-center justify-between pb-1.5 border-b border-slate-200 dark:border-neutral-700/60">
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
                     <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-200">{partitionName}</h2>
@@ -413,7 +413,7 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
       ) : renderInstanceTable()}
 
       {filteredInstances.length === 0 && (
-        <div className="text-center py-16 space-y-3 bg-white dark:bg-neutral-900/30 rounded-2xl border border-slate-200 dark:border-neutral-800/60 shadow-xs">
+        <div className="text-center py-16 space-y-3 bg-white dark:bg-neutral-900/30 rounded-2xl border border-slate-200 dark:border-neutral-700/60 shadow-xs">
           <HardDrive className="w-8 h-8 text-slate-400 dark:text-neutral-400 mx-auto" />
           {instances.length === 0 ? (
             <>
@@ -503,10 +503,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
     return (
       <div
         key={inst.id}
-        className={`group rounded-xl border p-4 flex flex-col justify-between transition-all bg-white dark:bg-neutral-900/50 hover:bg-slate-50/90 dark:hover:bg-neutral-900/90 relative shadow-xs ${
+        className={`group rounded-xl border p-4 flex flex-col justify-between transition-all bg-white dark:bg-neutral-900 hover:bg-slate-50/90 dark:hover:bg-neutral-900/90 relative shadow-xs ${
           isCurrent
             ? 'border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md shadow-emerald-500/10'
-            : 'border-slate-200 dark:border-neutral-800 hover:border-slate-300 dark:hover:border-neutral-700'
+            : 'border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700'
         }`}
       >
         {/* Card Header */}
@@ -714,10 +714,10 @@ export const InstancesView: React.FC<InstancesViewProps> = ({
   function renderInstanceTable() {
     if (filteredInstances.length === 0) return null;
     return (
-      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50 shadow-xs">
+      <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-xs">
         <table className="w-full min-w-[980px] text-left text-xs">
           <caption className="sr-only">版本实例列表，可勾选多个实例批量修改或移入回收站</caption>
-          <thead className="bg-slate-50 dark:bg-neutral-900 text-[11px] text-slate-500 dark:text-neutral-400 border-b border-slate-200 dark:border-neutral-800">
+          <thead className="bg-slate-50 dark:bg-neutral-900 text-[11px] text-slate-500 dark:text-neutral-400 border-b border-slate-200 dark:border-neutral-700">
             <tr>
               <th scope="col" className="w-10 px-3 py-2.5">
                 <input

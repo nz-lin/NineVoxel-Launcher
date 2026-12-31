@@ -88,7 +88,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 dark:bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="w-full max-w-lg max-h-[85vh] bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700/80 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-neutral-800 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-neutral-700 flex items-center justify-between bg-slate-50 dark:bg-neutral-950/60">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
               <Layers className="w-4 h-4" />
@@ -115,7 +115,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
               onChange={(event) => setNewName(event.target.value)}
               maxLength={80}
               placeholder="输入新分组名称"
-              className="flex-1 px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-800 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
+              className="flex-1 px-3 py-2 rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-300 dark:border-neutral-600 text-xs text-slate-800 dark:text-neutral-200 focus:outline-none focus:border-emerald-500"
             />
             <button
               type="submit"
@@ -131,7 +131,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
             {groups.map((group) => (
               <div
                 key={group.name}
-                className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-800 flex items-center justify-between gap-3"
+                className="px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">

@@ -795,7 +795,7 @@ export default function App() {
   };
 
   return (
-    <div className="w-screen h-screen bg-slate-100 dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 flex flex-col overflow-hidden font-sans select-none transition-colors duration-200">
+    <div className="w-screen h-screen bg-slate-100 dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 flex flex-col overflow-hidden font-sans transition-colors duration-200">
       {/* Desktop Window Frame TitleBar */}
       <TitleBar
         currentInstance={currentInstance}

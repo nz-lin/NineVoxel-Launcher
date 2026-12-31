@@ -77,7 +77,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <span className="text-slate-900 dark:text-neutral-200 font-medium truncate max-w-[220px]">
             {currentInstance?.name ?? '尚无实例'}
           </span>
-          <span className="text-slate-500 dark:text-neutral-400 font-mono text-[11px] bg-slate-100 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-800 px-1.5 py-0.5 rounded">
+          <span className="text-slate-500 dark:text-neutral-400 font-mono text-[11px] bg-slate-100 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 px-1.5 py-0.5 rounded">
             {currentInstance?.mcVersion ?? '—'}
           </span>
         </div>
@@ -86,7 +86,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       {/* Middle/Right Quick Indicators & Window Controls */}
       <div className="flex items-center gap-2">
         {/* System RAM info */}
-        <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800/50 text-slate-600 dark:text-neutral-400 text-[11px]">
+        <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-700/50 text-slate-600 dark:text-neutral-400 text-[11px]">
           <Cpu className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
           <span>分配内存</span>
           <span className="text-slate-900 dark:text-neutral-200 font-mono font-medium">
@@ -101,7 +101,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         {onOpenJavaManager && (
           <button
             onClick={onOpenJavaManager}
-            className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800/50 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 text-slate-600 dark:text-neutral-300 transition-colors text-[11px] cursor-pointer [--wails-draggable:no-drag]"
+            className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-700/50 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 text-slate-600 dark:text-neutral-300 transition-colors text-[11px] cursor-pointer [--wails-draggable:no-drag]"
             title="管理 Java 运行环境"
           >
             <Coffee className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
@@ -115,7 +115,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           className={`flex items-center gap-1.5 px-2.5 py-1 rounded transition-colors text-xs border cursor-pointer [--wails-draggable:no-drag] ${
             activeDownloads.length > 0
               ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 animate-pulse'
-              : 'bg-slate-100 dark:bg-neutral-900/60 border-slate-200 dark:border-neutral-800/60 text-slate-700 dark:text-neutral-300 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100'
+              : 'bg-slate-100 dark:bg-neutral-900/60 border-slate-200 dark:border-neutral-700/60 text-slate-700 dark:text-neutral-300 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100'
           }`}
           title="任务中心（下载与安装）"
         >
@@ -131,7 +131,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         {/* Console / Log Viewer */}
         <button
           onClick={onOpenConsole}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800/60 text-slate-700 dark:text-neutral-300 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 transition-colors text-xs cursor-pointer [--wails-draggable:no-drag]"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-700/60 text-slate-700 dark:text-neutral-300 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 transition-colors text-xs cursor-pointer [--wails-draggable:no-drag]"
           title="游戏日志与崩溃诊断"
         >
           <Terminal className="w-3.5 h-3.5 text-slate-500 dark:text-neutral-400" />
@@ -141,7 +141,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         {/* Light / Dark Mode Toggle Button */}
         <button
           onClick={onToggleTheme}
-          className="flex items-center justify-center w-7 h-7 rounded-lg bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-800/60 text-slate-600 dark:text-neutral-300 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 transition-colors cursor-pointer [--wails-draggable:no-drag]"
+          className="flex items-center justify-center w-7 h-7 rounded-lg bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-700/60 text-slate-600 dark:text-neutral-300 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 transition-colors cursor-pointer [--wails-draggable:no-drag]"
           title={theme === 'dark' ? '切换为浅色主题 (Light)' : '切换为深色主题 (Dark)'}
           aria-label="切换主题外观"
         >
