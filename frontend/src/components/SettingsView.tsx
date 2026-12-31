@@ -168,7 +168,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       </div>
 
       {navMode === 'tabs' && (
-        <div className="sticky top-0 z-10 -mt-1 pt-1 pb-4 bg-slate-100 dark:bg-neutral-950">
+        <div className="sticky top-0 z-10 -mt-1 pt-1 pb-4 bg-slate-100 dark:bg-neutral-950 max-w-4xl w-full">
           <div
             role="tablist"
             aria-label="全局设置分类"
@@ -227,7 +227,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   }`}
                 >
                   <div className="text-xs font-bold">{item.label}</div>
-                  <div className="text-[10px] text-slate-500 dark:text-neutral-400 mt-0.5">{item.desc}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{item.desc}</div>
                 </button>
               );
             })}
@@ -251,7 +251,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {renderPanel()}
         </div>
       )}
-      <p className="max-w-4xl text-[11px] leading-relaxed text-slate-400 dark:text-neutral-400">
+      <p className="max-w-4xl text-xs leading-relaxed text-slate-400 dark:text-neutral-400">
         NineVoxel Launcher 是非官方第三方启动器，与 Mojang Studios、Microsoft 或《Minecraft》官方无关联。
       </p>
     </div>

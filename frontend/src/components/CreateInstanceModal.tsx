@@ -163,10 +163,10 @@ export const CreateInstanceModal: React.FC<CreateInstanceModalProps> = ({
                 })}
             </div>
             {version && !loaderAvailability.known && (
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">该 Minecraft 版本尚未包含在构建时的能力快照中；可先选择加载器，再读取官方可用版本。</p>
+              <p className="text-xs text-slate-500 dark:text-neutral-400">该 Minecraft 版本尚未包含在构建时的能力快照中；可先选择加载器，再读取官方可用版本。</p>
             )}
             {version && MOD_LOADER_OPTIONS.some((option) => loaderAvailability.statuses[option.value].status === 'unsupported') && (
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">仅显示该 Minecraft 版本有可用构建的加载器；未列出的加载器暂不支持 Minecraft {version}。</p>
+              <p className="text-xs text-slate-500 dark:text-neutral-400">仅显示该 Minecraft 版本有可用构建的加载器；未列出的加载器暂不支持 Minecraft {version}。</p>
             )}
             {loaderType !== 'vanilla' && (
               <div className="rounded-lg bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 p-3 space-y-2 text-xs">

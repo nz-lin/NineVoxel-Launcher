@@ -13,7 +13,7 @@ export const DownloadSection: React.FC<SettingsSectionBaseProps> = ({
       <Globe className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
       <div>
         <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">下载源</h2>
-        <p className="text-[11px] text-slate-500 dark:text-neutral-400">仅影响游戏文件与版本信息；优先使用所选来源，无法获取时回退到官方源。</p>
+        <p className="text-xs text-slate-500 dark:text-neutral-400">仅影响游戏文件与版本信息；优先使用所选来源，无法获取时回退到官方源。</p>
       </div>
     </div>
 
@@ -34,12 +34,12 @@ export const DownloadSection: React.FC<SettingsSectionBaseProps> = ({
               onChange={() => onSave({ ...settings, downloadSource: src.id })} className="mt-0.5 accent-emerald-500" />
             <span>
               <span className="block text-xs font-bold text-slate-800 dark:text-neutral-200">{src.name}</span>
-              <span className="block text-[11px] text-slate-500 dark:text-neutral-400 mt-1">{src.desc}</span>
+              <span className="block text-xs text-slate-500 dark:text-neutral-400 mt-1">{src.desc}</span>
             </span>
           </label>
         ))}
       </div>
-      <p className="mt-2 text-[11px] text-slate-500 dark:text-neutral-400">文件仍会校验完整性；选择 BMCLAPI 优先或以自动模式回退到 BMCLAPI 时，版本信息与文件校验也以 BMCLAPI 提供的信息为准。</p>
+      <p className="mt-2 text-xs text-slate-500 dark:text-neutral-400">文件仍会校验完整性；选择 BMCLAPI 优先或以自动模式回退到 BMCLAPI 时，版本信息与文件校验也以 BMCLAPI 提供的信息为准。</p>
     </fieldset>
   </div>
 );

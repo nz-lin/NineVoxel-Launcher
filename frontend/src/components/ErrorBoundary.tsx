@@ -70,7 +70,7 @@ export class ErrorBoundary extends React.Component<React.PropsWithChildren, Erro
             </div>
           </div>
 
-          <details className="rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 p-3 text-[11px] text-slate-600 dark:text-neutral-400">
+          <details className="rounded-xl bg-slate-50 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 p-3 text-xs text-slate-600 dark:text-neutral-400">
             <summary className="cursor-pointer select-none font-semibold">诊断信息</summary>
             <pre className="mt-2 max-h-40 overflow-auto leading-relaxed text-rose-600 dark:text-rose-400 whitespace-pre-wrap break-words font-mono">
               {error.stack || error.message || String(error)}

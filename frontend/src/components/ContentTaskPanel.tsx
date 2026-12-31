@@ -53,7 +53,7 @@ export const ContentTaskPanel: React.FC<ContentTaskPanelProps> = ({ tasks, onCan
                 >
                   {task.projectTitle?.trim() || task.projectId}
                 </span>
-                <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-neutral-400">{taskStatusLabel(task)}</span>
+                <span className="ml-2 font-mono text-xs text-slate-500 dark:text-neutral-400">{taskStatusLabel(task)}</span>
                 {task.status === 'failed' && task.error && (
                   <span className="ml-2 text-rose-600 dark:text-rose-400">{task.error}</span>
                 )}
@@ -63,7 +63,7 @@ export const ContentTaskPanel: React.FC<ContentTaskPanelProps> = ({ tasks, onCan
                   <button
                     type="button"
                     onClick={() => onCancel(task)}
-                    className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 hover:bg-rose-500/10 hover:text-rose-600 text-[11px] flex items-center gap-1 cursor-pointer"
+                    className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 hover:bg-rose-500/10 hover:text-rose-600 text-xs flex items-center gap-1 cursor-pointer"
                   >
                     <X className="w-3 h-3" /> 取消
                   </button>
@@ -72,7 +72,7 @@ export const ContentTaskPanel: React.FC<ContentTaskPanelProps> = ({ tasks, onCan
                   <button
                     type="button"
                     onClick={() => onRetry(task)}
-                    className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 hover:bg-emerald-500/10 hover:text-emerald-700 text-[11px] flex items-center gap-1 cursor-pointer"
+                    className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 hover:bg-emerald-500/10 hover:text-emerald-700 text-xs flex items-center gap-1 cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" /> 重试
                   </button>

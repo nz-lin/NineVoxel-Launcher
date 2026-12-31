@@ -161,7 +161,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
         <div className="flex justify-between items-center px-5 py-4 border-b border-slate-200 dark:border-neutral-700">
           <div>
             <h2 className="font-bold text-sm">批量新建实例</h2>
-            <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1">一次选择多个 Minecraft 版本；可同时为每个所选版本或各加载器最新兼容版创建实例。</p>
+            <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1">一次选择多个 Minecraft 版本；可同时为每个所选版本或各加载器最新兼容版创建实例。</p>
           </div>
           <button type="button" disabled={busy} onClick={onClose} aria-label="关闭批量新建" className="p-2 disabled:opacity-40 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
@@ -171,9 +171,9 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-bold">1. Minecraft 版本</h3>
-                <p className="text-[11px] text-slate-500 dark:text-neutral-400">已选 {selectedVersions.length} 个；当前共有 {catalog.length} 个版本。</p>
+                <p className="text-xs text-slate-500 dark:text-neutral-400">已选 {selectedVersions.length} 个；当前共有 {catalog.length} 个版本。</p>
               </div>
-              <div className="flex flex-wrap gap-1.5 text-[11px]">
+              <div className="flex flex-wrap gap-1.5 text-xs">
                 <button type="button" disabled={busy || catalog.length === 0} onClick={() => selectType('release')} className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-neutral-700 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-40">全选正式版</button>
                 <button type="button" disabled={busy || catalog.length === 0} onClick={() => selectType('snapshot')} className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-neutral-700 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-40">全选快照</button>
                 <button type="button" disabled={busy || catalog.length === 0} onClick={() => selectType('all')} className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-neutral-700 hover:bg-slate-100 dark:hover:bg-neutral-800 disabled:opacity-40">全选所有</button>
@@ -195,7 +195,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
                     <input type="checkbox" aria-label={`选择 Minecraft ${item.id}`} disabled={busy} checked={selected.has(item.id)} onChange={() => toggleVersion(item.id)} className="accent-emerald-500" />
                     <span className="font-mono font-semibold min-w-[96px]">{item.id}</span>
                     <span className="text-slate-500 dark:text-neutral-400">{TYPE_LABELS[item.type] ?? item.type}</span>
-                    <span className="ml-auto text-[11px] text-slate-500 dark:text-neutral-400">{item.releaseTime ? item.releaseTime.slice(0, 10) : '日期未知'}</span>
+                    <span className="ml-auto text-xs text-slate-500 dark:text-neutral-400">{item.releaseTime ? item.releaseTime.slice(0, 10) : '日期未知'}</span>
                   </label>
                 ))}
               </div>
@@ -244,7 +244,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
                 {ICONS.map((value) => <option key={value}>{value}</option>)}
               </select>
             </label>
-            <p className="sm:col-span-2 text-[11px] text-slate-500 dark:text-neutral-400">最大内存跟随全局（{globalMemoryMb} MB）；JVM 使用默认 G1GC 预设，Java 跟随全局设置。创建后仍可单独修改每个实例。</p>
+            <p className="sm:col-span-2 text-xs text-slate-500 dark:text-neutral-400">最大内存跟随全局（{globalMemoryMb} MB）；JVM 使用默认 G1GC 预设，Java 跟随全局设置。创建后仍可单独修改每个实例。</p>
           </section>
 
           {error && <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-600 dark:text-rose-400 flex gap-2"><AlertCircle className="w-4 h-4 shrink-0" />{error}</div>}
@@ -254,7 +254,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
               <div className="flex items-center gap-2 font-semibold text-emerald-800 dark:text-emerald-300"><CheckSquare className="w-4 h-4" />解析完成：共 {plan.targets.length} 个目标</div>
               <p className="text-slate-700 dark:text-neutral-300">已存在 {existingCount} 个将跳过，预计本次新建 <strong>{pendingCount}</strong> 个{plan.unsupportedCount > 0 ? `；另有 ${plan.unsupportedCount} 个（版本、加载器）组合不受支持` : ''}。</p>
               {plan.targets.length > 0 && (
-                <div className="max-h-32 overflow-y-auto rounded-lg bg-white/70 dark:bg-neutral-950/40 px-2.5 py-2 font-mono text-[11px] text-slate-600 dark:text-neutral-300 space-y-0.5">
+                <div className="max-h-32 overflow-y-auto rounded-lg bg-white/70 dark:bg-neutral-950/40 px-2.5 py-2 font-mono text-xs text-slate-600 dark:text-neutral-300 space-y-0.5">
                   {plan.targets.slice(0, 12).map((target) => {
                     const exists = existingKeys.has(batchTargetKey(target))
                     return <p key={batchTargetKey(target)} className={exists ? 'line-through opacity-55' : ''}>{target.name}{exists ? '（已存在）' : ''}</p>
@@ -263,7 +263,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
                 </div>
               )}
               {plan.issues.length > 0 && (
-                <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-[11px] text-amber-700 dark:text-amber-300 space-y-1">
+                <div role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs text-amber-700 dark:text-amber-300 space-y-1">
                   <p className="font-semibold">部分目录未能解析（不会为它们伪造版本）：</p>
                   {plan.issues.slice(0, 5).map((issue) => <p key={issue}>{issue}</p>)}
                   {plan.issues.length > 5 && <p>…另有 {plan.issues.length - 5} 条提示</p>}
@@ -274,7 +274,7 @@ export const BatchCreateInstancesModal: React.FC<BatchCreateInstancesModalProps>
         </div>
 
         <div className="px-5 py-3.5 border-t border-slate-200 dark:border-neutral-700 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[11px] text-slate-500 dark:text-neutral-400 flex-1 min-w-[220px]">{footerHint}</span>
+          <span className="text-xs text-slate-500 dark:text-neutral-400 flex-1 min-w-[220px]">{footerHint}</span>
           <div className="flex items-center gap-2">
             <button type="button" disabled={busy} onClick={onClose} className="text-xs px-3 py-2 disabled:opacity-40 cursor-pointer">取消</button>
             {!plan ? (

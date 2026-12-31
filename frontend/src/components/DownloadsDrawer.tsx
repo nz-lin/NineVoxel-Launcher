@@ -143,7 +143,7 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={onClearCompleted}
-              className="text-[11px] text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
+              className="text-xs text-slate-500 dark:text-neutral-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
             >
               清理已结束的任务
             </button>
@@ -161,7 +161,7 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
           <InstanceInstallationTasks instances={instances} onCancel={onCancelInstall} />
           {runtimeInstallProgress && runtimeInstallProgress.phase !== 'idle' && (
             <section aria-label="Java 运行时安装" className="space-y-2">
-              <h3 className="text-[11px] font-semibold text-slate-600 dark:text-neutral-400">Java 运行时</h3>
+              <h3 className="text-xs font-semibold text-slate-600 dark:text-neutral-400">Java 运行时</h3>
               <article className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-neutral-800 dark:bg-neutral-950/60 space-y-2">
                 <h4 className="text-xs font-semibold text-slate-900 dark:text-neutral-100">Java 运行时安装</h4>
                 <p className="text-xs text-slate-700 dark:text-neutral-300">
@@ -175,7 +175,7 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
                   <progress aria-label="Java 归档下载进度" className="block w-full h-1.5 accent-emerald-500" max={100} value={Math.max(0, Math.min(100, Math.floor(runtimeInstallProgress.progress * 100)))} />
                 )}
                 {runtimeInstallProgress.phase === 'committing' && (
-                  <p className="text-[11px] text-slate-500 dark:text-neutral-400">正在完成，无法取消</p>
+                  <p className="text-xs text-slate-500 dark:text-neutral-400">正在完成，无法取消</p>
                 )}
                 {runtimeInstallProgress.phase === 'downloading' && onCancelRuntimeInstall && (
                   <div className="flex items-center justify-end">
@@ -183,28 +183,28 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
                       type="button"
                       disabled={cancellingRuntimeTaskId === runtimeInstallProgress.taskId || runtimeInstallProgress.taskId.trim() === ''}
                       onClick={() => handleCancelRuntimeInstall(runtimeInstallProgress.taskId)}
-                      className="px-2.5 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-2.5 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {cancellingRuntimeTaskId === runtimeInstallProgress.taskId ? '正在取消…' : '取消下载'}
                     </button>
                   </div>
                 )}
                 {runtimeInstallProgress.phase === 'failed' && runtimeInstallProgress.errorCode && (
-                  <p className="text-[11px] break-words text-rose-700 dark:text-rose-300">安装未完成，请查看日志了解详情。</p>
+                  <p className="text-xs break-words text-rose-700 dark:text-rose-300">安装未完成，请查看日志了解详情。</p>
                 )}
               </article>
             </section>
           )}
           <section aria-label="文件下载" className="space-y-2">
-            <h3 className="text-[11px] font-semibold text-slate-600 dark:text-neutral-400">文件下载</h3>
+            <h3 className="text-xs font-semibold text-slate-600 dark:text-neutral-400">文件下载</h3>
             {tasks.map((task) => (
               <article key={task.id} aria-label={`${task.name} · 文件下载`} className="p-3.5 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 space-y-2.5 shadow-xs">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h4 className="text-xs font-semibold text-slate-900 dark:text-neutral-200 truncate">{task.name}</h4>
-                    <p className="text-[11px] text-slate-600 dark:text-neutral-400 mt-0.5">{downloadStageLabel(task.rawState)}</p>
+                    <p className="text-xs text-slate-600 dark:text-neutral-400 mt-0.5">{downloadStageLabel(task.rawState)}</p>
                     {downloadSourceLabel(task.sourceProvider, task.sourceFallback) && (
-                      <p className="text-[10px] text-slate-500 dark:text-neutral-400 mt-0.5">{downloadSourceLabel(task.sourceProvider, task.sourceFallback)}</p>
+                      <p className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{downloadSourceLabel(task.sourceProvider, task.sourceFallback)}</p>
                     )}
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -216,7 +216,7 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
                 {task.downloadProgress != null && (
                   <progress aria-label="下载文件进度" className="block w-full h-1.5 accent-emerald-500" max={100} value={task.downloadProgress} />
                 )}
-                <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-neutral-400">
+                <div className="flex items-center justify-between gap-2 text-xs font-mono text-slate-600 dark:text-neutral-400">
                   <div className="flex flex-wrap gap-x-2">
                     {task.totalBytes > 0 && <span>下载文件 {formatBytes(task.downloadedBytes)} / {formatBytes(task.totalBytes)}</span>}
                     {task.totalBytes <= 0 && task.downloadedBytes > 0 && <span>已下载 {formatBytes(task.downloadedBytes)}（总大小未知）</span>}
@@ -224,14 +224,14 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
                   </div>
                   {task.rawState === 'downloading' && <span>{task.speed || '—'}</span>}
                 </div>
-                {task.errorMessage && <p className="text-[11px] break-words text-rose-700 dark:text-rose-300">{task.errorMessage}</p>}
+                {task.errorMessage && <p className="text-xs break-words text-rose-700 dark:text-rose-300">{task.errorMessage}</p>}
               </article>
             ))}
             {tasks.length === 0 && <p className="text-xs py-3 text-slate-600 dark:text-neutral-400">暂无文件下载记录</p>}
           </section>
         </div>
 
-        <div className="p-3 border-t border-slate-200 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950/70 text-[11px] text-slate-600 dark:text-neutral-400 flex items-center justify-between">
+        <div className="p-3 border-t border-slate-200 dark:border-neutral-700 bg-slate-50 dark:bg-neutral-950/70 text-xs text-slate-600 dark:text-neutral-400 flex items-center justify-between">
           <span>
             下载未结束 {tasks.filter((task) => !terminalDownloadStates.has(task.rawState ?? '')).length} 项 · 共 {tasks.length} 项
           </span>

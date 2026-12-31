@@ -390,7 +390,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                 }))}
               />
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-neutral-400">仅切换内容安装目标，不改变首页启动的实例</span>
+            <span className="text-xs text-slate-500 dark:text-neutral-400">仅切换内容安装目标，不改变首页启动的实例</span>
           </div>
           <p className="text-xs text-slate-500 dark:text-neutral-400 mt-1.5 flex items-center gap-1.5 flex-wrap">
             <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400">
@@ -419,7 +419,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               >
                 <Icon className="w-3.5 h-3.5" />
                 <span>{tab.label}</span>
-                <span className="text-[10px] font-mono opacity-60 hidden sm:inline">{tab.hint}</span>
+                <span className="text-[11px] font-mono opacity-60 hidden sm:inline">{tab.hint}</span>
               </button>
             );
           })}
@@ -431,7 +431,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <div>
             <p className="font-bold">目标实例是原版，无法直接安装模组</p>
-            <p className="text-[11px] mt-0.5 opacity-90">
+            <p className="text-xs mt-0.5 opacity-90">
               仍可浏览下方兼容 {targetInstance.mcVersion} 的 Modrinth 模组；安装前请先到「版本实例 → 管理版本配置 → 加载器」为「{targetInstance.name}」安装 Fabric、Quilt、Forge 或 NeoForge。
             </p>
           </div>
@@ -495,7 +495,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               </button>
             ))}
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-neutral-400">
+          <span className="text-xs text-slate-500 dark:text-neutral-400">
             {searching ? `正在查询 Modrinth 的${KIND_NOUN[kind]}…` : `共 ${formatCompact(totalHits)} 个匹配结果 · 当前为${activeTab.label}`}
           </span>
         </div>
@@ -573,10 +573,10 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                           <h3 className="text-xs font-bold text-slate-900 dark:text-neutral-100 truncate group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors" title={hit.title}>
                             {hit.title}
                           </h3>
-                          <div className="text-[11px] text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 mt-0.5 min-w-0">
+                          <div className="text-xs text-slate-500 dark:text-neutral-400 flex items-center gap-1.5 mt-0.5 min-w-0">
                             <span className="truncate">作者: {hit.author || '未知'}</span>
                             <span>·</span>
-                            <span className="capitalize text-slate-500 dark:text-neutral-400 font-mono text-[10px]">Modrinth</span>
+                            <span className="capitalize text-slate-500 dark:text-neutral-400 font-mono text-[11px]">Modrinth</span>
                           </div>
                         </div>
                       </div>
@@ -598,7 +598,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                       {hit.description || '该项目暂无简介。'}
                     </p>
 
-                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px]">
                       <span className="bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-400 px-1.5 py-0.5 rounded font-mono">
                         下载量: {formatCompact(hit.downloads)}
                       </span>
@@ -624,12 +624,12 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                       ))}
                     </div>
                     {!hit.compatible && hit.compatibilityNote && (
-                      <p className="mt-2 text-[10px] text-amber-700 dark:text-amber-400 leading-relaxed">{hit.compatibilityNote}</p>
+                      <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed">{hit.compatibilityNote}</p>
                     )}
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 dark:border-neutral-800/60 flex items-center justify-between gap-2">
-                    <span className="text-[11px] text-slate-500 dark:text-neutral-400">
+                    <span className="text-xs text-slate-500 dark:text-neutral-400">
                       优先正式版 · 装前预览依赖
                     </span>
 
@@ -705,7 +705,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
         </div>
       ) : null}
 
-      <p className="text-[10px] text-slate-400 dark:text-neutral-400 leading-relaxed">
+      <p className="text-[11px] text-slate-400 dark:text-neutral-400 leading-relaxed">
         目录与文件由 Modrinth 提供。下载与依赖处理在本地进行，所有必需依赖会先校验文件完整性后一并安装；可选依赖与内嵌依赖不会自动安装。
         删除内容会先移入实例回收站，不会直接永久删除。
       </p>
@@ -739,7 +739,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700">
                 <p className="font-bold text-sm text-slate-900 dark:text-neutral-100">{installPreview.hit.title}</p>
                 
-                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1.5">
+                <p className="text-xs text-emerald-700 dark:text-emerald-400 mt-1.5">
                   版本策略：优先最新正式版；无正式版时取最新可用版本。
                 </p>
               </div>
@@ -749,7 +749,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
               ) : installPreview.error ? (
                 <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 space-y-2">
                   <p className="font-semibold">无法准备安装内容</p>
-                  <p className="text-[11px]">{installPreview.error}</p>
+                  <p className="text-xs">{installPreview.error}</p>
                   <button
                     type="button"
                     onClick={() => void openInstallPreview(installPreview.hit)}
@@ -768,7 +768,7 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                   {(installPreview.plan.conflict?.length ?? 0) > 0 && (
                     <div role="alert" className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 space-y-1">
                       {installPreview.plan.conflict?.map((item) => (
-                        <p key={`${item.projectId}:${item.requiredVersionId}`} className="text-[11px]">{item.reason || '该内容存在版本冲突'}</p>
+                        <p key={`${item.projectId}:${item.requiredVersionId}`} className="text-xs">{item.reason || '该内容存在版本冲突'}</p>
                       ))}
                     </div>
                   )}
@@ -780,19 +780,19 @@ export const ModsHubView: React.FC<ModsHubViewProps> = ({ currentInstance, insta
                     { title: '可选依赖（本次不自动安装）', items: installPreview.plan.optional, badgeTone: 'bg-amber-500/10 text-amber-700 dark:text-amber-300' },
                   ].map((section) => section.items.length > 0 && (
                     <div key={section.title} className="space-y-1.5">
-                      <p className="text-[11px] font-bold text-slate-600 dark:text-neutral-400">{section.title}（{section.items.length}）</p>
+                      <p className="text-xs font-bold text-slate-600 dark:text-neutral-400">{section.title}（{section.items.length}）</p>
                       <ul className="rounded-xl border border-slate-200 dark:border-neutral-700 divide-y divide-slate-100 dark:divide-neutral-800/80 max-h-40 overflow-y-auto">
                         {section.items.map((item) => (
                           <li key={`${section.title}:${item.projectId}:${item.versionId}`} className="px-3 py-2 flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="font-medium text-slate-800 dark:text-neutral-200 truncate font-mono text-[11px]">
+                              <p className="font-medium text-slate-800 dark:text-neutral-200 truncate font-mono text-xs">
                                 {item.versionNumber || '未知版本'}
                               </p>
                               {item.fileName && (
-                                <p className="text-[10px] text-slate-500 dark:text-neutral-400 truncate">{item.fileName}</p>
+                                <p className="text-[11px] text-slate-500 dark:text-neutral-400 truncate">{item.fileName}</p>
                               )}
                             </div>
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0 ${section.badgeTone}`}>
+                            <span className={`px-1.5 py-0.5 rounded text-[11px] font-semibold shrink-0 ${section.badgeTone}`}>
                               {item.projectId === installPreview.hit.projectId
                                 ? '所选内容'
                                 : item.dependencyType === 'required'

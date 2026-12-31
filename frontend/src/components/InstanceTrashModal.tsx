@@ -137,14 +137,14 @@ export const InstanceTrashModal: React.FC<InstanceTrashModalProps> = ({ isOpen, 
                             <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100 truncate">
                               {item.name || '无法识别的实例'}
                             </h3>
-                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500 dark:text-neutral-400">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-neutral-400">
                               {item.mcVersion && <span>MC {item.mcVersion}</span>}
                               {item.loader && <span className="font-mono uppercase">{item.loader}</span>}
                               <span className="inline-flex items-center gap-1"><HardDrive className="w-3 h-3" />{formatBytes(item.sizeBytes)}</span>
                               <span>{formatDeletedAt(item.deletedAtMs)}</span>
                             </div>
                             {item.errorMessage && (
-                              <p className="mt-2 text-[11px] text-amber-700 dark:text-amber-400">{item.errorMessage}</p>
+                              <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">{item.errorMessage}</p>
                             )}
                           </div>
                         </div>

@@ -14,7 +14,7 @@ export const RuntimeInstallProgressView: React.FC<{
 }> = ({ progress, onCancel, cancelling = false, cancelAriaLabel }) => {
   if (progress.phase === 'failed') {
     return (
-      <div className="text-[11px] text-red-600 dark:text-red-400 flex items-center gap-1.5">
+      <div className="text-xs text-red-600 dark:text-red-400 flex items-center gap-1.5">
         <AlertCircle className="w-3.5 h-3.5 shrink-0" />
         <span>安装失败{progress.errorCode ? `（${progress.errorCode}）` : ''}</span>
       </div>
@@ -22,7 +22,7 @@ export const RuntimeInstallProgressView: React.FC<{
   }
   if (progress.phase === 'cancelled') {
     return (
-      <div className="text-[11px] text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+      <div className="text-xs text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
         <CircleX className="w-3.5 h-3.5 shrink-0" />
         <span>已取消下载 Java 运行时</span>
       </div>
@@ -30,7 +30,7 @@ export const RuntimeInstallProgressView: React.FC<{
   }
   return (
     <>
-      <div className="flex items-center justify-between text-[11px] mb-1.5">
+      <div className="flex items-center justify-between text-xs mb-1.5">
         <span className="text-slate-700 dark:text-neutral-300 font-semibold">
           {progress.phase === 'completed'
             ? '安装完成'
@@ -49,7 +49,7 @@ export const RuntimeInstallProgressView: React.FC<{
         />
       </div>
       {progress.phase === 'committing' ? (
-        <div className="mt-1.5 text-[11px] text-slate-500 dark:text-neutral-400">正在完成，无法取消</div>
+        <div className="mt-1.5 text-xs text-slate-500 dark:text-neutral-400">正在完成，无法取消</div>
       ) : progress.phase === 'downloading' && onCancel ? (
         <div className="mt-1.5 flex items-center justify-end">
           <button
@@ -57,7 +57,7 @@ export const RuntimeInstallProgressView: React.FC<{
             disabled={cancelling || progress.taskId.trim() === ''}
             onClick={() => onCancel(progress.taskId)}
             aria-label={cancelAriaLabel}
-            className="px-2.5 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold text-[11px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-2.5 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-700 dark:text-rose-300 font-semibold text-xs transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {cancelling ? '正在取消…' : '取消下载'}
           </button>
@@ -102,14 +102,14 @@ export const BindJavaModal: React.FC<BindJavaModalProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <p className="text-[11px] text-slate-500 dark:text-neutral-400 leading-relaxed">
+        <p className="text-xs text-slate-500 dark:text-neutral-400 leading-relaxed">
           外部 Java 不会被自动发现（不读 JAVA_HOME、不扫 PATH）。每次选择都会新增一条独立绑定，不会替换之前添加的版本；只记录位置、不复制文件。
         </p>
-        <p className="text-[11px] text-slate-600 dark:text-neutral-400">
+        <p className="text-xs text-slate-600 dark:text-neutral-400">
           当前已手动绑定 {localCount} 个本机 Java；可继续添加其他版本。
         </p>
         {message ? (
-          <div className={`font-mono text-[11px] leading-relaxed whitespace-pre-wrap ${message.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+          <div className={`font-mono text-xs leading-relaxed whitespace-pre-wrap ${message.ok ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
             {message.text}
           </div>
         ) : null}
@@ -200,7 +200,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
         ) : null}
 
         <div className="space-y-3">
-          <p className="text-[10px] text-slate-500 dark:text-neutral-400">
+          <p className="text-[11px] text-slate-500 dark:text-neutral-400">
             Java 由 Azul Zulu 提供；下拉列表为当前可下载的版本。
           </p>
           <div>
@@ -208,12 +208,12 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
               Java 版本
             </label>
             {versionsLoading ? (
-              <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-[11px] text-slate-500 dark:text-neutral-400">
+              <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-slate-100 dark:bg-neutral-950 border border-slate-200 dark:border-neutral-700 text-xs text-slate-500 dark:text-neutral-400">
                 <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-500 dark:text-emerald-400" />
                 <span>正在获取 Java 版本列表…</span>
               </div>
             ) : versionsError ? (
-              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-[11px] text-red-600 dark:text-red-400 space-y-2">
+              <div className="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 space-y-2">
                 <div>获取 Java 版本失败：{versionsError}</div>
                 <button type="button" onClick={onRetryVersions} className="px-2.5 py-1 rounded bg-red-500/15 hover:bg-red-500/25 font-semibold transition-colors cursor-pointer">
                   重试
@@ -239,10 +239,10 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
                   ))}
                 </select>
                 {javaVersions.length === 0 && (
-                  <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-400">未获取到可用的 Java 版本。</p>
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-neutral-400">未获取到可用的 Java 版本。</p>
                 )}
                 {javaVersions.length > 0 && (
-                  <p className="mt-1 text-[10px] text-slate-500 dark:text-neutral-400">
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-neutral-400">
                     {runtimesMajorVersions.includes(selectedMajor)
                       ? '该版本已安装，下载时会更新到该来源的最新版本。'
                       : '该版本尚未安装。'}
@@ -252,7 +252,7 @@ export const DownloadJavaModal: React.FC<DownloadJavaModalProps> = ({
             )}
           </div>
 
-          <label className="flex items-start gap-2 text-[11px] text-slate-600 dark:text-neutral-400 cursor-pointer">
+          <label className="flex items-start gap-2 text-xs text-slate-600 dark:text-neutral-400 cursor-pointer">
             <input
               type="checkbox"
               checked={licenseAccepted}

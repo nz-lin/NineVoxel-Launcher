@@ -95,7 +95,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">分组管理</h2>
-              <p className="text-[11px] text-slate-500 dark:text-neutral-400">创建分组、查看实例数量、删除前迁移实例</p>
+              <p className="text-xs text-slate-500 dark:text-neutral-400">创建分组、查看实例数量、删除前迁移实例</p>
             </div>
           </div>
           <button
@@ -137,12 +137,12 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-semibold text-slate-800 dark:text-neutral-200 truncate">{group.name}</span>
                     {group.isDefault && (
-                      <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">
                         默认分组
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-neutral-400">{group.instanceCount} 个实例</span>
+                  <span className="text-xs text-slate-500 dark:text-neutral-400">{group.instanceCount} 个实例</span>
                 </div>
                 <button
                   type="button"
@@ -165,7 +165,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
               </div>
               {deleteTarget.instanceCount > 0 ? (
                 <>
-                  <p className="text-[11px] text-slate-600 dark:text-neutral-400">
+                  <p className="text-xs text-slate-600 dark:text-neutral-400">
                     该分组内还有 {deleteTarget.instanceCount} 个实例，需先选择目标分组，确认后会自动迁移。
                   </p>
                   <AppSelect
@@ -177,7 +177,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
                   />
                 </>
               ) : (
-                <p className="text-[11px] text-slate-600 dark:text-neutral-400">该分组为空，确认后直接删除。</p>
+                <p className="text-xs text-slate-600 dark:text-neutral-400">该分组为空，确认后直接删除。</p>
               )}
               <div className="flex justify-end gap-2">
                 <button
@@ -200,7 +200,7 @@ export const GroupManagerModal: React.FC<GroupManagerModalProps> = ({
           )}
 
           {error && (
-            <div className="text-[11px] text-red-600 dark:text-red-400 flex items-center gap-1.5">
+            <div className="text-xs text-red-600 dark:text-red-400 flex items-center gap-1.5">
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
               {error}
             </div>

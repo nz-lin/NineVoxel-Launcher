@@ -16,7 +16,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
           <Palette className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">主题</h2>
-            <p className="text-[11px] text-slate-500 dark:text-neutral-400">选择深色或浅色主题</p>
+            <p className="text-xs text-slate-500 dark:text-neutral-400">选择深色或浅色主题</p>
           </div>
         </div>
 
@@ -46,7 +46,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
                   </div>
                   <div>
                     <div className="text-xs font-bold text-slate-900 dark:text-white">{item.title}</div>
-                    <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5">{item.desc}</div>
+                    <div className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{item.desc}</div>
                   </div>
                 </div>
                 {active && (
@@ -65,7 +65,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
           <LayoutDashboard className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">设置导航布局</h2>
-            <p className="text-[11px] text-slate-500 dark:text-neutral-400">
+            <p className="text-xs text-slate-500 dark:text-neutral-400">
               切换全局设置分类的展示方式，选择后立即生效并自动保存
             </p>
           </div>
@@ -90,7 +90,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
               </div>
               <div>
                 <div className="text-xs font-bold text-slate-900 dark:text-white">顶部页签（默认）</div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5 leading-relaxed">
+                <div className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5 leading-relaxed">
                   五个分类横排在页面顶部，点选切换、横向扫读直观
                 </div>
               </div>
@@ -116,7 +116,7 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
               </div>
               <div>
                 <div className="text-xs font-bold text-slate-900 dark:text-white">左侧二级菜单</div>
-                <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-0.5 leading-relaxed">
+                <div className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5 leading-relaxed">
                   左侧竖排子菜单并附分类说明，切换后停留在当前分类，可随时回到此处换回
                 </div>
               </div>

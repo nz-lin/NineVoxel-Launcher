@@ -63,7 +63,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             </div>
           </div>
           <span className="font-bold tracking-tight text-slate-900 dark:text-neutral-100 text-sm">Ninevoxel</span>
-          <span className="text-slate-400 dark:text-neutral-400 font-mono text-[11px]">
+          <span className="text-slate-400 dark:text-neutral-400 font-mono text-xs">
             {/* 版本号来自后端 AppService.Snapshot()；取不到时显示占位，不写死假版本。 */}
             {appVersion ? `v${appVersion}` : 'v—'}
           </span>
@@ -77,7 +77,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <span className="text-slate-900 dark:text-neutral-200 font-medium truncate max-w-[220px]">
             {currentInstance?.name ?? '尚无实例'}
           </span>
-          <span className="text-slate-500 dark:text-neutral-400 font-mono text-[11px] bg-slate-100 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 px-1.5 py-0.5 rounded">
+          <span className="text-slate-500 dark:text-neutral-400 font-mono text-xs bg-slate-100 dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 px-1.5 py-0.5 rounded">
             {currentInstance?.mcVersion ?? '—'}
           </span>
         </div>
@@ -86,7 +86,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       {/* Middle/Right Quick Indicators & Window Controls */}
       <div className="flex items-center gap-2">
         {/* System RAM info */}
-        <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-700/50 text-slate-600 dark:text-neutral-400 text-[11px]">
+        <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-700/50 text-slate-600 dark:text-neutral-400 text-xs">
           <Cpu className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
           <span>分配内存</span>
           <span className="text-slate-900 dark:text-neutral-200 font-mono font-medium">
@@ -101,7 +101,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
         {onOpenJavaManager && (
           <button
             onClick={onOpenJavaManager}
-            className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-700/50 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 text-slate-600 dark:text-neutral-300 transition-colors text-[11px] cursor-pointer [--wails-draggable:no-drag]"
+            className="hidden md:flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 dark:bg-neutral-900/60 border border-slate-200 dark:border-neutral-700/50 hover:bg-slate-200 dark:hover:bg-neutral-800/80 hover:text-slate-900 dark:hover:text-neutral-100 text-slate-600 dark:text-neutral-300 transition-colors text-xs cursor-pointer [--wails-draggable:no-drag]"
             title="管理 Java 运行环境"
           >
             <Coffee className="w-3.5 h-3.5 text-amber-500 dark:text-amber-400" />
@@ -122,7 +122,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <Download className="w-3.5 h-3.5" />
           <span>任务</span>
           {(activeTaskCount ?? activeDownloads.length) > 0 && (
-            <span className="font-mono text-[10px] bg-emerald-500 text-neutral-950 font-bold px-1 rounded-full">
+            <span className="font-mono text-[11px] bg-emerald-500 text-neutral-950 font-bold px-1 rounded-full">
               {activeTaskCount ?? activeDownloads.length}
             </span>
           )}

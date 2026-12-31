@@ -159,7 +159,7 @@ export const AppSelect: React.FC<AppSelectProps> = ({
                 <span className="min-w-0">
                   <span className="block truncate">{option.label}</span>
                   {option.hint && (
-                    <span className="block text-[10px] text-slate-500 dark:text-neutral-400 font-normal mt-0.5">
+                    <span className="block text-[11px] text-slate-500 dark:text-neutral-400 font-normal mt-0.5">
                       {option.hint}
                     </span>
                   )}

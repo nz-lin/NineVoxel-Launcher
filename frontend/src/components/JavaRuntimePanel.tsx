@@ -211,7 +211,7 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
           </div>
           <div className="min-w-0">
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">{isInline ? 'Java 运行时管理' : 'Java 管理'}</h2>
-            <p className="text-[11px] text-slate-500 dark:text-neutral-400 line-clamp-2">管理启动器安装的 Java，也可以添加电脑上已有的 Java。</p>
+            <p className="text-xs text-slate-500 dark:text-neutral-400 line-clamp-2">管理启动器安装的 Java，也可以添加电脑上已有的 Java。</p>
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -267,12 +267,12 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
           </div>
         )}
         {warnings.length > 0 && (
-          <ul className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-300 space-y-1">
+          <ul className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-300 space-y-1">
             {warnings.map((warning, index) => <li key={`${warning.code}-${index}`}>{warning.message}</li>)}
           </ul>
         )}
         {probedAtMs > 0 && (
-          <p className="text-[10px] text-slate-500 dark:text-neutral-400">最近探测：{new Date(probedAtMs).toLocaleString()}</p>
+          <p className="text-[11px] text-slate-500 dark:text-neutral-400">最近探测：{new Date(probedAtMs).toLocaleString()}</p>
         )}
         {loading && groupedMajors.length === 0 ? (
           <div className="p-8 rounded-xl bg-slate-50 dark:bg-neutral-950/60 border border-dashed border-slate-300 dark:border-neutral-700 flex flex-col items-center justify-center gap-2 text-center">
@@ -284,7 +284,7 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
             <Coffee className="w-8 h-8 text-slate-400 dark:text-neutral-400" />
             <div className="space-y-1">
               <div className="text-sm font-semibold text-slate-800 dark:text-neutral-200">{error ? 'Java 运行时读取失败' : '还没有可用的 Java 运行时'}</div>
-              <div className="text-[11px] text-slate-500 dark:text-neutral-400">
+              <div className="text-xs text-slate-500 dark:text-neutral-400">
                 {error ? '请检查上方错误信息后重试。' : '下载一个 Java 版本（由 Azul Zulu 提供），或绑定本机已安装的 Java。'}
               </div>
             </div>
@@ -301,23 +301,23 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30 flex items-center justify-center font-mono font-bold text-xs">J{major}</div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-neutral-100">Java {major} 运行时</h3>
-                  <span className="text-[10px] text-slate-500 dark:text-neutral-400">{groupRuntimes.length} 个</span>
+                  <span className="text-[11px] text-slate-500 dark:text-neutral-400">{groupRuntimes.length} 个</span>
                 </div>
                 {groupRuntimes.map((r) => (
                   <div key={r.id} className="p-3 rounded-lg bg-slate-50 dark:bg-neutral-950/60 border border-slate-200 dark:border-neutral-700 flex flex-wrap items-center justify-between gap-3 text-xs">
                     <div className="space-y-0.5 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-slate-800 dark:text-neutral-200">{r.vendor}</span>
-                        <span className="text-slate-500 dark:text-neutral-400 font-mono text-[11px]">v{r.versionString}</span>
-                        <span className="text-[10px] font-mono text-slate-600 dark:text-neutral-400 bg-slate-100 dark:bg-neutral-800 px-1 py-0.5 rounded">{r.architecture}</span>
+                        <span className="text-slate-500 dark:text-neutral-400 font-mono text-xs">v{r.versionString}</span>
+                        <span className="text-[11px] font-mono text-slate-600 dark:text-neutral-400 bg-slate-100 dark:bg-neutral-800 px-1 py-0.5 rounded">{r.architecture}</span>
                         {selectedRuntimeId === r.id && (
-                          <span className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">当前选用</span>
+                          <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-1.5 py-0.5 rounded">当前选用</span>
                         )}
                         {r.status === 'error' && (
-                          <span className="text-[10px] text-red-600 dark:text-red-400">{r.incompatibleReason ?? '与当前系统不兼容'}</span>
+                          <span className="text-[11px] text-red-600 dark:text-red-400">{r.incompatibleReason ?? '与当前系统不兼容'}</span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-neutral-400 font-mono truncate max-w-xl" title={r.binaryPath}>
+                      <div className="text-xs text-slate-500 dark:text-neutral-400 font-mono truncate max-w-xl" title={r.binaryPath}>
                         {r.binaryPath ? `文件位置：${r.binaryPath}` : r.isDownloadedByLauncher ? '由启动器安装' : '手动指定'}
                       </div>
                     </div>
@@ -350,7 +350,7 @@ export const JavaRuntimePanel: React.FC<JavaRuntimePanelComponentProps> = ({
                   </div>
                 ))}
                 {testResult && groupRuntimes.some((r) => r.id === testResult.id) && (
-                  <div className={`p-2.5 rounded-lg border font-mono text-[10px] whitespace-pre-wrap leading-tight ${testResult.success ? 'bg-emerald-950/20 dark:bg-neutral-900 border-emerald-500/30 text-emerald-700 dark:text-emerald-400' : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'}`}>
+                  <div className={`p-2.5 rounded-lg border font-mono text-[11px] whitespace-pre-wrap leading-tight ${testResult.success ? 'bg-emerald-950/20 dark:bg-neutral-900 border-emerald-500/30 text-emerald-700 dark:text-emerald-400' : 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'}`}>
                     {testResult.msg}
                   </div>
                 )}
