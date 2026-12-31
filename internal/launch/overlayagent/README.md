@@ -66,3 +66,6 @@ bash scripts/build-overlay-agent.sh
 - 输入屏蔽：LWJGL2（≤1.12.2）通过过滤 `Mouse/Keyboard.next()`；SDL3（26.3+）通过把 `SDLEventHandler` 的 `SDL_PollEvent` 调用重定向到 `SdlInputFilter`，覆盖层打开时丢弃键盘/文本/鼠标事件；GLFW（1.13–26.2）尚未拦截输入回调，点击仍可能同时传到游戏。
 - Minecraft 26.3 类文件为 Java 25（class 版本 69），内嵌 ASM 必须是 9.9.1 或更高版本，否则转换 `SDLEventHandler` 会报 `Unsupported class file major version 69`。
 - 改写仅发生在内存中的类字节码上，不改动磁盘上的游戏 Jar。
+## 第三方许可
+
+Jar 内嵌重定位后的 ASM 9.9.1（BSD-3-Clause），`scripts/build-overlay-agent.sh` 打包时会写入 `META-INF/LICENSE-ASM.txt`；完整声明见仓库根目录 `THIRD_PARTY_NOTICES.md`。

@@ -1,20 +1,14 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# NineVoxel Launcher 前端
 
-# Run and deploy your AI Studio app
+React 19 + TypeScript + Tailwind CSS 4 + Vite 的桌面端界面，由 Wails v3 内置资源服务器加载 `dist/` 产物。
 
-This contains everything you need to run your app locally.
+## 开发命令
 
-View your app in AI Studio: https://ai.studio/apps/51224afa-afcf-479a-a3c1-dce6129dfb8f
+```bash
+pnpm install --frozen-lockfile
+pnpm run lint   # tsc --noEmit
+pnpm test       # vitest run
+pnpm run build  # vite build
+```
 
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+TypeScript 绑定由 `wails3 generate bindings -clean=true -ts -i` 生成到 `frontend/bindings/`，属于忽略目录，不提交到仓库。完整开发说明见仓库根目录 `README.md`。
