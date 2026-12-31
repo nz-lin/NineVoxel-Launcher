@@ -6,7 +6,7 @@ import (
 )
 
 // TestModernWindowArgumentsUseGlobalResolutionInTemplate 验证 1.13+ 的规则模板
-// 直接使用全局宽高（与 HMCL/PCL 相同），不再先展开为默认值再删掉重加。
+// 直接使用全局宽高，不再先展开为默认值再删掉重加。
 func TestModernWindowArgumentsUseGlobalResolutionInTemplate(t *testing.T) {
 	root := t.TempDir()
 	id := "1.15.2"

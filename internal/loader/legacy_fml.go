@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-// legacyFMLBaseURL 是旧版 Forge 1.5.2 FML 兼容运行库的下载归档。
-// Forge 1.5.2 的 FML 会从游戏目录 lib/ 加载这些固定文件，而不是从核心
-// classpath 的 libraries/ 查找；清单按公开的旧版运行库文件名与 SHA-1 固定。
+// legacyFMLBaseURL 是社区维护的旧版 FML 运行库归档。Forge 1.5.2 的 FML 会从
+// 游戏目录 lib/ 加载这些固定文件，而不是从核心 classpath 的 libraries/ 查找；
+// 清单按通用启动器使用的文件名与 SHA-1 固定。
 // 可通过环境变量 NINEVOXEL_LEGACY_FML_BASE_URL 指向自建或备用镜像。
 const legacyFMLBaseURL = "https://files.prismlauncher.org/fmllibs/"
 
