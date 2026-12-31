@@ -659,6 +659,55 @@ final class OverlayRuntime {
         return latest;
     }
 
+    /** 日志行级别标签：匹配 `[线程/LEVEL]` 与 `[LEVEL]` 两种 log4j 前缀写法。 */
+    private static final Pattern GAME_LOG_LEVEL_PATTERN = Pattern.compile(
+            "\\[(?:[^\\[\\]\\r\\n]*/)?(TRACE|DEBUG|INFO|WARN|ERROR|FATAL)\\]");
+
+    /** 只解析行首前缀，避免消息正文里的方括号被误判成级别标签。 */
+    private static final int GAME_LOG_LEVEL_PREFIX_LIMIT = 160;
+
+    /**
+     * 解析 Minecraft 日志行前缀中的级别标签；识别不到返回空串。
+     *
+     * <p>Minecraft 的 log4j 默认把 INFO/WARN/ERROR/FATAL 全部写到 stdout，行格式是
+     * {@code [12:34:56] [Render thread/ERROR]: ...}，级别和线程名共用一对方括号，
+     * 因此不能按 {@code [ERROR]} 整段匹配。TRACE 归入 DEBUG 展示。</p>
+     */
+    static String gameLogLevel(String line) {
+        if (line == null || line.length() == 0) {
+            return "";
+        }
+        Matcher matcher = GAME_LOG_LEVEL_PATTERN.matcher(line);
+        if (matcher.find() && matcher.start() < GAME_LOG_LEVEL_PREFIX_LIMIT) {
+            String level = matcher.group(1);
+            if ("TRACE".equals(level)) {
+                return "DEBUG";
+            }
+            return level;
+        }
+        return "";
+    }
+
+    /**
+     * 判断日志行是否属于当前级别筛选：0 全部、1 INFO、2 WARN、3 ERROR（含 FATAL）。
+     *
+     * <p>级别优先取日志行自身的标签；没有标签的行（堆栈续行等）在筛选时不计入
+     * INFO/WARN/ERROR，避免把异常堆栈误当成普通信息。</p>
+     */
+    private static boolean matchesLogFilter(String line, int filter) {
+        if (filter <= 0) {
+            return true;
+        }
+        String level = gameLogLevel(line);
+        if (filter == 1) {
+            return "INFO".equals(level);
+        }
+        if (filter == 2) {
+            return "WARN".equals(level);
+        }
+        return "ERROR".equals(level) || "FATAL".equals(level);
+    }
+
     private static void reloadLogFile(boolean resetFollow) {
         if (modalFile == null || !modalFile.isFile()) {
             modalLines.clear();
@@ -667,10 +716,9 @@ final class OverlayRuntime {
         List<String> raw = readLogLines(modalFile, !modalCrash, LOG_MAX_LINES);
         modalLines.clear();
         if (!modalCrash && modalFilter > 0) {
-            String tag = modalFilter == 1 ? "[INFO]" : modalFilter == 2 ? "[WARN]" : "[ERROR]";
             for (int i = 0; i < raw.size(); i++) {
                 String line = raw.get(i);
-                if (line.contains(tag) || (modalFilter == 3 && line.contains("[FATAL]"))) {
+                if (matchesLogFilter(line, modalFilter)) {
                     modalLines.add(line);
                 }
             }
