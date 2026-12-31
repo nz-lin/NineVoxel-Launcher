@@ -205,6 +205,9 @@ func Options(in Bootstrap) application.Options {
 	in.Services = append(in.Services, loader.NewWailsService())
 	in.Services = append(in.Services, content.NewWailsService())
 	in.Services = append(in.Services, instance.NewWailsService())
+	// 内容子系统的实例可写检查由装配层注入启动子系统的活跃查询，
+	// 避免 internal/content 直接依赖 internal/launch。
+	content.SetInstanceActivity(content.ActivityFunc(launch.InstanceActiveState))
 
 	// 账号子系统与启动链路的唯一衔接点：把「账号 id → 启动身份」的解析器注入
 	// internal/launch。注入必须在任何启动发生之前完成；解析器本身是只读的，

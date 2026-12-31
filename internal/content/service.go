@@ -17,7 +17,6 @@ import (
 	"example.com/ninevoxel/launcher/internal/buildinfo"
 	"example.com/ninevoxel/launcher/internal/fsutil"
 	"example.com/ninevoxel/launcher/internal/httpclient"
-	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
 
@@ -56,19 +55,9 @@ type Service struct {
 	writeLocks *keyedMutexSet
 	gates      *keyedMutexSet
 
-	// 内容安装任务（可观察、取消、重试）。
-	tasksMu     sync.Mutex
-	tasks       map[string]*ContentTask
-	taskOrder   []string
-	taskCancels map[string]context.CancelFunc
-	taskDone    map[string]chan struct{}
-	taskSeq     uint64
-	// taskEventSeq 是任务状态事件的全局单调序号（受 tasksMu 保护）。
-	taskEventSeq int64
-	// taskWG 跟踪后台内容任务，退出时等待它们响应取消并完成清理。
-	taskWG sync.WaitGroup
-	// closing 为 true 后不再接受新任务。
-	closing bool
+	// taskRegistry 聚合内容安装任务（可观察、取消、重试）的状态；
+	// 字段通过匿名嵌入提升，保持既有方法访问方式不变。
+	taskRegistry
 
 	// 搜索网络缓存与取消控制。
 	searchMu     sync.Mutex
@@ -105,45 +94,6 @@ type identifiedVersion struct {
 	VersionNumber string
 	Loaders       []string
 	GameVersions  []string
-}
-
-// keyedMutexSet 是按字符串键互斥的进程内锁表。
-type keyedMutexSet struct {
-	mu    sync.Mutex
-	locks map[string]*keyedMutexEntry
-}
-
-type keyedMutexEntry struct {
-	mu   sync.Mutex
-	refs int
-}
-
-func newKeyedMutexSet() *keyedMutexSet {
-	return &keyedMutexSet{locks: map[string]*keyedMutexEntry{}}
-}
-
-func (k *keyedMutexSet) lock(key string) func() {
-	k.mu.Lock()
-	if k.locks == nil {
-		k.locks = map[string]*keyedMutexEntry{}
-	}
-	entry, ok := k.locks[key]
-	if !ok {
-		entry = &keyedMutexEntry{}
-		k.locks[key] = entry
-	}
-	entry.refs++
-	k.mu.Unlock()
-	entry.mu.Lock()
-	return func() {
-		entry.mu.Unlock()
-		k.mu.Lock()
-		entry.refs--
-		if entry.refs == 0 {
-			delete(k.locks, key)
-		}
-		k.mu.Unlock()
-	}
 }
 
 func (s *Service) ensureRuntimeStateLocked() {
@@ -188,17 +138,6 @@ func (s *Service) lockInstanceWrite(instanceID string) (func(), error) {
 		return nil, err
 	}
 	return unlock, nil
-}
-
-// instanceActivity 抽成变量便于测试注入「运行中」状态。
-var instanceActivity = launch.InstanceActiveState
-
-// CheckInstanceMutable 检查实例是否允许写入；运行或正在启动/退出时拒绝。
-func CheckInstanceMutable(instanceID string) error {
-	if _, active := instanceActivity(instanceID); active {
-		return launch.ErrInstanceRunning
-	}
-	return nil
 }
 
 // newService 构造可注入依赖的服务，供测试与装配使用。
