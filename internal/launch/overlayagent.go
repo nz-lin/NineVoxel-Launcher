@@ -9,8 +9,9 @@
 //   - 不依赖任何加载器，原版实例同样生效；不修改游戏 jar 或磁盘上的类文件；
 //   - 是否注入由设置项 `launch.inGameOverlay`（默认开启）控制。
 //
-// 暂不适配 Minecraft 26.4+（默认 Vulkan 呈现，不经过上述 OpenGL 呈现钩子；
-// 钩子不触发时覆盖层静默不显示，不影响游戏启动）。
+//   - Minecraft 26.4+ 默认走 RenderPearl（Vulkan/DXGI 呈现链），此时改为在
+//     `GameRenderer.render()` 返回前插入钩子，通过 RenderPearl API 在帧末合成覆盖层；
+//   - 钩子不触发时覆盖层静默不显示，不影响游戏启动。
 package launch
 
 import (

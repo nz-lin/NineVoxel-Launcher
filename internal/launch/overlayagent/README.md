@@ -7,7 +7,8 @@
 | 路径 | 作用 |
 | --- | --- |
 | `src/com/ninezhou/ninevoxel/overlay/OverlayAgent.java` | Agent 入口（`premain`），注册类转换器 |
-| `OverlayTransformer.java` | ASM 改写：在 `GLFW.glfwSwapBuffers(J)V`（GLFW）、`SDLVideo.SDL_GL_SwapWindow(J)Z`（SDL3）、`Display.swapBuffers()V`（LWJGL2）入口插入 `AgentHooks` 调用；包装 LWJGL2 `Mouse.next/getDX/getDY` 与 `Keyboard.next` 做输入过滤 |
+| `OverlayTransformer.java` | ASM 改写：在 `GLFW.glfwSwapBuffers(J)V`（GLFW）、`SDLVideo.SDL_GL_SwapWindow(J)Z`（SDL3）、`Display.swapBuffers()V`（LWJGL2）入口插入 `AgentHooks` 调用；检测到 RenderPearl（26.4+）时改为在 `GameRenderer.render()V` 返回前插入帧末钩子；包装 LWJGL2 `Mouse.next/getDX/getDY` 与 `Keyboard.next` 做输入过滤 |
+| `RenderPearlBackend.java` | RenderPearl（Vulkan）后端：反射调用 RenderPearl 设备 API，在 `mainRenderTarget` 的颜色附件上打开 RenderPass 绘制覆盖层，复用字体图集与 SDL3 输入逻辑 |
 | `AgentHooks.java` | 静态钩子（`onGlfwSwapBuffers` / `onSdlSwapWindow` / `onLegacySwapBuffers`），异常全部吞掉，转入 `OverlayRuntime.onFrame` |
 | `OverlayRuntime.java` | 每帧驱动：热键开关、帧时间/FPS/1% Low 采样、堆内存与 GC 统计、实例信息与日志/截图/崩溃报告读取、快捷操作 |
 | `OverlayHotkey.java` | 快捷键解析与校验（`Shift+Tab`、`Ctrl+Alt+O` 等），由启动器设置传入 |
@@ -59,7 +60,7 @@ bash scripts/build-overlay-agent.sh
 
 ## 已知边界
 
-- 仅支持 OpenGL 呈现路径：Minecraft 1.13–26.2 经 `GLFW.glfwSwapBuffers` 呈现，26.3+ 的 OpenGL 后端改经 `SDLVideo.SDL_GL_SwapWindow`（窗口系统从 GLFW 换成 SDL3）；26.4+ 默认 Vulkan 呈现，不经过这些钩子，覆盖层静默不显示，不影响游戏启动。若某个版本/加载器绕开了上述呈现点，同样不会显示。
+- 呈现路径：Minecraft 1.13–26.2 OpenGL 经 `GLFW.glfwSwapBuffers`，26.3 的 OpenGL 后端经 `SDLVideo.SDL_GL_SwapWindow`（窗口系统从 GLFW 换成 SDL3），26.4+ 默认的 RenderPearl 后端经 `GameRenderer.render()` 返回前的帧末钩子 + RenderPearl API 绘制。若某个版本/加载器绕开了上述呈现点，则不会显示。
 - 字体图集依赖 `java.desktop`（`javax.imageio`）。若精简 JRE 缺少该模块，覆盖层会打印 `font atlas unavailable` 并自禁用，不影响游戏。
 - 启动器设置中的「游戏内覆盖」提供启用开关与快捷键修改；两个 HUD 的开关/位置/字段、面板透明度与缩放会在修改时立即写入数据根下的 `overlay-settings.properties`（路径由启动器通过 `-Dninevoxel.overlay.config` 传入），下次启动游戏自动恢复；未传入路径时退回用户主目录 `.ninevoxel-launcher/overlay-settings.properties`。
 - 输入屏蔽：LWJGL2（≤1.12.2）通过过滤 `Mouse/Keyboard.next()`；SDL3（26.3+）通过把 `SDLEventHandler` 的 `SDL_PollEvent` 调用重定向到 `SdlInputFilter`，覆盖层打开时丢弃键盘/文本/鼠标事件；GLFW（1.13–26.2）尚未拦截输入回调，点击仍可能同时传到游戏。

@@ -1177,7 +1177,7 @@ final class OverlayUi {
         drawKeyValueRow(p, x, rowY + 28f, w, "窗口后端", d.backendLabel);
         drawKeyValueRow(p, x, rowY + 56f, w, "GPU", d.gpu);
         drawKeyValueRow(p, x, rowY + 84f, w, "注入方式", "javaagent · 内存字节码改写");
-        p.text(x + 14f, y + h - 18f, 9.5f, DIM_R, DIM_G, DIM_B, 0.9f, "OpenGL 帧末绘制，不依赖 Forge / Fabric");
+        p.text(x + 14f, y + h - 18f, 9.5f, DIM_R, DIM_G, DIM_B, 0.9f, "帧末合成绘制，不依赖 Forge / Fabric");
     }
 
     private static void drawKeyValueRow(Painter p, float x, float y, float w, String key, String value) {
@@ -1367,7 +1367,7 @@ final class OverlayUi {
         drawTag(p, x + 62f + p.textWidth(title, 15f) + 10f, y + 13f, "v" + d.version,
                 ACCENT_R, ACCENT_G, ACCENT_B, 10f, 19f);
         p.textFit(x + 62f, y + 38f, 10.5f, w - 78f, DIM_R, DIM_G, DIM_B, 1f,
-                "javaagent · 内存字节码改写 · OpenGL 帧末绘制 · 不依赖 Forge / Fabric");
+                "javaagent · 内存字节码改写 · 帧末合成绘制 · 不依赖 Forge / Fabric");
 
         float sectionY = y + heroH + 14f;
         p.text(x, sectionY, 12.5f, TEXT_R, TEXT_G, TEXT_B, 1f, "运行环境与钩子自检");
@@ -1378,16 +1378,16 @@ final class OverlayUi {
         float checkH = rowH * 5f + 8f;
         p.card(x, checkY, w, checkH, 0.032f, 0.08f);
 
-        String[] names = {"Agent 注入", "呈现钩子", "输入与光标", "字体图集", "Vulkan 呈现"};
+        String[] names = {"Agent 注入", "呈现钩子", "输入与光标", "字体图集", "图形后端"};
         String[] descs = {
                 "premain 已挂载，ASM 已重定位到内部命名空间",
                 d.hookLabel + " 每帧回调中",
                 d.inputCheckDesc,
                 "font.png / font.txt 已加载，不依赖 AWT 字体栈",
-                "Minecraft 26.4+ 默认 Vulkan 不经过 OpenGL 钩子",
+                d.glDescription,
         };
-        String[] statuses = {"正常", "正常", d.inputCheckOk ? "正常" : "部分生效", "正常", "不支持"};
-        boolean[] oks = {true, true, d.inputCheckOk, true, false};
+        String[] statuses = {"正常", "正常", d.inputCheckOk ? "正常" : "部分生效", "正常", "正常"};
+        boolean[] oks = {true, true, d.inputCheckOk, true, true};
 
         for (int i = 0; i < names.length; i++) {
             float rowY = checkY + 4f + i * rowH;

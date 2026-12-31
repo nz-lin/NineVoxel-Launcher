@@ -62,6 +62,20 @@ final class OverlayTransformer implements ClassFileTransformer {
                 }
                 return patched;
             }
+            if ("net/minecraft/client/renderer/GameRenderer".equals(className)) {
+                // Minecraft 26.4+ 引入 RenderPearl，Windows 默认走 Vulkan 渲染 + DXGI 交换链，
+                // 不经过 SDL_GL_SwapWindow / vkQueuePresentKHR；改为在 GameRenderer.render()
+                // 返回前、Minecraft 统一提交共享 CommandEncoder 之前录制覆盖层 RenderPass。
+                if (!hasRenderPearl(loader)) {
+                    return null;
+                }
+                byte[] patched = injectReturnHook(classfileBuffer, "render", "()V", "onRenderPearlFrame");
+                if (patched != null) {
+                    AgentHooks.markRenderPearlPlatform();
+                    System.err.println("[ninevoxel-overlay] hooked net.minecraft.client.renderer.GameRenderer.render (RenderPearl)");
+                }
+                return patched;
+            }
             if ("org/lwjgl/input/Mouse".equals(className)) {
                 // 覆盖层打开时吞掉鼠标事件与按键增量，点击不会穿透到游戏。
                 byte[] patched = classfileBuffer;
@@ -151,6 +165,61 @@ final class OverlayTransformer implements ClassFileTransformer {
                         } else {
                             visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, hookName, "()V", false);
                         }
+                    }
+                };
+            }
+        };
+        reader.accept(visitor, 0);
+        return found[0] ? writer.toByteArray() : null;
+    }
+
+    /**
+     * 判断当前运行环境是否包含 RenderPearl（Minecraft 26.4+）。
+     * 使用资源探测而不是 Class.forName，避免在转换期提前触发渲染类加载。
+     */
+    private static boolean hasRenderPearl(ClassLoader loader) {
+        ClassLoader check = loader != null ? loader : ClassLoader.getSystemClassLoader();
+        if (check != null && check.getResource("com/mojang/renderpearl/api/device/GpuDevice.class") != null) {
+            return true;
+        }
+        ClassLoader own = OverlayTransformer.class.getClassLoader();
+        return own != null && own != check
+                && own.getResource("com/mojang/renderpearl/api/device/GpuDevice.class") != null;
+    }
+
+    /**
+     * 在目标 void 方法的每个 RETURN 指令前插入无参静态钩子调用。
+     *
+     * <p>与入口注入相同，插入点栈为空、不引入分支，COMPUTE_MAXS 足以保持现有
+     * StackMapTable 有效。</p>
+     *
+     * @param original   原始类字节码
+     * @param methodName 目标方法名
+     * @param methodDesc 目标方法描述符（必须返回 void）
+     * @param hookName   AgentHooks 中的无参静态钩子方法名
+     * @return 修改后的字节码；未找到目标方法时返回 null
+     */
+    private static byte[] injectReturnHook(byte[] original, final String methodName,
+                                           final String methodDesc, final String hookName) {
+        final boolean[] found = new boolean[1];
+        ClassReader reader = new ClassReader(original);
+        ClassWriter writer = new ClassWriter(reader, ClassWriter.COMPUTE_MAXS);
+        ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String desc, String signature,
+                                             String[] exceptions) {
+                MethodVisitor base = super.visitMethod(access, name, desc, signature, exceptions);
+                if (!methodName.equals(name) || !methodDesc.equals(desc)) {
+                    return base;
+                }
+                return new MethodVisitor(Opcodes.ASM9, base) {
+                    @Override
+                    public void visitInsn(int opcode) {
+                        if (opcode == Opcodes.RETURN) {
+                            found[0] = true;
+                            visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, hookName, "()V", false);
+                        }
+                        super.visitInsn(opcode);
                     }
                 };
             }
