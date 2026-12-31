@@ -4,7 +4,7 @@ import { JavaMode, JVMMode, LWJGL2Arm64Mode, MemoryMode } from '../../bindings/e
 import type { Config, Instance as StoredInstance, TrashItem as StoredTrashItem } from '../../bindings/example.com/ninevoxel/launcher/internal/instance/models'
 import type { BatchCreateResult, BatchOperationResult, Instance, InstanceGroup, InstanceGroupList, InstanceTrashItem } from '../types/launcher'
 import type { Unsubscribe } from './events'
-import { toAppError } from './errors'
+import { callBound } from './call'
 
 /** `core.rebuild.progress.v1` 的事件名，与后端 `events.EventCoreRebuildProgress` 一致。 */
 const CORE_REBUILD_PROGRESS_EVENT = 'core.rebuild.progress.v1'
@@ -100,10 +100,6 @@ function toTrashItems(raw: { items: StoredTrashItem[] | null }) {
   return (raw.items ?? []).map(toTrashItem)
 }
 
-async function call<T>(operation: () => Promise<T>): Promise<T> {
-  try { return await operation() } catch (cause) { throw toAppError(cause) }
-}
-
 function toGroupList(raw: { items: InstanceGroup[] | null; defaultGroup: string }): InstanceGroupList {
   return {
     items: (raw.items ?? []).map((group) => ({
@@ -120,10 +116,10 @@ function toGroupList(raw: { items: InstanceGroup[] | null; defaultGroup: string 
 // 重建核心是低频、长耗时操作，返回统计而不是进度流。
 export const instanceService = {
   async list() {
-    const result = await call(() => InstanceService.ListInstances())
+    const result = await callBound(() => InstanceService.ListInstances())
     return { items: (result.items ?? []).map(toInstance), selectedInstanceId: result.selectedInstanceId }
   },
-  async create(input: InstanceConfig) { return toInstance(await call(() => InstanceService.CreateInstance(config(input)))) },
+  async create(input: InstanceConfig) { return toInstance(await callBound(() => InstanceService.CreateInstance(config(input)))) },
   /**
    * 批量创建实例并交给后端排队安装。
    *
@@ -131,7 +127,7 @@ export const instanceService = {
    * 安装不是同步完成的，调用后应刷新实例列表观察安装进度。
    */
   async batchCreate(inputs: InstanceConfig[]): Promise<BatchCreateResult> {
-    const raw = await call(() => InstanceService.BatchCreateInstances({ items: inputs.map(config) }))
+    const raw = await callBound(() => InstanceService.BatchCreateInstances({ items: inputs.map(config) }))
     return {
       items: (raw.items ?? []).map((item) => ({
         index: item.index,
@@ -148,7 +144,7 @@ export const instanceService = {
       failed: raw.failed,
     }
   },
-  async update(item: Instance) { return toInstance(await call(() => InstanceService.UpdateInstance({ ...config(item), instanceId: item.id }))) },
+  async update(item: Instance) { return toInstance(await callBound(() => InstanceService.UpdateInstance({ ...config(item), instanceId: item.id }))) },
   /**
    * 批量修改分组和/或收藏状态。
    *
@@ -156,7 +152,7 @@ export const instanceService = {
    * 当成所有实例都已修改成功。
    */
   async batchUpdate(instanceIds: string[], patch: { partition?: string; isFavorite?: boolean }): Promise<BatchOperationResult> {
-    const raw = await call(() => InstanceService.BatchUpdateInstances({
+    const raw = await callBound(() => InstanceService.BatchUpdateInstances({
       instanceIds,
       partition: patch.partition,
       isFavorite: patch.isFavorite,
@@ -175,7 +171,7 @@ export const instanceService = {
   },
   /** 批量移入实例回收站；运行中的实例由后端逐项跳过并说明原因。 */
   async batchDelete(instanceIds: string[]): Promise<BatchOperationResult> {
-    const raw = await call(() => InstanceService.BatchDeleteInstances({ instanceIds }))
+    const raw = await callBound(() => InstanceService.BatchDeleteInstances({ instanceIds }))
     return {
       items: (raw.items ?? []).map((item) => ({
         instanceId: item.instanceId,
@@ -189,23 +185,23 @@ export const instanceService = {
     }
   },
   async select(id: string) {
-    const result = await call(() => InstanceService.SelectInstance({ instanceId: id }))
+    const result = await callBound(() => InstanceService.SelectInstance({ instanceId: id }))
     return { items: (result.items ?? []).map(toInstance), selectedInstanceId: result.selectedInstanceId }
   },
-  async openFolder(id: string) { await call(() => InstanceService.OpenInstanceFolder({ instanceId: id })) },
-  async remove(id: string) { await call(() => InstanceService.DeleteInstance({ instanceId: id })) },
-  async install(id: string) { return toInstance(await call(() => InstanceService.InstallInstance({ instanceId: id }))) },
+  async openFolder(id: string) { await callBound(() => InstanceService.OpenInstanceFolder({ instanceId: id })) },
+  async remove(id: string) { await callBound(() => InstanceService.DeleteInstance({ instanceId: id })) },
+  async install(id: string) { return toInstance(await callBound(() => InstanceService.InstallInstance({ instanceId: id }))) },
   /** 取消正在排队/下载/执行 processor 的实例安装任务。 */
-  async cancelInstall(id: string) { return toInstance(await call(() => InstanceService.CancelInstall({ instanceId: id }))) },
+  async cancelInstall(id: string) { return toInstance(await callBound(() => InstanceService.CancelInstall({ instanceId: id }))) },
   async updateLoader(id: string, loader: Instance['loader'], loaderVersion: string) {
-    return toInstance(await call(() => InstanceService.UpdateLoader({ instanceId: id, loader, loaderVersion })))
+    return toInstance(await callBound(() => InstanceService.UpdateLoader({ instanceId: id, loader, loaderVersion })))
   },
   async uninstallLoader(id: string) {
-    return toInstance(await call(() => InstanceService.UninstallLoader({ instanceId: id })))
+    return toInstance(await callBound(() => InstanceService.UninstallLoader({ instanceId: id })))
   },
   /** 校验实例依赖的核心资源完整性（逐文件哈希）。 */
   async verifyCore(instanceId: string) {
-    return call(() => InstanceService.VerifyInstance({ instanceId }))
+    return callBound(() => InstanceService.VerifyInstance({ instanceId }))
   },
   /**
    * 修复实例依赖的核心资源：只补齐缺失或损坏的文件。
@@ -214,7 +210,7 @@ export const instanceService = {
    * 损坏），界面应引导用户重新安装而不是重复点击修复。
    */
   async repairCore(instanceId: string) {
-    return call(() => InstanceService.RepairInstanceForUser({ instanceId }))
+    return callBound(() => InstanceService.RepairInstanceForUser({ instanceId }))
   },
   /**
    * 重建共享游戏核心：按已安装清单生成干净核心后事务化切换。
@@ -223,7 +219,7 @@ export const instanceService = {
    * 而不是复制一份不完整的数据。
    */
   async rebuildCore() {
-    return call(() => InstanceService.RebuildCoreForUser())
+    return callBound(() => InstanceService.RebuildCoreForUser())
   },
   /**
    * 回收无人引用的核心版本。
@@ -232,23 +228,23 @@ export const instanceService = {
    * 的目录、运行中的版本一律跳过并返回原因。
    */
   async cleanupUnusedCore() {
-    return call(() => InstanceService.CleanupUnusedCoreForUser())
+    return callBound(() => InstanceService.CleanupUnusedCoreForUser())
   },
   /** 预估重建当前实例核心所需的磁盘空间（只读，不写盘）。 */
   async previewCoreSpace(instanceId: string): Promise<CoreSpacePreview> {
-    return call(() => InstanceService.PreviewInstanceCoreSpace({ instanceId }))
+    return callBound(() => InstanceService.PreviewInstanceCoreSpace({ instanceId }))
   },
   /** 读取实例的版本声明覆盖（patches/<versionId>.json）。 */
   async readVersionPatch(instanceId: string) {
-    return call(() => InstanceService.ReadVersionPatch({ instanceId }))
+    return callBound(() => InstanceService.ReadVersionPatch({ instanceId }))
   },
   /** 保存版本声明覆盖；后端会在落盘前做合并校验。 */
   async saveVersionPatch(instanceId: string, content: string) {
-    return call(() => InstanceService.SaveVersionPatch({ instanceId, content }))
+    return callBound(() => InstanceService.SaveVersionPatch({ instanceId, content }))
   },
   /** 删除版本声明覆盖，恢复核心声明。 */
   async deleteVersionPatch(instanceId: string) {
-    return call(() => InstanceService.DeleteVersionPatch({ instanceId }))
+    return callBound(() => InstanceService.DeleteVersionPatch({ instanceId }))
   },
   /**
    * 启动前检查 Java 是否就绪。
@@ -257,33 +253,33 @@ export const instanceService = {
    * 弹出「安装或指定 Java」的对话框，并可用 `requiredJavaMajor` 预选版本。
    */
   async checkLaunchJava(instanceId: string) {
-    return call(() => InstanceService.CheckLaunchJava({ instanceId }))
+    return callBound(() => InstanceService.CheckLaunchJava({ instanceId }))
   },
   async listTrash() {
-    return toTrashItems(await call(() => InstanceService.ListInstanceTrash()))
+    return toTrashItems(await callBound(() => InstanceService.ListInstanceTrash()))
   },
   /** 收起任务中心里已结束的实例安装记录；不卸载实例，也不清除 failed 的重试信息。 */
   async clearEndedInstallationTasks(): Promise<number> {
-    return call(() => InstanceService.ClearEndedInstallationTasks())
+    return callBound(() => InstanceService.ClearEndedInstallationTasks())
   },
   async restoreTrash(trashId: string) {
-    const result = await call(() => InstanceService.RestoreInstanceFromTrash({ trashId }))
+    const result = await callBound(() => InstanceService.RestoreInstanceFromTrash({ trashId }))
     return { items: (result.items ?? []).map(toInstance), selectedInstanceId: result.selectedInstanceId }
   },
   async deleteTrash(trashId: string) {
-    return toTrashItems(await call(() => InstanceService.DeleteInstancePermanently({ trashId })))
+    return toTrashItems(await callBound(() => InstanceService.DeleteInstancePermanently({ trashId })))
   },
   async emptyTrash() {
-    return toTrashItems(await call(() => InstanceService.EmptyInstanceTrash()))
+    return toTrashItems(await callBound(() => InstanceService.EmptyInstanceTrash()))
   },
   async listGroups() {
-    return toGroupList(await call(() => InstanceService.ListInstanceGroups()))
+    return toGroupList(await callBound(() => InstanceService.ListInstanceGroups()))
   },
   async createGroup(name: string) {
-    return toGroupList(await call(() => InstanceService.CreateInstanceGroup({ name })))
+    return toGroupList(await callBound(() => InstanceService.CreateInstanceGroup({ name })))
   },
   async deleteGroup(name: string, moveTo = '') {
-    return toGroupList(await call(() => InstanceService.DeleteInstanceGroup({ name, moveTo })))
+    return toGroupList(await callBound(() => InstanceService.DeleteInstanceGroup({ name, moveTo })))
   },
 }
 
