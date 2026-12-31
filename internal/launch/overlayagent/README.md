@@ -66,6 +66,7 @@ Forge/NeoForge 的 ModLauncher 用 `ModuleClassLoader` 加载游戏与 LWJGL，�
 - 字体图集依赖 `java.desktop`（`javax.imageio`）。若精简 JRE 缺少该模块，覆盖层会打印 `font atlas unavailable` 并自禁用，不影响游戏。
 - 启动器设置中的「游戏内覆盖」提供启用开关与快捷键修改；两个 HUD 的开关/位置/字段、面板透明度与缩放会在修改时立即写入数据根下的 `overlay-settings.properties`（路径由启动器通过 `-Dninevoxel.overlay.config` 传入），下次启动游戏自动恢复；未传入路径时退回用户主目录 `.ninevoxel-launcher/overlay-settings.properties`。
 - 输入屏蔽：LWJGL2（≤1.12.2）通过过滤 `Mouse/Keyboard.next()`（经引导桥接层，Forge 的 `ModuleClassLoader` 环境同样生效）；SDL3（26.3+）通过把 `SDLEventHandler` 的 `SDL_PollEvent` 调用重定向到 `SdlInputFilter`，覆盖层打开时丢弃键盘/文本/鼠标事件。`SdlInputFilter` 位于主 Jar，模块类加载器无法解析时转换器会跳过该重定向并打印 `skip SDLEventHandler input filter`（只损失该环境下的输入拦截，不会影响游戏）；GLFW（1.13–26.2）尚未拦截输入回调，点击仍可能同时传到游戏。
+- 渲染上下文：Forge/NeoForge 会先创建早期显示窗口（加载界面）再创建游戏主窗口，游戏主窗口带独立的 OpenGL 上下文；覆盖层的 GL 对象（program/VAO/VBO/字体纹理）在创建它的上下文里才有效。运行时记录初始化时的窗口句柄，句柄变化后会打印 `window changed (... -> ...), rebuilding renderer resources` 并在新上下文重建全部绘制资源，否则每帧会产生 `GL_INVALID_VALUE` / `GL_INVALID_OPERATION` 的 GlDebug 错误且 HUD 不可见。RenderPearl（26.4+）使用独立的 GPU 设备对象，不做重建。
 - Forge/NeoForge 的模块类加载环境依赖引导桥接层工作：若日志出现 `bootstrap bridge installed`、`runtime loaded via ... (parent=cpw.mods.cl.ModuleClassLoader...)` 与 `frame hook active`，说明覆盖层已正确装载；若出现 `attach failed, overlay disabled` 或 `runtime unavailable, overlay disabled`，覆盖层会自禁用而不注入/不影响游戏。
 - Minecraft 26.3 类文件为 Java 25（class 版本 69），内嵌 ASM 必须是 9.9.1 或更高版本，否则转换 `SDLEventHandler` 会报 `Unsupported class file major version 69`。
 - 改写仅发生在内存中的类字节码上，不改动磁盘上的游戏 Jar。

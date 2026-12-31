@@ -212,6 +212,11 @@ abstract class AbstractModernGlBackend implements OverlayBackend {
     }
 
     @Override
+    public boolean requiresReinitOnWindowChange() {
+        return true;
+    }
+
+    @Override
     public void draw(VertexBatch batch, int width, int height) {
         if (program == 0 || batch.vertices == 0) {
             return;

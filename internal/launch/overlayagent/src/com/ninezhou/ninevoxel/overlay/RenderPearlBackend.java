@@ -238,6 +238,12 @@ final class RenderPearlBackend implements OverlayBackend {
     }
 
     @Override
+    public boolean requiresReinitOnWindowChange() {
+        // RenderPearl 资源挂在游戏 GPU 设备上，不依赖 OpenGL 上下文。
+        return false;
+    }
+
+    @Override
     public void draw(VertexBatch batch, int width, int height) throws Throwable {
         if (pipeline == null) {
             if (atlas == null) {

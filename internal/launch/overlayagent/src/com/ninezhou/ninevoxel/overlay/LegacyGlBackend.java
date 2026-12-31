@@ -232,6 +232,12 @@ final class LegacyGlBackend implements OverlayBackend {
     }
 
     @Override
+    public boolean requiresReinitOnWindowChange() {
+        // LWJGL2 的 Display 只有一个全局窗口与上下文，不存在早期窗口切主窗口的重建。
+        return false;
+    }
+
+    @Override
     public void draw(VertexBatch batch, int width, int height) {
         int vertexCount = batch.vertices;
         if (texture == 0 || vertexCount == 0) {

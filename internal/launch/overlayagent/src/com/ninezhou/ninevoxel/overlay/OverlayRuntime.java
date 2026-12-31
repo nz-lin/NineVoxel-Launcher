@@ -64,6 +64,8 @@ final class OverlayRuntime {
     private static OverlayBackend backend;
     private static int platform = PLATFORM_LEGACY;
     private static boolean backendReady;
+    /** 最近一次成功初始化 OpenGL 资源时的窗口句柄，用于识别上下文重建。 */
+    private static long backendWindow;
     private static boolean disabled;
     private static int failures;
 
@@ -303,9 +305,20 @@ final class OverlayRuntime {
                     return;
                 }
             }
+            // Forge/NeoForge 会先创建早期显示窗口（加载界面），之后才创建游戏主窗口与
+            // 新的 OpenGL 上下文。旧上下文里创建的 program/VAO/VBO/纹理名称在新上下文
+            // 全部无效，继续使用会每帧触发 GL_INVALID_VALUE / GL_INVALID_OPERATION 调试
+            // 错误且画不出任何内容，因此窗口句柄变化时必须重建绘制资源。
+            if (backendReady && backend.requiresReinitOnWindowChange()
+                    && backendWindow != currentWindow) {
+                backendReady = false;
+                System.err.println("[ninevoxel-overlay] window changed (" + backendWindow
+                        + " -> " + currentWindow + "), rebuilding renderer resources");
+            }
             if (!backendReady) {
                 backend.init(atlas);
                 backendReady = true;
+                backendWindow = currentWindow;
                 System.err.println("[ninevoxel-overlay] renderer ready: " + backend.describe());
             }
 

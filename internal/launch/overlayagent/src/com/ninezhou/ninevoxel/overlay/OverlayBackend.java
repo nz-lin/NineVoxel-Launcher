@@ -58,6 +58,17 @@ interface OverlayBackend {
     void setInputCaptured(long window, boolean captured) throws Throwable;
 
     /**
+     * 窗口句柄变化时是否需要在当前 GL 上下文里重新创建绘制资源。
+     *
+     * <p>Forge/NeoForge 等加载器会先创建一个早期显示窗口（加载界面），加载完成后再创建
+     * 游戏主窗口与新的 OpenGL 上下文；同一窗口句柄也可能在切换显示模式时被重建。
+     * OpenGL 对象（program/VAO/VBO/纹理）只在创建它的上下文里有效，窗口切换后沿用旧名称
+     * 会让每帧调用产生 GL_INVALID_VALUE / GL_INVALID_OPERATION 调试错误，必须重建。
+     * RenderPearl 后端使用自己的 GPU 设备对象，不依赖 OpenGL 上下文，因此返回 false。</p>
+     */
+    boolean requiresReinitOnWindowChange();
+
+    /**
      * 在 (0,0)-(width,height) 上绘制顶点批次。
      */
     void draw(VertexBatch batch, int width, int height) throws Throwable;
