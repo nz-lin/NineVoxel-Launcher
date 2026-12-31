@@ -119,7 +119,7 @@ func TestLaunchPriorityGateWaitReturnsWhenServiceShutsDown(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		s.mu.Lock()
-		waiting := s.verificationLaunchActive[item.ID] > 0
+		waiting := s.verification.launchActive[item.ID] > 0
 		s.mu.Unlock()
 		if waiting {
 			break

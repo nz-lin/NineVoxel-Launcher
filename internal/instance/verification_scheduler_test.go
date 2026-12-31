@@ -24,7 +24,7 @@ func TestBackgroundVerificationIsBoundedAndPrioritizesRetryTarget(t *testing.T) 
 	targetID := ids[2]
 	s.mu.Lock()
 	s.ensureVerificationMapsLocked()
-	s.verificationPriority[targetID] = true
+	s.verification.priority[targetID] = true
 	s.mu.Unlock()
 
 	originalVerify := verifyCoreWithSnapshot
@@ -97,7 +97,7 @@ func TestBackgroundVerificationIsBoundedAndPrioritizesRetryTarget(t *testing.T) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, id := range ids {
-		if entry, ok := s.verificationCache[id]; !ok || entry.Status != coreVerificationOK {
+		if entry, ok := s.verification.cache[id]; !ok || entry.Status != coreVerificationOK {
 			t.Fatalf("排队核验最终应完成并写入缓存: id=%s entry=%+v ok=%v", id, entry, ok)
 		}
 	}

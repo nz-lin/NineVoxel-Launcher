@@ -124,7 +124,7 @@ func cacheEntryOf(t *testing.T, s *InstanceService, instanceID string) (CoreVeri
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	entry, ok := s.verificationCache[instanceID]
+	entry, ok := s.verification.cache[instanceID]
 	return entry, ok
 }
 
@@ -294,14 +294,14 @@ func TestStaleVerificationSnapshotDoesNotResurrectInvalidatedEntry(t *testing.T)
 	s.mu.Lock()
 	s.ensureVerificationMapsLocked()
 	staleEntry := CoreVerificationCache{InstanceID: staleID, Status: coreVerificationOK, VerifiedAtMs: 1}
-	s.verificationCache[staleID] = staleEntry
+	s.verification.cache[staleID] = staleEntry
 	s.persistCoreVerificationCacheLocked()
-	staleRevision := atomic.LoadUint64(&s.verificationCacheRevision)
+	staleRevision := atomic.LoadUint64(&s.verification.revision)
 	staleDisk := coreVerificationDiskFile{
 		SchemaVersion: coreVerificationDiskSchema,
 		Entries:       map[string]CoreVerificationCache{staleID: staleEntry},
 	}
-	delete(s.verificationCache, staleID)
+	delete(s.verification.cache, staleID)
 	s.persistCoreVerificationCacheLocked()
 	s.mu.Unlock()
 
@@ -325,13 +325,13 @@ func TestDebouncedCacheFlushHandlesFiredCallbackRestart(t *testing.T) {
 	s.mu.Lock()
 	s.ensureVerificationMapsLocked()
 	oldEntry := CoreVerificationCache{InstanceID: id, VersionID: "old", Status: coreVerificationOK, VerifiedAtMs: 1}
-	s.verificationCache[id] = oldEntry
+	s.verification.cache[id] = oldEntry
 	s.scheduleCoreVerificationPersistLocked()
 	// 持有 s.mu 直到第一个计时器触发并卡在回调入口。
 	time.Sleep(verificationCacheDebounce + 80*time.Millisecond)
 	latest := oldEntry
 	latest.VersionID, latest.VerifiedAtMs = "new", 2
-	s.verificationCache[id] = latest
+	s.verification.cache[id] = latest
 	s.scheduleCoreVerificationPersistLocked()
 	s.mu.Unlock()
 

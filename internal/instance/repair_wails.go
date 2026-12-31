@@ -48,7 +48,7 @@ func (s *InstanceService) VerifyInstance(req VerifyInstanceRequest) (VerifyInsta
 	}
 	// 显式校验前先让旧缓存失效；本次全量哈希结果会作为最新的核验状态写回。
 	s.invalidateCoreVerificationLocked(req.InstanceID)
-	generation := s.verificationGenerations[req.InstanceID]
+	generation := s.verification.generations[req.InstanceID]
 	s.mu.Unlock()
 
 	config, err := ResolveLaunchConfig(req.InstanceID)

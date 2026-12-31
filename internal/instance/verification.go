@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -44,6 +45,24 @@ const (
 type coreVerificationRun struct {
 	cancel context.CancelFunc
 	done   chan struct{}
+}
+
+// verificationState 聚合单个实例服务的全部核心核验状态。
+//
+// 缓存映射与定时器受所属 InstanceService.mu 保护；调度队列自带锁，
+// 见 verification_scheduler.go。
+type verificationState struct {
+	cache        map[string]CoreVerificationCache
+	generations  map[string]uint64
+	inFlight     map[string]*coreVerificationRun
+	gates        map[string]chan struct{}
+	launchActive map[string]int
+	priority     map[string]bool
+	queue        verificationScheduler
+	flushTimer   *time.Timer
+	flushToken   uint64
+	persistMu    sync.Mutex
+	revision     uint64
 }
 
 // 后台核验的全局并发上限。列表刷新可能同时发现数百个过期实例；此前每个实例
@@ -106,23 +125,23 @@ type coreVerificationDiskFile struct {
 
 // ensureVerificationMapsLocked 初始化缓存相关映射（调用方持有 s.mu）。
 func (s *InstanceService) ensureVerificationMapsLocked() {
-	if s.verificationCache == nil {
-		s.verificationCache = make(map[string]CoreVerificationCache)
+	if s.verification.cache == nil {
+		s.verification.cache = make(map[string]CoreVerificationCache)
 	}
-	if s.verificationGenerations == nil {
-		s.verificationGenerations = make(map[string]uint64)
+	if s.verification.generations == nil {
+		s.verification.generations = make(map[string]uint64)
 	}
-	if s.verificationInFlight == nil {
-		s.verificationInFlight = make(map[string]*coreVerificationRun)
+	if s.verification.inFlight == nil {
+		s.verification.inFlight = make(map[string]*coreVerificationRun)
 	}
-	if s.verificationGates == nil {
-		s.verificationGates = make(map[string]chan struct{})
+	if s.verification.gates == nil {
+		s.verification.gates = make(map[string]chan struct{})
 	}
-	if s.verificationLaunchActive == nil {
-		s.verificationLaunchActive = make(map[string]int)
+	if s.verification.launchActive == nil {
+		s.verification.launchActive = make(map[string]int)
 	}
-	if s.verificationPriority == nil {
-		s.verificationPriority = make(map[string]bool)
+	if s.verification.priority == nil {
+		s.verification.priority = make(map[string]bool)
 	}
 }
 
@@ -157,7 +176,7 @@ func (s *InstanceService) loadCoreVerificationCacheLocked() {
 		default:
 			continue
 		}
-		s.verificationCache[id] = entry
+		s.verification.cache[id] = entry
 	}
 }
 
@@ -167,21 +186,21 @@ func (s *InstanceService) loadCoreVerificationCacheLocked() {
 func (s *InstanceService) persistCoreVerificationCacheLocked() {
 	disk := coreVerificationDiskFile{
 		SchemaVersion: coreVerificationDiskSchema,
-		Entries:       make(map[string]CoreVerificationCache, len(s.verificationCache)),
+		Entries:       make(map[string]CoreVerificationCache, len(s.verification.cache)),
 	}
-	for id, entry := range s.verificationCache {
+	for id, entry := range s.verification.cache {
 		disk.Entries[id] = entry
 	}
-	revision := atomic.AddUint64(&s.verificationCacheRevision, 1)
+	revision := atomic.AddUint64(&s.verification.revision, 1)
 	s.persistVerificationSnapshot(s.root, disk, revision)
 }
 
 // persistVerificationSnapshot 串行提交缓存快照；只有修订号仍是最新才写盘。
 // 这样较早捕获的延迟快照不会覆盖后来主动失效或显式校验的结果。
 func (s *InstanceService) persistVerificationSnapshot(root string, disk coreVerificationDiskFile, revision uint64) {
-	s.verificationPersistMu.Lock()
-	defer s.verificationPersistMu.Unlock()
-	if atomic.LoadUint64(&s.verificationCacheRevision) != revision {
+	s.verification.persistMu.Lock()
+	defer s.verification.persistMu.Unlock()
+	if atomic.LoadUint64(&s.verification.revision) != revision {
 		return
 	}
 	writeCoreVerificationCache(root, disk)
@@ -222,8 +241,8 @@ func writeCoreVerificationCache(root string, disk coreVerificationDiskFile) {
 // 每完成一个实例就重写整个缓存会制造数百次写文件，而且旧实现是在 s.mu 内完成。
 // 这里仅首次登记一个延迟任务；后续完成只重置计时，由计时器在锁外取快照写盘。
 func (s *InstanceService) scheduleCoreVerificationPersistLocked() {
-	atomic.AddUint64(&s.verificationCacheRevision, 1)
-	if timer := s.verificationCacheFlushTimer; timer != nil && timer.Stop() {
+	atomic.AddUint64(&s.verification.revision, 1)
+	if timer := s.verification.flushTimer; timer != nil && timer.Stop() {
 		// Stop 成功说明旧回调尚未运行，可以继续使用同一个计时器和同一次
 		// workers 计数，只需重置触发时间。
 		timer.Reset(verificationCacheDebounce)
@@ -231,26 +250,26 @@ func (s *InstanceService) scheduleCoreVerificationPersistLocked() {
 	}
 	// 没有计时器，或旧计时器已经触发、回调正在等待 s.mu：创建新 token 和
 	// 新计时器。旧回调稍后仍会执行，但会发现 token 不匹配而只归还一次计数。
-	s.verificationCacheFlushToken++
-	token := s.verificationCacheFlushToken
+	s.verification.flushToken++
+	token := s.verification.flushToken
 	s.workers.Add(1)
-	s.verificationCacheFlushTimer = time.AfterFunc(verificationCacheDebounce, func() {
+	s.verification.flushTimer = time.AfterFunc(verificationCacheDebounce, func() {
 		defer s.workers.Done()
 		s.mu.Lock()
-		if s.verificationCacheFlushToken != token {
+		if s.verification.flushToken != token {
 			s.mu.Unlock()
 			return
 		}
-		s.verificationCacheFlushTimer = nil
+		s.verification.flushTimer = nil
 		root := s.root
 		disk := coreVerificationDiskFile{
 			SchemaVersion: coreVerificationDiskSchema,
-			Entries:       make(map[string]CoreVerificationCache, len(s.verificationCache)),
+			Entries:       make(map[string]CoreVerificationCache, len(s.verification.cache)),
 		}
-		for id, entry := range s.verificationCache {
+		for id, entry := range s.verification.cache {
 			disk.Entries[id] = entry
 		}
-		revision := atomic.LoadUint64(&s.verificationCacheRevision)
+		revision := atomic.LoadUint64(&s.verification.revision)
 		s.mu.Unlock()
 		s.persistVerificationSnapshot(root, disk, revision)
 	})
@@ -262,16 +281,16 @@ func (s *InstanceService) scheduleCoreVerificationPersistLocked() {
 // 会重新触发后台核验（修复/重建/安装完成后的新核心需要重新核验）。
 func (s *InstanceService) invalidateCoreVerificationLocked(instanceID string) {
 	s.ensureVerificationMapsLocked()
-	s.verificationGenerations[instanceID]++
-	if run := s.verificationInFlight[instanceID]; run != nil {
+	s.verification.generations[instanceID]++
+	if run := s.verification.inFlight[instanceID]; run != nil {
 		run.cancel()
-		if s.removeQueuedCoreVerification(run) {
-			delete(s.verificationInFlight, instanceID)
+		if s.verification.queue.removeQueued(run) {
+			delete(s.verification.inFlight, instanceID)
 			close(run.done)
 		}
 	}
-	if _, exists := s.verificationCache[instanceID]; exists {
-		delete(s.verificationCache, instanceID)
+	if _, exists := s.verification.cache[instanceID]; exists {
+		delete(s.verification.cache, instanceID)
 		s.persistCoreVerificationCacheLocked()
 	}
 }
@@ -345,10 +364,10 @@ func (s *InstanceService) withActualInstallState(item Instance) Instance {
 		return item
 	}
 
-	entry, hasEntry := s.verificationCache[item.ID]
+	entry, hasEntry := s.verification.cache[item.ID]
 	if hasEntry && entry.VersionID != versionID {
 		hasEntry = false
-		delete(s.verificationCache, item.ID)
+		delete(s.verification.cache, item.ID)
 		s.persistCoreVerificationCacheLocked()
 	}
 
@@ -375,20 +394,20 @@ func (s *InstanceService) withActualInstallState(item Instance) Instance {
 		if entry.ManifestFileSize != info.Size() || entry.ManifestFileModNs != info.ModTime().UnixNano() {
 			entry.ManifestFileSize = info.Size()
 			entry.ManifestFileModNs = info.ModTime().UnixNano()
-			s.verificationCache[item.ID] = entry
+			s.verification.cache[item.ID] = entry
 			s.scheduleCoreVerificationPersistLocked()
 		}
 		// 缓存只按清单/显式失效来更新，不再因为固定时间窗口到期就把所有实例
 		// 重新排入后台核验。安装、修复、异常退出后的深度校验与手动校验都会
 		// 主动刷新结果，列表刷新本身不承担全量扫描职责。
 		return applyCoreVerificationEntry(item, entry,
-			s.verificationInFlight[item.ID] != nil || s.verificationLaunchActive[item.ID] > 0)
+			s.verification.inFlight[item.ID] != nil || s.verification.launchActive[item.ID] > 0)
 	}
 
 	// 首次/清单变化：不阻塞列表，登记后台核验。
-	s.startCoreVerificationLocked(item.ID, versionID, s.verificationPriority[item.ID])
+	s.startCoreVerificationLocked(item.ID, versionID, s.verification.priority[item.ID])
 	item.VerificationStatus = coreVerificationUnknown
-	item.VerificationInProgress = s.verificationInFlight[item.ID] != nil || s.verificationLaunchActive[item.ID] > 0
+	item.VerificationInProgress = s.verification.inFlight[item.ID] != nil || s.verification.launchActive[item.ID] > 0
 	item.VerificationCheckedAtMs = 0
 	item.VerificationProblemCount = 0
 	return item
@@ -421,7 +440,7 @@ func applyCoreVerificationEntry(item Instance, entry CoreVerificationCache, inPr
 // 同一实例同时只允许一个后台核验；调用方持有 s.mu。
 func (s *InstanceService) startCoreVerificationLocked(instanceID, versionID string, priority bool) {
 	s.ensureVerificationMapsLocked()
-	if s.closed || s.verificationLaunchActive[instanceID] > 0 || s.verificationInFlight[instanceID] != nil {
+	if s.closed || s.verification.launchActive[instanceID] > 0 || s.verification.inFlight[instanceID] != nil {
 		return
 	}
 	ctx := s.ctx
@@ -430,109 +449,19 @@ func (s *InstanceService) startCoreVerificationLocked(instanceID, versionID stri
 	}
 	verifyCtx, cancel := context.WithCancel(ctx)
 	run := &coreVerificationRun{cancel: cancel, done: make(chan struct{})}
-	s.verificationInFlight[instanceID] = run
-	generation := s.verificationGenerations[instanceID]
-	delete(s.verificationPriority, instanceID)
-	s.enqueueCoreVerification(&coreVerificationTask{
+	s.verification.inFlight[instanceID] = run
+	generation := s.verification.generations[instanceID]
+	delete(s.verification.priority, instanceID)
+	// 队列绑定服务生命周期上下文与执行回调（已在 ctx != nil 后）。
+	s.verification.queue.configure(ctx, &s.workers, s.executeCoreVerification)
+	s.verification.queue.enqueue(&coreVerificationTask{
 		ctx: verifyCtx, instanceID: instanceID, versionID: versionID, generation: generation, run: run,
 	}, priority)
 }
 
-// enqueueCoreVerification 把任务放入全局有界队列；高优先级供刚重试的实例使用。
-func (s *InstanceService) enqueueCoreVerification(task *coreVerificationTask, priority bool) {
-	s.verificationMu.Lock()
-	defer s.verificationMu.Unlock()
-	if priority {
-		s.verificationHigh = append(s.verificationHigh, task)
-	} else {
-		s.verificationLow = append(s.verificationLow, task)
-	}
-	if s.verificationBatch == 0 {
-		s.dispatchCoreVerificationLocked()
-	}
-}
-
-// beginCoreVerificationBatch/endCoreVerificationBatch 在一次列表收集期间暂缓派发，
-// 让高优先级目标可以先进入队列。调用方持有 s.mu，调度锁只在短临界区内获取。
-func (s *InstanceService) beginCoreVerificationBatch() {
-	s.verificationMu.Lock()
-	s.verificationBatch++
-	s.verificationMu.Unlock()
-}
-
-func (s *InstanceService) endCoreVerificationBatch() {
-	s.verificationMu.Lock()
-	if s.verificationBatch > 0 {
-		s.verificationBatch--
-	}
-	if s.verificationBatch == 0 {
-		s.dispatchCoreVerificationLocked()
-	}
-	s.verificationMu.Unlock()
-}
-
-func (s *InstanceService) dispatchCoreVerificationLocked() {
-	if s.verificationBatch > 0 {
-		return
-	}
-	if s.ctx != nil && s.ctx.Err() != nil {
-		s.discardQueuedCoreVerificationLocked()
-		return
-	}
-	for s.verificationActive < verificationMaxConcurrent && (len(s.verificationHigh) > 0 || len(s.verificationLow) > 0) {
-		var task *coreVerificationTask
-		if len(s.verificationHigh) > 0 {
-			task = s.verificationHigh[0]
-			s.verificationHigh = s.verificationHigh[1:]
-		} else {
-			task = s.verificationLow[0]
-			s.verificationLow = s.verificationLow[1:]
-		}
-		s.verificationActive++
-		s.workers.Add(1)
-		go s.executeCoreVerification(task)
-	}
-}
-
+// executeCoreVerification 是调度器派发 worker 的执行入口（worker 计数由调度器维护）。
 func (s *InstanceService) executeCoreVerification(task *coreVerificationTask) {
-	defer s.workers.Done()
 	s.runCoreVerification(task.ctx, task.instanceID, task.versionID, task.generation, task.run)
-	s.verificationMu.Lock()
-	if s.verificationActive > 0 {
-		s.verificationActive--
-	}
-	s.dispatchCoreVerificationLocked()
-	s.verificationMu.Unlock()
-}
-
-func (s *InstanceService) discardQueuedCoreVerificationLocked() {
-	for _, task := range append(s.verificationHigh, s.verificationLow...) {
-		task.run.cancel()
-		close(task.run.done)
-	}
-	s.verificationHigh = nil
-	s.verificationLow = nil
-}
-
-// removeQueuedCoreVerification 移除尚未开始的核验；已开始的任务返回 false，
-// 由 runCoreVerification 在正常退出时关闭 done。调用方持有 s.mu。
-func (s *InstanceService) removeQueuedCoreVerification(run *coreVerificationRun) bool {
-	s.verificationMu.Lock()
-	defer s.verificationMu.Unlock()
-	remove := func(queue []*coreVerificationTask) ([]*coreVerificationTask, bool) {
-		for index, task := range queue {
-			if task.run == run {
-				return append(queue[:index], queue[index+1:]...), true
-			}
-		}
-		return queue, false
-	}
-	var removed bool
-	s.verificationHigh, removed = remove(s.verificationHigh)
-	if !removed {
-		s.verificationLow, removed = remove(s.verificationLow)
-	}
-	return removed
 }
 
 // runCoreVerification 在锁外完成扫描/校验，再回到锁内按 generation 决定是否入库。
@@ -545,8 +474,8 @@ func (s *InstanceService) runCoreVerification(ctx context.Context, instanceID, v
 		defer func() { <-gate }()
 	case <-ctx.Done():
 		s.mu.Lock()
-		if s.verificationInFlight[instanceID] == run {
-			delete(s.verificationInFlight, instanceID)
+		if s.verification.inFlight[instanceID] == run {
+			delete(s.verification.inFlight, instanceID)
 		}
 		s.mu.Unlock()
 		return
@@ -559,18 +488,18 @@ func (s *InstanceService) runCoreVerification(ctx context.Context, instanceID, v
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.verificationInFlight[instanceID] == run {
-		delete(s.verificationInFlight, instanceID)
+	if s.verification.inFlight[instanceID] == run {
+		delete(s.verification.inFlight, instanceID)
 	}
 	if !ok || s.closed || ctx.Err() != nil {
 		return
 	}
-	if s.verificationGenerations[instanceID] != generation {
+	if s.verification.generations[instanceID] != generation {
 		// 核验期间发生了修复/重建/删除/重新安装：丢弃过期结果。
 		return
 	}
 	s.ensureVerificationMapsLocked()
-	s.verificationCache[instanceID] = entry
+	s.verification.cache[instanceID] = entry
 	s.scheduleCoreVerificationPersistLocked()
 }
 
@@ -578,10 +507,10 @@ func (s *InstanceService) verificationGate(instanceID string) chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureVerificationMapsLocked()
-	gate := s.verificationGates[instanceID]
+	gate := s.verification.gates[instanceID]
 	if gate == nil {
 		gate = make(chan struct{}, 1)
-		s.verificationGates[instanceID] = gate
+		s.verification.gates[instanceID] = gate
 	}
 	return gate
 }
@@ -589,21 +518,21 @@ func (s *InstanceService) verificationGate(instanceID string) chan struct{} {
 func (s *InstanceService) recordLaunchVerification(instanceID string, generation uint64, entry CoreVerificationCache) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.verificationGenerations[instanceID] != generation {
+	if s.closed || s.verification.generations[instanceID] != generation {
 		return
 	}
-	s.verificationCache[instanceID] = entry
+	s.verification.cache[instanceID] = entry
 	s.persistCoreVerificationCacheLocked()
 }
 
 func (s *InstanceService) invalidateLaunchVerification(instanceID string, generation uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.verificationGenerations[instanceID] != generation {
+	if s.closed || s.verification.generations[instanceID] != generation {
 		return
 	}
-	if _, exists := s.verificationCache[instanceID]; exists {
-		delete(s.verificationCache, instanceID)
+	if _, exists := s.verification.cache[instanceID]; exists {
+		delete(s.verification.cache, instanceID)
 		s.persistCoreVerificationCacheLocked()
 	}
 }
@@ -667,31 +596,31 @@ func prioritizeCoreVerification(root, instanceID string) (*coreLaunchVerificatio
 		return withoutGate, true
 	}
 	service.ensureVerificationMapsLocked()
-	service.verificationLaunchActive[instanceID]++
+	service.verification.launchActive[instanceID]++
 	// 关闭服务先取消 ctx，再在锁外等待后台与正式核验一起退出。
 	service.workers.Add(1)
-	service.verificationGenerations[instanceID]++
-	generation := service.verificationGenerations[instanceID]
-	run := service.verificationInFlight[instanceID]
+	service.verification.generations[instanceID]++
+	generation := service.verification.generations[instanceID]
+	run := service.verification.inFlight[instanceID]
 	if run != nil {
 		run.cancel()
-		if service.removeQueuedCoreVerification(run) {
-			delete(service.verificationInFlight, instanceID)
+		if service.verification.queue.removeQueued(run) {
+			delete(service.verification.inFlight, instanceID)
 			close(run.done)
 			run = nil
 		}
 	}
-	gate := service.verificationGates[instanceID]
+	gate := service.verification.gates[instanceID]
 	if gate == nil {
 		gate = make(chan struct{}, 1)
-		service.verificationGates[instanceID] = gate
+		service.verification.gates[instanceID] = gate
 	}
 	service.mu.Unlock()
 	unreserve := func() {
 		service.mu.Lock()
-		service.verificationLaunchActive[instanceID]--
-		if service.verificationLaunchActive[instanceID] == 0 {
-			delete(service.verificationLaunchActive, instanceID)
+		service.verification.launchActive[instanceID]--
+		if service.verification.launchActive[instanceID] == 0 {
+			delete(service.verification.launchActive, instanceID)
 		}
 		service.mu.Unlock()
 		service.workers.Done()
@@ -796,10 +725,10 @@ func (s *InstanceService) computeCoreVerification(ctx context.Context, instanceI
 // generation 由调用方在开始校验前捕获；若期间发生失效则不写入。
 func (s *InstanceService) storeCoreVerificationResultLocked(instanceID, versionID string, generation uint64, entry CoreVerificationCache) {
 	s.ensureVerificationMapsLocked()
-	if s.verificationGenerations[instanceID] != generation {
+	if s.verification.generations[instanceID] != generation {
 		return
 	}
-	s.verificationCache[instanceID] = entry
+	s.verification.cache[instanceID] = entry
 	s.persistCoreVerificationCacheLocked()
 }
 

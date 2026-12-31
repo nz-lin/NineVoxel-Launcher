@@ -173,34 +173,8 @@ type InstanceService struct {
 	installLimiter *installLimiter
 	// reconciledNames 记录最近一次完整对账时的活跃实例目录名集合。
 	reconciledNames string
-	// verificationCache 是核心完整性核验的持久化缓存（见 verification.go）。
-	verificationCache map[string]CoreVerificationCache
-	// verificationGenerations 按实例递增，使修复/重建/删除时晚到的后台结果作废。
-	verificationGenerations map[string]uint64
-	// verificationInFlight 保存后台任务的取消句柄，避免同实例重复扫描。
-	verificationInFlight map[string]*coreVerificationRun
-	// verificationGates 串行化同一实例的后台核验与正式启动核验。
-	verificationGates map[string]chan struct{}
-	// verificationLaunchActive 阻止列表轮询在正式启动核验期间排入第二次扫描。
-	verificationLaunchActive map[string]int
-	// verificationPriority 标记用户刚触发重试/安装的实例，使其核验排在普通刷新之前。
-	verificationPriority map[string]bool
-	// verificationMu 保护全局核验调度队列与运行计数，不阻塞 s.mu。
-	verificationMu     sync.Mutex
-	verificationActive int
-	verificationBatch  int
-	verificationHigh   []*coreVerificationTask
-	verificationLow    []*coreVerificationTask
-	// verificationCacheFlushTimer 是合并后台核验缓存的延迟落盘定时器（受 s.mu 保护）。
-	verificationCacheFlushTimer *time.Timer
-	// verificationCacheFlushToken 标识当前有效的计时器回调。已触发但尚未取得
-	// s.mu 的旧回调会因 token 不匹配直接退出，避免重复 Done 或写入过期快照。
-	verificationCacheFlushToken uint64
-	// verificationPersistMu 串行化缓存文件提交；避免延迟快照与主动失效互相覆盖。
-	verificationPersistMu sync.Mutex
-	// verificationCacheRevision 在每次缓存内容变化时递增，后台快照提交前据此
-	// 判断是否已过期，过期则放弃写入。
-	verificationCacheRevision uint64
+	// verification 聚合核心完整性核验的缓存、代数与调度队列（见 verification.go）。
+	verification verificationState
 }
 
 var openInstanceDirectory = func(target string) error { return platform.Current.Directory.OpenDirectory(target) }
@@ -437,8 +411,8 @@ func (s *InstanceService) listSnapshotLocked() (List, error) {
 	// 也会把「核心暂时不可访问」误记成「实例未安装」。
 	// 一次列表可能同时发现数百个过期缓存。先收集完整批次再按优先级派发，
 	// 否则数据库排序靠前的普通任务会先占满 worker，刚重试的目标反而排后。
-	s.beginCoreVerificationBatch()
-	defer s.endCoreVerificationBatch()
+	s.verification.queue.beginBatch()
+	defer s.verification.queue.endBatch()
 	for index := range result.Items {
 		result.Items[index] = s.withActualInstallState(result.Items[index])
 	}
@@ -1273,7 +1247,7 @@ func (s *InstanceService) startInstallLocked(item Instance, highPriority bool) (
 	// 已经在运行的安装，不能吞掉之后用户主动发起的重试。
 	item.InstallationHistoryClearedAtMS = 0
 	s.ensureVerificationMapsLocked()
-	s.verificationPriority[item.ID] = true
+	s.verification.priority[item.ID] = true
 	if err := s.saveLocked(item); err != nil {
 		return Instance{}, err
 	}
