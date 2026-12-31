@@ -15,3 +15,6 @@ build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 
 # macOS 目录元数据（由 Finder / 构建工具产生，不应入库）
 .DS_Store
+
+
+.idea
