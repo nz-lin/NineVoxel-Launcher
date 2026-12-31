@@ -6,6 +6,7 @@ import java.security.ProtectionDomain;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -53,6 +54,7 @@ final class OverlayTransformer implements ClassFileTransformer {
             }
             if ("org/lwjgl/sdl/SDLVideo".equals(className)) {
                 // 26.3 起窗口与呈现改用 SDL3：OpenGL 后端每帧调用 SDL_GL_SwapWindow(long)Z。
+                AgentHooks.setSdlClassLoader(loader);
                 byte[] patched = injectHook(classfileBuffer, className, "SDL_GL_SwapWindow", "(J)Z", true,
                         "onSdlSwapWindow");
                 if (patched != null) {
@@ -111,18 +113,14 @@ final class OverlayTransformer implements ClassFileTransformer {
                 return any ? patched : null;
             }
             if ("com/mojang/blaze3d/platform/SDLEventHandler".equals(className)) {
-                // 26.3 的键盘/鼠标事件统一从 SDLEvents.SDL_PollEvent 取出；重定向到
-                // SdlInputFilter，覆盖层打开时丢弃输入事件，阻止点击/按键穿透到游戏。
-                // SdlInputFilter 位于主 Agent Jar，Forge 等模块类加载器看不到它：无法解析时
-                // 放弃该注入（只损失输入拦截，不能每帧抛 NoClassDefFoundError）。
-                if (!canResolve(loader, "com.ninezhou.ninevoxel.overlay.SdlInputFilter")) {
-                    System.err.println("[ninevoxel-overlay] skip SDLEventHandler input filter: loader cannot see SdlInputFilter");
-                    return null;
-                }
-                byte[] patched = redirectStaticCall(classfileBuffer,
-                        "org/lwjgl/sdl/SDLEvents", "SDL_PollEvent", "(Lorg/lwjgl/sdl/SDL_Event;)Z",
-                        "com/ninezhou/ninevoxel/overlay/SdlInputFilter", "pollEvent",
-                        "(Lorg/lwjgl/sdl/SDL_Event;)Z");
+                // 26.3+ 的键盘/鼠标事件统一从 SDLEvents.SDL_PollEvent 取出。不能重定向到
+                // 主 Agent Jar 里的外部滤镜类：Forge 26.4（Java 25 模块层）会把滤镜类交给
+                // app 类加载器加载，它引用的 org.lwjgl.sdl.SDL_Event 与游戏模块里的不是同一份
+                // Class，运行期直接抛 IncompatibleClassChangeError 把游戏带崩。
+                // 改为在 SDLEventHandler 类自身里注入一个私有静态过滤方法（与游戏类同模块、
+                // 同加载器），再把它对 SDL_PollEvent 的调用重定向到该方法；过滤状态通过纯 JDK
+                // 的引导桥接层 AgentHooks 传递。
+                byte[] patched = filterSdlPollEvents(classfileBuffer, className, loader);
                 if (patched != null) {
                     System.err.println("[ninevoxel-overlay] hooked com.mojang.blaze3d.platform.SDLEventHandler.pollEvents input filter");
                 }
@@ -194,14 +192,117 @@ final class OverlayTransformer implements ClassFileTransformer {
     }
 
     /**
-     * 判断目标类加载器能否解析主 Agent Jar 中的某个类（不触发初始化）。
+     * 在 SDLEventHandler 内注入 SDL 输入过滤方法，并把类内对 {@code SDL_PollEvent} 的调用
+     * 重定向到该方法。
+     *
+     * <p>过滤逻辑必须留在游戏类自身里：Forge 26.4 的模块类加载器与 app 类加载器各自解析
+     * 出不同的 {@code org.lwjgl.sdl.SDL_Event}，外部滤镜类跨加载器调用会触发
+     * {@code IncompatibleClassChangeError}。注入的方法只引用同一类加载器里的
+     * {@code SDLEvent/AgentHooks}，其中 AgentHooks 位于引导类路径且仅使用 JDK 类型。</p>
      */
-    private static boolean canResolve(ClassLoader loader, String className) {
-        try {
-            Class.forName(className, false, loader);
-            return true;
-        } catch (Throwable ignored) {
-            return false;
+    private static byte[] filterSdlPollEvents(byte[] original, final String owner, ClassLoader loader) {
+        final boolean[] found = new boolean[1];
+        final String helperName = "$ninevoxel$pollSdlEvent";
+        final String pollDesc = "(Lorg/lwjgl/sdl/SDL_Event;)Z";
+        ClassReader reader = new ClassReader(original);
+        ClassWriter writer = new LoaderClassWriter(reader, loader,
+                ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        ClassVisitor visitor = new ClassVisitor(Opcodes.ASM9, writer) {
+            @Override
+            public MethodVisitor visitMethod(int access, String name, String desc, String signature,
+                                             String[] exceptions) {
+                MethodVisitor base = super.visitMethod(access, name, desc, signature, exceptions);
+                if (helperName.equals(name)) {
+                    return base;
+                }
+                return new MethodVisitor(Opcodes.ASM9, base) {
+                    @Override
+                    public void visitMethodInsn(int opcode, String callOwner, String mName, String mDesc,
+                                                boolean isInterface) {
+                        if (opcode == Opcodes.INVOKESTATIC && "org/lwjgl/sdl/SDLEvents".equals(callOwner)
+                                && "SDL_PollEvent".equals(mName) && pollDesc.equals(mDesc)) {
+                            found[0] = true;
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, owner, helperName, pollDesc, false);
+                            return;
+                        }
+                        super.visitMethodInsn(opcode, callOwner, mName, mDesc, isInterface);
+                    }
+                };
+            }
+
+            @Override
+            public void visitEnd() {
+                if (found[0]) {
+                    emitSdlPollHelper(super.visitMethod(
+                            Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC,
+                            helperName, pollDesc, null, null));
+                }
+                super.visitEnd();
+            }
+        };
+        reader.accept(visitor, 0);
+        return found[0] ? writer.toByteArray() : null;
+    }
+
+    /**
+     * 生成与 SDLEventHandler 同类的私有静态方法：
+     * <pre>
+     * private static boolean $ninevoxel$pollSdlEvent(SDL_Event event) {
+     *     while (SDLEvents.SDL_PollEvent(event)) {
+     *         if (!AgentHooks.isSdlInputCaptured()) return true;
+     *         if (!AgentHooks.isBlockedSdlInputType(event.type())) return true;
+     *     }
+     *     return false;
+     * }
+     * </pre>
+     */
+    private static void emitSdlPollHelper(MethodVisitor mv) {
+        Label loop = new Label();
+        Label returnTrue = new Label();
+        Label returnFalse = new Label();
+        mv.visitCode();
+        mv.visitLabel(loop);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, "org/lwjgl/sdl/SDLEvents", "SDL_PollEvent",
+                "(Lorg/lwjgl/sdl/SDL_Event;)Z", false);
+        mv.visitJumpInsn(Opcodes.IFEQ, returnFalse);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "isSdlInputCaptured", "()Z", false);
+        mv.visitJumpInsn(Opcodes.IFEQ, returnTrue);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "org/lwjgl/sdl/SDL_Event", "type", "()I", false);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "isBlockedSdlInputType", "(I)Z", false);
+        mv.visitJumpInsn(Opcodes.IFNE, loop);
+        mv.visitLabel(returnTrue);
+        mv.visitInsn(Opcodes.ICONST_1);
+        mv.visitInsn(Opcodes.IRETURN);
+        mv.visitLabel(returnFalse);
+        mv.visitInsn(Opcodes.ICONST_0);
+        mv.visitInsn(Opcodes.IRETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+    }
+
+    /** 重算栈帧时允许按目标类的类加载器查找父类，失败时退回 Object。 */
+    private static final class LoaderClassWriter extends ClassWriter {
+        private final ClassLoader loader;
+
+        LoaderClassWriter(ClassReader reader, ClassLoader loader, int flags) {
+            super(reader, flags);
+            this.loader = loader;
+        }
+
+        @Override
+        protected ClassLoader getClassLoader() {
+            return loader != null ? loader : super.getClassLoader();
+        }
+
+        @Override
+        protected String getCommonSuperClass(String type1, String type2) {
+            try {
+                return super.getCommonSuperClass(type1, type2);
+            } catch (Throwable ignored) {
+                return "java/lang/Object";
+            }
         }
     }
 

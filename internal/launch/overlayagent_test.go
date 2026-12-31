@@ -41,7 +41,6 @@ func TestPrepareOverlayAgentWritesUsableJar(t *testing.T) {
 	for _, want := range []string{
 		"META-INF/MANIFEST.MF",
 		"com/ninezhou/ninevoxel/overlay/OverlayAgent.class",
-		"com/ninezhou/ninevoxel/overlay/SdlInputFilter.class",
 		"com/ninezhou/ninevoxel/overlay/OverlayHotkey.class",
 		"com/ninezhou/ninevoxel/overlay/OverlayUi.class",
 		"com/ninezhou/ninevoxel/overlay/OverlayRuntime.class",

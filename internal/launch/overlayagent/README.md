@@ -7,15 +7,14 @@
 | 路径 | 作用 |
 | --- | --- |
 | `src/com/ninezhou/ninevoxel/overlay/OverlayAgent.java` | Agent 入口（`premain`），注册类转换器 |
-| `OverlayTransformer.java` | ASM 改写：在 `GLFW.glfwSwapBuffers(J)V`（GLFW）、`SDLVideo.SDL_GL_SwapWindow(J)Z`（SDL3）、`Display.swapBuffers()V`（LWJGL2）入口插入 `AgentHooks` 调用；检测到 RenderPearl（26.4+）时改为在 `GameRenderer.render()V` 返回前插入帧末钩子；包装 LWJGL2 `Mouse.next/getDX/getDY` 与 `Keyboard.next` 做输入过滤 |
-| `RenderPearlBackend.java` | RenderPearl（Vulkan）后端：反射调用 RenderPearl 设备 API，在 `mainRenderTarget` 的颜色附件上打开 RenderPass 绘制覆盖层，复用字体图集与 SDL3 输入逻辑 |
-| `AgentHooks.java` | 静态钩子（`onGlfwSwapBuffers` / `onSdlSwapWindow` / `onLegacySwapBuffers`），异常全部吞掉，转入 `OverlayRuntime.onFrame` |
+| `OverlayTransformer.java` | ASM 改写：在 `GLFW.glfwSwapBuffers(J)V`（GLFW）、`SDLVideo.SDL_GL_SwapWindow(J)Z`（SDL3）、`Display.swapBuffers()V`（LWJGL2）入口插入 `AgentHooks` 调用；检测到 RenderPearl（26.4+）时改为在 `GameRenderer.render()V` 返回前插入帧末钩子；在 `SDLEventHandler` 类内注入私有静态事件过滤方法并重定向 `SDL_PollEvent` 调用；转换 `SDLVideo` 时登记游戏真实 SDL 模块的类加载器；包装 LWJGL2 `Mouse.next/getDX/getDY` 与 `Keyboard.next` 做输入过滤 |
+| `RenderPearlBackend.java` | RenderPearl（Vulkan）后端：反射调用 RenderPearl 设备 API，在 `mainRenderTarget` 的颜色附件上打开 RenderPass 绘制覆盖层，复用字体图集；键盘、鼠标、窗口与相对鼠标模式全部经 `AgentHooks` 的 SDL 反射桥接访问，不直接链接 `org.lwjgl.sdl.*` |
+| `AgentHooks.java` | 引导桥接静态钩子（`onGlfwSwapBuffers` / `onSdlSwapWindow` / `onLegacySwapBuffers` / `onRenderPearlFrame`）、SDL 输入过滤状态查询（`isSdlInputCaptured` / `isBlockedSdlInputType`）与 SDL3 反射输入桥接（键盘状态、鼠标状态、窗口尺寸、光标与相对鼠标模式）；异常全部吞掉 |
 | `OverlayRuntime.java` | 每帧驱动：热键开关、帧时间/FPS/1% Low 采样、堆内存与 GC 统计、实例信息与日志/截图/崩溃报告读取、快捷操作 |
 | `OverlayHotkey.java` | 快捷键解析与校验（`Shift+Tab`、`Ctrl+Alt+O` 等），由启动器设置传入 |
 | `OverlayUi.java` | 四页签面板（会话概览 / 性能状态 / 覆盖设置 / 关于与诊断）、性能 HUD 与游戏信息 HUD、收起提示、日志/崩溃报告弹窗 |
 | `MinecraftAccess.java` | 纯反射读取当前玩家/世界状态（游戏模式、坐标、维度、朝向、生命/饥饿/经验），解析失败每 3 秒重试，异常全部吞掉 |
 | `OverlayConfig.java` | 覆盖层界面设置持久化：读写数据根下的 `overlay-settings.properties`，原子替换，损坏字段回退默认值 |
-| `SdlInputFilter.java` | 26.3（SDL3）输入屏蔽：覆盖层打开时丢弃键盘、文本与鼠标 SDL 事件 |
 | `AbstractModernGlBackend.java` | LWJGL3 公共绘制：GLSL `#version 150 core` + VAO/VBO |
 | `ModernGlBackend.java` | LWJGL3/GLFW 窗口后端（Minecraft 1.13–26.2）：窗口尺寸、按键/鼠标轮询、光标模式走 GLFW |
 | `SdlGlBackend.java` | LWJGL3/SDL3 窗口后端（Minecraft 26.3+ 的 OpenGL 路径）：同上的输入/窗口操作走 `org.lwjgl.sdl.*` |
@@ -56,7 +55,7 @@ Forge/NeoForge 的 ModLauncher 用 `ModuleClassLoader` 加载游戏与 LWJGL，�
 - 两个 HUD 均支持 8 个锚点（左上/上/右上/左/右/左下/下/右下）；选择同一锚点时自动排布：顶部组向下竖排、底部组向上竖排、左/右中点向右/左横排，顺序固定为性能 HUD → 游戏信息 HUD；
 - 默认 `Shift+Tab`（可在启动器设置中修改）打开/关闭覆盖层面板，打开时按 `Esc` 或点击右上角「收起」也可关闭；
 - 面板含「会话概览 / 性能状态 / 覆盖设置 / 关于与诊断」四个页签；覆盖设置页可配置两个 HUD 及只读展示当前快捷键，快捷键修改需回到启动器设置；
-- 打开覆盖层时释放鼠标抓取并显示系统光标，点击不会穿透到游戏；26.3（SDL3）通过重定向 `SDLEventHandler` 的 `SDL_PollEvent` 丢弃键盘与鼠标输入事件，LWJGL2 通过过滤 `Mouse/Keyboard.next()` 实现；GLFW（1.13–26.2）路径尚未实现事件屏蔽；
+- 打开覆盖层时释放鼠标抓取并显示系统光标，点击不会穿透到游戏；SDL3（26.3+）通过 `SDLEventHandler` 内注入的事件过滤方法丢弃键盘、文本与鼠标输入事件，LWJGL2 通过过滤 `Mouse/Keyboard.next()` 实现；GLFW（1.13–26.2）路径尚未实现事件屏蔽；
 - 日志与崩溃报告以弹窗分页展示，不依赖滚轮事件；快捷操作：截图目录、实时日志、崩溃报告、重载资源包（提示 F3+T）、复制最新日志、打开游戏目录；
 - LWJGL2 路径通过包装 `Mouse.next()/getDX()/getDY()` 与 `Keyboard.next()` 吞掉游戏输入事件；鼠标增量归零，避免视角跟动。
 
@@ -65,7 +64,7 @@ Forge/NeoForge 的 ModLauncher 用 `ModuleClassLoader` 加载游戏与 LWJGL，�
 - 呈现路径：Minecraft 1.13–26.2 OpenGL 经 `GLFW.glfwSwapBuffers`，26.3 的 OpenGL 后端经 `SDLVideo.SDL_GL_SwapWindow`（窗口系统从 GLFW 换成 SDL3），26.4+ 默认的 RenderPearl/Vulkan 后端经 `GameRenderer.render()` 返回前的帧末钩子 + RenderPearl API 绘制。若某个版本/加载器绕开了上述呈现点，则不会显示。注意 26.3 等版本同时带有 RenderPearl API、能被装上 `GameRenderer.render()` 钩子，但实际仍走 OpenGL 交换链；因此 GL 交换钩子不再因存在 RenderPearl 钩子而被屏蔽：运行时只有在连续 3 个帧末钩子之间都没有收到任何 GL 交换帧时，才切换到 RenderPearl 后端（日志打印 `switching to RenderPearl frame hook backend`），否则继续以 GL 交换钩子为准，避免在 render() 返回处画进离屏目标导致“输入被拦截但覆盖层不显示”。
 - 字体图集依赖 `java.desktop`（`javax.imageio`）。若精简 JRE 缺少该模块，覆盖层会打印 `font atlas unavailable` 并自禁用，不影响游戏。
 - 启动器设置中的「游戏内覆盖」提供启用开关与快捷键修改；两个 HUD 的开关/位置/字段、面板透明度与缩放会在修改时立即写入数据根下的 `overlay-settings.properties`（路径由启动器通过 `-Dninevoxel.overlay.config` 传入），下次启动游戏自动恢复；未传入路径时退回用户主目录 `.ninevoxel-launcher/overlay-settings.properties`。
-- 输入屏蔽：LWJGL2（≤1.12.2）通过过滤 `Mouse/Keyboard.next()`（经引导桥接层，Forge 的 `ModuleClassLoader` 环境同样生效）；SDL3（26.3+）通过把 `SDLEventHandler` 的 `SDL_PollEvent` 调用重定向到 `SdlInputFilter`，覆盖层打开时丢弃键盘/文本/鼠标事件。`SdlInputFilter` 位于主 Jar，模块类加载器无法解析时转换器会跳过该重定向并打印 `skip SDLEventHandler input filter`（只损失该环境下的输入拦截，不会影响游戏）；GLFW（1.13–26.2）尚未拦截输入回调，点击仍可能同时传到游戏。
+- 输入屏蔽：LWJGL2（≤1.12.2）通过过滤 `Mouse/Keyboard.next()`（经引导桥接层，Forge 的 `ModuleClassLoader` 环境同样生效）；SDL3（26.3+）在 `SDLEventHandler` 类内注入私有静态方法 `$ninevoxel$pollSdlEvent(SDL_Event)`，并把类内对 `SDLEvents.SDL_PollEvent` 的调用重定向到它，过滤状态通过引导类路径上的 `AgentHooks.isSdlInputCaptured()` / `isBlockedSdlInputType(int)` 查询。26.4 Forge 使用 Java 25 模块层，`org.lwjgl.sdl` 位于 `SECURE-BOOTSTRAP`，外部主 Jar 中的 `SdlInputFilter` 会解析到另一份 `SDL_Event` 副本并触发 `LinkageError`，因此过滤逻辑必须与 `SDLEventHandler` 同模块、同加载器。`RenderPearlBackend` 的 SDL 输入也通过 `AgentHooks` 按转换 `SDLVideo` 时登记的真实 SDL 模块加载器反射调用，避免父委托拿到 app 类路径上的重复 LWJGL 副本而永远读不到按键；GLFW（1.13–26.2）尚未拦截输入回调，点击仍可能同时传到游戏。
 - 渲染上下文：Forge/NeoForge 会先创建早期显示窗口（加载界面）再创建游戏主窗口，游戏主窗口带独立的 OpenGL 上下文；覆盖层的 GL 对象（program/VAO/VBO/字体纹理）在创建它的上下文里才有效。运行时记录初始化时的窗口句柄，句柄变化后会打印 `window changed (... -> ...), rebuilding renderer resources` 并在新上下文重建全部绘制资源，否则每帧会产生 `GL_INVALID_VALUE` / `GL_INVALID_OPERATION` 的 GlDebug 错误且 HUD 不可见。窗口重建时 SDL 也可能复用同一个窗口指针地址（释放的堆块被新窗口重新分配到相同地址），此时句柄比较发现不了上下文已更换；现代 GL 后端每帧用 `glIsProgram` 校验旧 program 是否仍属于当前上下文，失效时打印 `GL context changed while window handle ... was reused, rebuilding renderer resources` 并重建绘制资源。RenderPearl（26.4+）使用独立的 GPU 设备对象，不做重建。
 - Forge/NeoForge 的模块类加载环境依赖引导桥接层工作：若日志出现 `bootstrap bridge installed`、`runtime loaded via ... (parent=cpw.mods.cl.ModuleClassLoader...)` 与 `frame hook active`，说明覆盖层已正确装载；若出现 `attach failed, overlay disabled` 或 `runtime unavailable, overlay disabled`，覆盖层会自禁用而不注入/不影响游戏。
 - Minecraft 26.3 类文件为 Java 25（class 版本 69），内嵌 ASM 必须是 9.9.1 或更高版本，否则转换 `SDLEventHandler` 会报 `Unsupported class file major version 69`。
