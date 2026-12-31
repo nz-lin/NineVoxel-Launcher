@@ -18,7 +18,7 @@ import (
 // 导致旧实例的清单缺少 FML 在运行期按 libraryDirectory 查找的 jar。这里只在
 // 明确缺少这些文件的实例上重算一次安装计划，把缺失且可下载的运行时库补进
 // 下载缓存、实例核心与清单；其它实例不做任何额外网络或磁盘操作。
-func (s *InstanceService) ensureLegacyForgeRuntimeArtifacts(
+func (s *instanceBackend) ensureLegacyForgeRuntimeArtifacts(
 	ctx context.Context,
 	instanceID, mcVersion, loaderKind, loaderVersion, versionID string,
 ) (bool, error) {

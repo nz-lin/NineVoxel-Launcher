@@ -40,7 +40,7 @@ type VerifyInstanceResult struct {
 //
 // 逐文件计算哈希（L2）：这是「知道到底坏没坏」的唯一方式，
 // 只比对存在性与大小会漏掉内容被替换的情况。
-func (s *InstanceService) VerifyInstance(req VerifyInstanceRequest) (VerifyInstanceResult, error) {
+func (s *instanceBackend) VerifyInstance(req VerifyInstanceRequest) (VerifyInstanceResult, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()
@@ -98,7 +98,7 @@ func (s *InstanceService) VerifyInstance(req VerifyInstanceRequest) (VerifyInsta
 //
 // 与安装不同，修复只补齐缺失或损坏的文件；当问题超出修复能力
 // （加载器产物或版本元数据损坏）时，返回 NeedsReinstall 让界面引导用户重装。
-func (s *InstanceService) RepairInstanceForUser(req RepairInstanceRequest) (RepairReport, error) {
+func (s *instanceBackend) RepairInstanceForUser(req RepairInstanceRequest) (RepairReport, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()

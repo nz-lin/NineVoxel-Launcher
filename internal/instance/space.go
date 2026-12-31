@@ -20,7 +20,7 @@ type CoreSpacePreview struct {
 }
 
 // PreviewInstanceCoreSpace 在重建实例核心前预估磁盘空间，不执行任何写入。
-func (s *InstanceService) PreviewInstanceCoreSpace(req IDRequest) (CoreSpacePreview, error) {
+func (s *instanceBackend) PreviewInstanceCoreSpace(req IDRequest) (CoreSpacePreview, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {

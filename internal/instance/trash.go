@@ -33,7 +33,7 @@ type TrashIDRequest struct {
 	TrashID string `json:"trashId"`
 }
 
-func (s *InstanceService) ListInstanceTrash() (TrashList, error) {
+func (s *instanceBackend) ListInstanceTrash() (TrashList, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
@@ -42,7 +42,7 @@ func (s *InstanceService) ListInstanceTrash() (TrashList, error) {
 	return s.listTrashLocked()
 }
 
-func (s *InstanceService) RestoreInstanceFromTrash(req TrashIDRequest) (List, error) {
+func (s *instanceBackend) RestoreInstanceFromTrash(req TrashIDRequest) (List, error) {
 	trashID := strings.TrimSpace(req.TrashID)
 	if !validateTrashID(trashID) {
 		return List{}, errors.New("回收站条目无效")
@@ -112,7 +112,7 @@ func (s *InstanceService) RestoreInstanceFromTrash(req TrashIDRequest) (List, er
 	return s.listLocked()
 }
 
-func (s *InstanceService) DeleteInstancePermanently(req TrashIDRequest) (TrashList, error) {
+func (s *instanceBackend) DeleteInstancePermanently(req TrashIDRequest) (TrashList, error) {
 	trashID := strings.TrimSpace(req.TrashID)
 	if !validateTrashID(trashID) || instanceIDFromTrashID(trashID) == "" {
 		return TrashList{}, errors.New("回收站条目无效")
@@ -145,7 +145,7 @@ func (s *InstanceService) DeleteInstancePermanently(req TrashIDRequest) (TrashLi
 	return s.listTrashLocked()
 }
 
-func (s *InstanceService) EmptyInstanceTrash() (TrashList, error) {
+func (s *instanceBackend) EmptyInstanceTrash() (TrashList, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
@@ -194,11 +194,11 @@ func (s *InstanceService) EmptyInstanceTrash() (TrashList, error) {
 // 刻意吞掉错误：调用方刚完成的是「删除实例」这类用户可见操作，核心清理只是
 // 附带的磁盘回收。把清理失败包装成操作失败会误导用户重复删除，而真正的
 // 清理入口（设置页）会如实报告原因。
-func (s *InstanceService) reclaimUnusedCoreSilently() {
+func (s *instanceBackend) reclaimUnusedCoreSilently() {
 	_, _ = s.CleanupUnusedCore()
 }
 
-func (s *InstanceService) listTrashLocked() (TrashList, error) {
+func (s *instanceBackend) listTrashLocked() (TrashList, error) {
 	result := TrashList{Items: []TrashItem{}}
 	root, err := managedPath(s.root, trashRootRel)
 	if err != nil {
@@ -260,7 +260,7 @@ func (s *InstanceService) listTrashLocked() (TrashList, error) {
 	return result, nil
 }
 
-func (s *InstanceService) trashManifestLocked(directory, instanceID string, deletedAtMS int64) (instanceManifest, error) {
+func (s *instanceBackend) trashManifestLocked(directory, instanceID string, deletedAtMS int64) (instanceManifest, error) {
 	manifest, err := readInstanceManifest(directory)
 	if err == nil {
 		return manifest, nil

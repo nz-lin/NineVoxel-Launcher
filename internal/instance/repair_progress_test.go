@@ -33,7 +33,7 @@ func TestRepairDoesNotRegressInstallProgressOrTaskID(t *testing.T) {
 		t.Fatal(err)
 	}
 	runnerCalls := 0
-	repairDownloadRunner = func(s *InstanceService, _ context.Context, _ string, plan download.TransferPlan, _, _ float64) error {
+	repairDownloadRunner = func(s *instanceBackend, _ context.Context, _ string, plan download.TransferPlan, _, _ float64) error {
 		runnerCalls++
 		for _, planItem := range plan.Items {
 			// 模拟下载器只写入数据根缓存；随后修复流程会复制进实例 core。

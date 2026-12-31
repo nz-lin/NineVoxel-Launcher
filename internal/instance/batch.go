@@ -66,7 +66,7 @@ func normalizeBatchIDs(ids []string) ([]string, error) {
 //
 // 每个实例单独校验运行状态并落盘，某个实例失败不会回滚已成功的其他实例；
 // 调用方必须展示逐项结果，不能把部分成功显示成全部成功。
-func (s *InstanceService) BatchUpdateInstances(req BatchUpdateRequest) (BatchResult, error) {
+func (s *instanceBackend) BatchUpdateInstances(req BatchUpdateRequest) (BatchResult, error) {
 	ids, idsErr := normalizeBatchIDs(req.InstanceIDs)
 	if idsErr != nil {
 		return BatchResult{}, idsErr
@@ -134,7 +134,7 @@ func (s *InstanceService) BatchUpdateInstances(req BatchUpdateRequest) (BatchRes
 //
 // 复用单实例删除，保留取消安装、核心引用回收、选中项重建等既有语义。
 // 运行中的实例会被跳过；其他实例继续处理，最终列表以数据库为准。
-func (s *InstanceService) BatchDeleteInstances(req BatchDeleteRequest) (BatchResult, error) {
+func (s *instanceBackend) BatchDeleteInstances(req BatchDeleteRequest) (BatchResult, error) {
 	ids, idsErr := normalizeBatchIDs(req.InstanceIDs)
 	if idsErr != nil {
 		return BatchResult{}, idsErr

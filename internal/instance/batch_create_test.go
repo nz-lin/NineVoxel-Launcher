@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func waitForBatchInstalled(t *testing.T, s *InstanceService, count int) []Instance {
+func waitForBatchInstalled(t *testing.T, s *instanceBackend, count int) []Instance {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {

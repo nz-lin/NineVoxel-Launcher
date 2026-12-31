@@ -48,7 +48,7 @@ func (item *Instance) setInstallationStage(phase string, current, total int) {
 
 // reportInstallationStage 仅由真实的安装步骤调用。估算比例用于已有的整体进度，
 // 不会按比例推导步骤，也不会因为某个下载计划完成就报告安装完成。
-func (s *InstanceService) reportInstallationStage(id, phase string, progress float64, current, total int) error {
+func (s *instanceBackend) reportInstallationStage(id, phase string, progress float64, current, total int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item, err := s.getLocked(id)

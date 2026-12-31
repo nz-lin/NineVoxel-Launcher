@@ -44,7 +44,7 @@ func manifestContainsPath(manifest core.Manifest, path string) bool {
 
 // newLegacyFMLTestInstance 创建一个带完整旧 FML 核心清单的已安装测试实例。
 // 状态写回走正式索引保存路径，确保实例目录的 instance.json 与数据库一致。
-func newLegacyFMLTestInstance(t *testing.T, s *InstanceService, name string, spec loader.LegacyFMLFile, body string) (Instance, string) {
+func newLegacyFMLTestInstance(t *testing.T, s *instanceBackend, name string, spec loader.LegacyFMLFile, body string) (Instance, string) {
 	t.Helper()
 	config := testConfig(name)
 	config.MCVersion = "1.5.2"
@@ -227,7 +227,7 @@ func TestLegacyFMLRepairRestoresCoreAndGameDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := &InstanceService{root: root}
+	s := &instanceBackend{root: root}
 	planned := false
 	runPlan := func(_ context.Context, _ string, plan download.TransferPlan, _, _ float64) error {
 		planned = true

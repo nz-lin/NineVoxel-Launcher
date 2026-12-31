@@ -12,9 +12,9 @@ import (
 	"example.com/ninevoxel/launcher/internal/launch"
 )
 
-func testService(t *testing.T) *InstanceService {
+func testService(t *testing.T) *instanceBackend {
 	t.Helper()
-	s := &InstanceService{root: t.TempDir()}
+	s := &instanceBackend{root: t.TempDir()}
 	t.Cleanup(func() {
 		if err := s.ServiceShutdown(); err != nil {
 			t.Error(err)
@@ -62,7 +62,7 @@ func TestInstancePersistenceAndSelection(t *testing.T) {
 	if _, err := s.SelectInstance(IDRequest{InstanceID: second.ID}); err != nil {
 		t.Fatal(err)
 	}
-	reopened := &InstanceService{root: s.root}
+	reopened := &instanceBackend{root: s.root}
 	defer reopened.ServiceShutdown()
 	list, err := reopened.ListInstances()
 	if err != nil {
@@ -199,7 +199,7 @@ func TestInstanceManifestSurvivesDatabaseLoss(t *testing.T) {
 		_ = os.Remove(filepath.Join(s.root, "app.db"+suffix))
 	}
 
-	reopened := &InstanceService{root: s.root}
+	reopened := &instanceBackend{root: s.root}
 	defer reopened.ServiceShutdown()
 	list, err := reopened.ListInstances()
 	if err != nil {
@@ -559,7 +559,7 @@ func TestInterruptedInstallSurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened := &InstanceService{root: s.root}
+	reopened := &instanceBackend{root: s.root}
 	defer reopened.ServiceShutdown()
 	list, err := reopened.ListInstances()
 	if err != nil {
@@ -571,7 +571,7 @@ func TestInterruptedInstallSurvivesRestart(t *testing.T) {
 }
 
 func TestShutdownCancelsInstaller(t *testing.T) {
-	s := &InstanceService{root: t.TempDir()}
+	s := &instanceBackend{root: t.TempDir()}
 	s.installer = func(ctx context.Context, _ Instance) error { <-ctx.Done(); return ctx.Err() }
 	item, err := s.CreateInstance(testConfig("shutdown"))
 	if err != nil {

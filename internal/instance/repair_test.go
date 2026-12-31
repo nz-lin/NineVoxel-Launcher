@@ -11,7 +11,7 @@ import (
 )
 
 // setupRepairFixture 构造一个「已完整安装」的版本，返回实例与关键路径。
-func setupRepairFixture(t *testing.T) (*InstanceService, Instance, string) {
+func setupRepairFixture(t *testing.T) (*instanceBackend, Instance, string) {
 	t.Helper()
 	s := testService(t)
 
@@ -207,7 +207,7 @@ func TestNativesAreInstanceScoped(t *testing.T) {
 //
 // ResolveLaunchConfig 读的是包级变量而不是服务字段，不重定向会指向
 // 真实用户目录。
-func redirectLaunchDataRoot(t *testing.T, s *InstanceService) {
+func redirectLaunchDataRoot(t *testing.T, s *instanceBackend) {
 	t.Helper()
 	restore := launchDataRoot
 	root := s.root

@@ -62,7 +62,7 @@ func assembleLegacyAssetsAt(dataRoot string, index download.AssetIndex) ([]strin
 
 // assembleLegacyAssetsForInstall 把安装期旧式资源派生文件加入清单的下载
 // 产物列表，让核心物化/重建/校验都覆盖它们。
-func (s *InstanceService) assembleLegacyAssetsForInstall(artifacts *installArtifacts, index download.AssetIndex) error {
+func (s *instanceBackend) assembleLegacyAssetsForInstall(artifacts *installArtifacts, index download.AssetIndex) error {
 	paths, err := assembleLegacyAssetsAt(s.root, index)
 	if err != nil {
 		return err
@@ -77,7 +77,7 @@ func (s *InstanceService) assembleLegacyAssetsForInstall(artifacts *installArtif
 //
 // 已通过大小与 SHA-1 校验的目标会跳过；文件缺失、损坏或存在非法链接时
 // 从实例核心复制，绝不反向修改核心。
-func (s *InstanceService) syncMapToResources(instanceID, versionID string) (int, error) {
+func (s *instanceBackend) syncMapToResources(instanceID, versionID string) (int, error) {
 	coreRoot, err := s.instanceCoreRootFor(instanceID)
 	if err != nil {
 		return 0, err

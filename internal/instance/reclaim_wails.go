@@ -4,7 +4,7 @@ package instance
 //
 // 供设置页的「清理未使用核心」入口调用。返回统计而不是静默执行：用户点这个
 // 按钮就是为了知道「到底释放了多少、为什么有些没删」。
-func (s *InstanceService) CleanupUnusedCoreForUser() (ReclaimReport, error) {
+func (s *instanceBackend) CleanupUnusedCoreForUser() (ReclaimReport, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {

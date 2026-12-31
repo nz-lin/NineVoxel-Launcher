@@ -118,7 +118,7 @@ func TestLegacyDefaultPartitionMigratesToDefaultGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened := &InstanceService{root: s.root}
+	reopened := &instanceBackend{root: s.root}
 	t.Cleanup(func() { _ = reopened.ServiceShutdown() })
 	list, err := reopened.ListInstances()
 	if err != nil {
@@ -174,7 +174,7 @@ func TestLegacyDatabaseIndexBootstrapsMissingManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reopened := &InstanceService{root: s.root}
+	reopened := &instanceBackend{root: s.root}
 	t.Cleanup(func() { _ = reopened.ServiceShutdown() })
 	list, err := reopened.ListInstances()
 	if err != nil {

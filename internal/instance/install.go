@@ -22,7 +22,7 @@ import (
 //
 // 已完整安装的版本直接复用：核心版本由所有实例共用，因此「复制 5 个同版本
 // 实例」只应付一次安装代价。复用判据是核心安装清单（见 coreinstall.go）。
-func (s *InstanceService) install(ctx context.Context, item Instance) error {
+func (s *instanceBackend) install(ctx context.Context, item Instance) error {
 	if err := s.reportInstallationStage(item.ID, installResolving, 0, 0, 0); err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (s *InstanceService) install(ctx context.Context, item Instance) error {
 // installPreparedVersion 安装一个可直接推导出版本 ID 的版本（原版 / profile 类加载器）。
 //
 // 返回本次安装落盘的产物，供调用方构建清单。
-func (s *InstanceService) installPreparedVersion(ctx context.Context, item Instance, versionID string, maxProgress float64) (installArtifacts, error) {
+func (s *instanceBackend) installPreparedVersion(ctx context.Context, item Instance, versionID string, maxProgress float64) (installArtifacts, error) {
 	if err := s.reportInstallationStage(item.ID, installResolving, 0, 0, 0); err != nil {
 		return installArtifacts{}, err
 	}
@@ -87,7 +87,7 @@ func (s *InstanceService) installPreparedVersion(ctx context.Context, item Insta
 }
 
 // installPrepared 使用调用方提供的下载函数安装给定计划（测试注入点）。
-func (s *InstanceService) installPrepared(ctx context.Context, item Instance, prepared version.Installation, runPlan func(context.Context, string, download.TransferPlan, float64, float64) error) (installArtifacts, error) {
+func (s *instanceBackend) installPrepared(ctx context.Context, item Instance, prepared version.Installation, runPlan func(context.Context, string, download.TransferPlan, float64, float64) error) (installArtifacts, error) {
 	return s.installPreparedRange(ctx, item, prepared, runPlan, 1)
 }
 
@@ -95,7 +95,7 @@ func (s *InstanceService) installPrepared(ctx context.Context, item Instance, pr
 //
 // 返回本次安装**确实落盘**的相对路径集合，供清单构建使用。返回值只包含
 // 成功写入的文件，失败时调用方不会得到清单——这是「清单是唯一判据」的前提。
-func (s *InstanceService) installPreparedRange(ctx context.Context, item Instance, prepared version.Installation, runPlan func(context.Context, string, download.TransferPlan, float64, float64) error, maxProgress float64) (installArtifacts, error) {
+func (s *instanceBackend) installPreparedRange(ctx context.Context, item Instance, prepared version.Installation, runPlan func(context.Context, string, download.TransferPlan, float64, float64) error, maxProgress float64) (installArtifacts, error) {
 	artifacts := installArtifacts{}
 	if maxProgress <= 0 || maxProgress > 1 {
 		maxProgress = 1
@@ -210,16 +210,16 @@ type installArtifacts struct {
 	ProcessorOutputs []string
 }
 
-func (s *InstanceService) runPlan(ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
+func (s *instanceBackend) runPlan(ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
 	return s.runPlanWithProgress(ctx, id, plan, base, span, true)
 }
 
 // runRepairPlan 执行修复用的下载计划：不写入安装进度/安装任务 ID。
-func (s *InstanceService) runRepairPlan(ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
+func (s *instanceBackend) runRepairPlan(ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
 	return s.runPlanWithProgress(ctx, id, plan, base, span, false)
 }
 
-func (s *InstanceService) runPlanWithProgress(ctx context.Context, id string, plan download.TransferPlan, base, span float64, updateInstallProgress bool) error {
+func (s *instanceBackend) runPlanWithProgress(ctx context.Context, id string, plan download.TransferPlan, base, span float64, updateInstallProgress bool) error {
 	if err := ctx.Err(); err != nil {
 		return errors.New("安装已中断，请重试")
 	}
@@ -280,7 +280,7 @@ func (s *InstanceService) runPlanWithProgress(ctx context.Context, id string, pl
 	}
 }
 
-func (s *InstanceService) progress(id, task string, value float64, javaMajor int) error {
+func (s *instanceBackend) progress(id, task string, value float64, javaMajor int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	item, err := s.getLocked(id)

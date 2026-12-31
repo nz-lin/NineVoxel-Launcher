@@ -62,13 +62,13 @@ type Deps struct {
 	RebuildEmitter *events.Emitter
 }
 
-// defaultInstanceSelector 是未注入选择器时（单测直接构造 &InstanceService{}）使用的固定仅官方选择器。
+// defaultInstanceSelector 是未注入选择器时（单测直接构造 &instanceBackend{}）使用的固定仅官方选择器。
 var defaultInstanceSelector = source.NewSelector(source.SelectorOptions{
 	ModeProvider: func() source.Mode { return source.ModeOfficial },
 })
 
 // sourceSelector 返回实例模块使用的来源选择器；未注入时退回固定仅官方选择器。
-func (s *InstanceService) sourceSelector() *source.Selector {
+func (s *instanceBackend) sourceSelector() *source.Selector {
 	if s != nil && s.selector != nil {
 		return s.selector
 	}
@@ -76,7 +76,7 @@ func (s *InstanceService) sourceSelector() *source.Selector {
 }
 
 // ensureMinecraftMetadata 确保 Minecraft 版本元数据就位（供 loader.EnsureProfile 使用）。
-func (s *InstanceService) ensureMinecraftMetadata(versionID string) *version.AppError {
+func (s *instanceBackend) ensureMinecraftMetadata(versionID string) *version.AppError {
 	if s == nil || s.versions == nil {
 		return &version.AppError{
 			Code:      version.ErrorCodeVersionJSON,
@@ -89,7 +89,7 @@ func (s *InstanceService) ensureMinecraftMetadata(versionID string) *version.App
 }
 
 // prepareInstallation 解析版本安装信息；版本服务尚未注入时返回明确错误。
-func (s *InstanceService) prepareInstallation(versionID string) (version.Installation, error) {
+func (s *instanceBackend) prepareInstallation(versionID string) (version.Installation, error) {
 	if s == nil || s.versions == nil {
 		return version.Installation{}, errors.New("版本服务尚未接入，无法解析版本安装信息")
 	}
@@ -98,8 +98,8 @@ func (s *InstanceService) prepareInstallation(versionID string) (version.Install
 
 // cancelInstanceDownloads 取消该实例操作组下所有未结束的下载任务。
 //
-// 未注入下载队列（仅测试会以 &InstanceService{root: ...} 构造）时为空操作。
-func (s *InstanceService) cancelInstanceDownloads(instanceID string) {
+// 未注入下载队列（仅测试会以 &instanceBackend{root: ...} 构造）时为空操作。
+func (s *instanceBackend) cancelInstanceDownloads(instanceID string) {
 	if s == nil || s.downloads == nil {
 		return
 	}

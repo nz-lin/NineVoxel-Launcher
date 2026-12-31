@@ -109,7 +109,7 @@ func TestVersionInUseByRunningGameReadsLeaseTable(t *testing.T) {
 
 	writeLease(t, s.root, "26.3", 4242, 777000)
 	// 租约管理器按数据根缓存，这里重建服务以读到新写入的表。
-	reopened := &InstanceService{root: s.root}
+	reopened := &instanceBackend{root: s.root}
 	if !reopened.versionInUseByRunningGame("26.3") {
 		t.Fatal("租约表里有的版本应判定为运行中")
 	}

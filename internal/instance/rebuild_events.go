@@ -14,7 +14,7 @@ import (
 // 发射失败被刻意忽略：调用方处在重建的关键路径上，进度事件丢失只影响观感，
 // 让它去中断重建是本末倒置。发射器由组合根注入并经 BindApp 绑定，未绑定时
 // Emit 只返回错误、不会 panic。
-func (s *InstanceService) emitRebuildProgress(phase string, progress float64) {
+func (s *instanceBackend) emitRebuildProgress(phase string, progress float64) {
 	if s == nil || s.rebuildEmitter == nil {
 		return
 	}

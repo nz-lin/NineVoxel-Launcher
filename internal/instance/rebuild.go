@@ -54,7 +54,7 @@ type coreRebuildTarget struct {
 // 保留无参签名供设置页使用：实际执行的是「当前选中实例」的实例级核心
 // 重建（instances/<id>/core），不再替换数据根下的共享目录。需要显式指定
 // 实例时使用 RebuildInstanceCore。
-func (s *InstanceService) RebuildCoreForUser() (RebuildCoreResult, error) {
+func (s *instanceBackend) RebuildCoreForUser() (RebuildCoreResult, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()
@@ -80,7 +80,7 @@ func (s *InstanceService) RebuildCoreForUser() (RebuildCoreResult, error) {
 //
 // 与旧共享核心重建的区别：只读取并替换 instances/<id>/core，不触碰其他
 // 实例，也不替换数据根下的共享下载缓存。运行中的实例直接拒绝。
-func (s *InstanceService) RebuildInstanceCore(req IDRequest) (RebuildCoreResult, error) {
+func (s *instanceBackend) RebuildInstanceCore(req IDRequest) (RebuildCoreResult, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()
@@ -104,7 +104,7 @@ func (s *InstanceService) RebuildInstanceCore(req IDRequest) (RebuildCoreResult,
 }
 
 // rebuildInstanceCore 是实例级重建实现。
-func (s *InstanceService) rebuildInstanceCore(ctx context.Context, instanceID string, progress func(string, float64)) (RebuildCoreResult, error) {
+func (s *instanceBackend) rebuildInstanceCore(ctx context.Context, instanceID string, progress func(string, float64)) (RebuildCoreResult, error) {
 	result := RebuildCoreResult{}
 	if err := ctx.Err(); err != nil {
 		return result, errors.New("重建已取消")
@@ -236,7 +236,7 @@ func coreManifestExists(coreRoot, versionID string) bool {
 }
 
 // rebuildCore 是重建的实现；progress 可为空。
-func (s *InstanceService) rebuildCore(ctx context.Context, progress func(string, float64)) (RebuildCoreResult, error) {
+func (s *instanceBackend) rebuildCore(ctx context.Context, progress func(string, float64)) (RebuildCoreResult, error) {
 	result := RebuildCoreResult{}
 	if err := ctx.Err(); err != nil {
 		return result, errors.New("重建已取消")
@@ -299,7 +299,7 @@ func (s *InstanceService) rebuildCore(ctx context.Context, progress func(string,
 //
 // 只处理 InstallationState 为 installed 的实例：未安装完成的实例没有可靠的
 // 清单，把它们的半成品纳入重建只会扩大风险。
-func (s *InstanceService) collectRebuildTargets(ctx context.Context, progress func(string, float64)) ([]coreRebuildTarget, error) {
+func (s *instanceBackend) collectRebuildTargets(ctx context.Context, progress func(string, float64)) ([]coreRebuildTarget, error) {
 	list, err := s.ListInstances()
 	if err != nil {
 		return nil, err
@@ -350,7 +350,7 @@ func (s *InstanceService) collectRebuildTargets(ctx context.Context, progress fu
 }
 
 // prepareRebuildTarget 读取清单并保证该版本完整；不完整时先尝试修复。
-func (s *InstanceService) prepareRebuildTarget(ctx context.Context, target *coreRebuildTarget, index, total int, progress func(string, float64)) (core.Manifest, error) {
+func (s *instanceBackend) prepareRebuildTarget(ctx context.Context, target *coreRebuildTarget, index, total int, progress func(string, float64)) (core.Manifest, error) {
 	if progress != nil {
 		progress(fmt.Sprintf("正在校验版本 %s（%d/%d）", target.versionID, index+1, total), 0.02)
 	}
@@ -396,7 +396,7 @@ func (s *InstanceService) prepareRebuildTarget(ctx context.Context, target *core
 //
 // 只复制清单里的路径：暂存目录不存在的文件（旧版本残留、失败的安装目录）
 // 自然被排除在新核心之外。
-func (s *InstanceService) populateRebuild(ctx context.Context, stagingRoot string, targets []coreRebuildTarget, progress func(string, float64)) error {
+func (s *instanceBackend) populateRebuild(ctx context.Context, stagingRoot string, targets []coreRebuildTarget, progress func(string, float64)) error {
 	unique := rebuildUniquePaths(targets)
 	total := len(unique)
 	done := 0

@@ -212,7 +212,7 @@ func TestClearEndedInstallationTasksDismissesWorkerFinishingAfterClick(t *testin
 // 进程重启后仍生效，不会因“上次安装已中断”的恢复逻辑重新留下已清理阶段。
 func TestStartupDismissesInterruptedStageAfterClear(t *testing.T) {
 	root := t.TempDir()
-	s := &InstanceService{root: root}
+	s := &instanceBackend{root: root}
 	item, err := s.CreateInstance(testConfig("重启前清理的安装"))
 	if err != nil {
 		t.Fatal(err)
@@ -251,9 +251,9 @@ func TestStartupDismissesInterruptedStageAfterClear(t *testing.T) {
 }
 
 // testServiceAtRoot 与 testService 相同，但允许重启后的测试实例复用同一数据根。
-func testServiceAtRoot(t *testing.T, root string) *InstanceService {
+func testServiceAtRoot(t *testing.T, root string) *instanceBackend {
 	t.Helper()
-	s := &InstanceService{root: root}
+	s := &instanceBackend{root: root}
 	t.Cleanup(func() {
 		_ = s.ServiceShutdown()
 	})

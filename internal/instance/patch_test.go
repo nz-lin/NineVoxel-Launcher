@@ -8,7 +8,7 @@ import (
 )
 
 // setupPatchFixture 准备一个「已安装」的实例与它的核心版本声明。
-func setupPatchFixture(t *testing.T) (*InstanceService, string) {
+func setupPatchFixture(t *testing.T) (*instanceBackend, string) {
 	t.Helper()
 	s := testService(t)
 	item, err := s.CreateInstance(testConfig("版本覆盖"))

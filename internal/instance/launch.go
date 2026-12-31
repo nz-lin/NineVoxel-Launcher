@@ -68,9 +68,9 @@ func ResolveLaunchConfig(instanceID string) (LaunchConfig, error) {
 
 // ResolveLaunchConfigForStart 抢占同实例的后台核验，并执行正式启动的权威检查。
 //
-// 作为 *InstanceService 的方法，由组合根在装配启动解析器时绑定到当前实例服务，
+// 作为 *instanceBackend 的方法，由组合根在装配启动解析器时绑定到当前实例服务，
 // 不再依赖包级默认实例单例。
-func (s *InstanceService) ResolveLaunchConfigForStart(instanceID string) (LaunchConfig, error) {
+func (s *instanceBackend) ResolveLaunchConfigForStart(instanceID string) (LaunchConfig, error) {
 	return resolveLaunchConfig(s, instanceID, prioritizeLaunchConfig)
 }
 
@@ -87,7 +87,7 @@ const (
 	prioritizeLaunchConfig
 )
 
-func resolveLaunchConfig(service *InstanceService, instanceID string, mode launchConfigMode) (LaunchConfig, error) {
+func resolveLaunchConfig(service *instanceBackend, instanceID string, mode launchConfigMode) (LaunchConfig, error) {
 	id := strings.TrimSpace(instanceID)
 	if !validateInstanceID(id) {
 		return LaunchConfig{}, errors.New("实例标识无效")

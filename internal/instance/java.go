@@ -26,7 +26,7 @@ type JavaReadinessRequest struct {
 // 返回 Ready=false 时界面应弹出「安装或指定 Java」的对话框，并用
 // RequiredJavaMajor 预选要下载的大版本。它不是错误：缺 Java 是可预期的、
 // 用户可自行解决的状态。
-func (s *InstanceService) CheckLaunchJava(req JavaReadinessRequest) (launch.JavaReadiness, error) {
+func (s *instanceBackend) CheckLaunchJava(req JavaReadinessRequest) (launch.JavaReadiness, error) {
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()

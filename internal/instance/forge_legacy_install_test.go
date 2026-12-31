@@ -152,7 +152,7 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 	prepareInstallerBaseVersionHook = func(string) (version.Installation, error) {
 		return version.Installation{}, nil
 	}
-	runInstallerBaseInstall = func(*InstanceService, context.Context, Instance, version.Installation, float64) (installArtifacts, error) {
+	runInstallerBaseInstall = func(*instanceBackend, context.Context, Instance, version.Installation, float64) (installArtifacts, error) {
 		return installArtifacts{}, nil
 	}
 	javaCalled := false
@@ -172,7 +172,7 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 		return plan, planErr
 	}
 	var libraryPlan download.TransferPlan
-	runLoaderInstallPlan = func(s *InstanceService, _ context.Context, _ string, plan download.TransferPlan, _, _ float64) error {
+	runLoaderInstallPlan = func(s *instanceBackend, _ context.Context, _ string, plan download.TransferPlan, _, _ float64) error {
 		if len(plan.Items) == 0 {
 			return nil
 		}

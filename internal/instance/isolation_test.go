@@ -238,7 +238,7 @@ func TestListInstancesReportsRealContentCounts(t *testing.T) {
 }
 
 // seedInstalledVersion 在下载缓存中写入一个带清单的版本并严格物化到实例 core。
-func seedInstalledVersion(t *testing.T, s *InstanceService, instanceID string, kind loader.Kind, versionID, mcVersion, loaderVersion string) string {
+func seedInstalledVersion(t *testing.T, s *instanceBackend, instanceID string, kind loader.Kind, versionID, mcVersion, loaderVersion string) string {
 	t.Helper()
 	versionDirRel := "versions/" + versionID
 	if kind != loader.KindVanilla {
@@ -318,7 +318,7 @@ func writeCacheFile(t *testing.T, root, rel, content string) {
 	}
 }
 
-func markInstanceInstalledWithLoader(t *testing.T, s *InstanceService, item Instance, loaderKind, loaderVersion, versionID string) Instance {
+func markInstanceInstalledWithLoader(t *testing.T, s *instanceBackend, item Instance, loaderKind, loaderVersion, versionID string) Instance {
 	t.Helper()
 	item.Loader = loaderKind
 	item.LoaderVersion = loaderVersion
@@ -523,7 +523,7 @@ func TestRecordPlaySessionPersistsRealStats(t *testing.T) {
 		t.Fatalf("忽略启动失败记录不应报错: %v", err)
 	}
 	// 重启实例服务后从 instance.json 重新对账，统计应保持。
-	reopened := &InstanceService{root: s.root}
+	reopened := &instanceBackend{root: s.root}
 	t.Cleanup(func() { _ = reopened.ServiceShutdown() })
 	list, err := reopened.ListInstances()
 	if err != nil {

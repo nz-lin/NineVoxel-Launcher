@@ -27,7 +27,7 @@ import (
 //
 // 锁表按需惰性创建：服务尚未 openLocked 时也必须有效。若在这里返回空操作，
 // 并发安装会静默失去保护——这类问题只在多实例同时安装时暴露，很难复现。
-func (s *InstanceService) coreInstallLock(identity string) func() {
+func (s *instanceBackend) coreInstallLock(identity string) func() {
 	s.mu.Lock()
 	if s.installLocks == nil {
 		s.installLocks = newInstallLockTable()
@@ -52,7 +52,7 @@ func (s *InstanceService) coreInstallLock(identity string) func() {
 //
 // 任一不满足都返回未命中，由调用方重新安装。慢速校验（逐文件哈希）不放在
 // 这里：它在每次安装入口做会显著拖慢启动，改由修复流程按需触发。
-func (s *InstanceService) installedVersionID(identity loader.Kind, mcVersion, loaderVersion string) (string, bool) {
+func (s *instanceBackend) installedVersionID(identity loader.Kind, mcVersion, loaderVersion string) (string, bool) {
 	installIdentity, err := core.NewIdentity(core.Kind(identity), mcVersion, loaderVersion)
 	if err != nil {
 		return "", false
@@ -234,7 +234,7 @@ func versionLibrariesPresent(root, versionID string) bool {
 //
 // 刻意不把安装器文件哈希算进来：它需要先下载才能得到，而本函数在安装前
 // 就要用于判断；同一加载器版本的安装器内容由官方保证稳定。
-func (s *InstanceService) recipeFingerprint(kind loader.Kind, mcVersion, loaderVersion string) string {
+func (s *instanceBackend) recipeFingerprint(kind loader.Kind, mcVersion, loaderVersion string) string {
 	installIdentity, err := core.NewIdentity(core.Kind(kind), mcVersion, loaderVersion)
 	if err != nil {
 		return ""
@@ -250,7 +250,7 @@ func (s *InstanceService) recipeFingerprint(kind loader.Kind, mcVersion, loaderV
 //
 // 调用方必须传入本次安装**确实落盘**的产物；任一文件缺失都会让整次安装
 // 判定为失败，而不是写出一份不完整的清单。
-func (s *InstanceService) writeCoreManifest(kind loader.Kind, mcVersion, loaderVersion, versionID string, artifacts installArtifacts) error {
+func (s *instanceBackend) writeCoreManifest(kind loader.Kind, mcVersion, loaderVersion, versionID string, artifacts installArtifacts) error {
 	identity, err := core.NewIdentity(core.Kind(kind), mcVersion, loaderVersion)
 	if err != nil {
 		return errors.New("安装身份无效，无法记录安装清单")
@@ -333,7 +333,7 @@ func coreVersionDirRel(kind loader.Kind, versionID string) (string, error) {
 //  2. 取安装身份锁后再检查一次——排队期间可能已被另一个请求完成；
 //  3. 执行安装；
 //  4. 写清单（唯一的「提交点」）。
-func (s *InstanceService) installWithManifest(ctx context.Context, kind loader.Kind, mcVersion, loaderVersion, versionID string, run func() (installArtifacts, error)) error {
+func (s *instanceBackend) installWithManifest(ctx context.Context, kind loader.Kind, mcVersion, loaderVersion, versionID string, run func() (installArtifacts, error)) error {
 	if err := ctx.Err(); err != nil {
 		return errors.New("安装已中断，请重试")
 	}

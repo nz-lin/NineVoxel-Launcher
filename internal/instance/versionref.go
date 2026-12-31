@@ -25,7 +25,7 @@ import (
 //
 // 读取失败（清单损坏、目录不可读）按「仍被引用」处理：宁可留下一个无人引用的
 // 版本目录，也不能删掉别人正在用的。
-func (s *InstanceService) versionReferencedByOthers(versionID, exceptInstanceID string) bool {
+func (s *instanceBackend) versionReferencedByOthers(versionID, exceptInstanceID string) bool {
 	referenced, err := s.collectReferencedVersionsSkipping(exceptInstanceID)
 	if err != nil {
 		return true
@@ -46,7 +46,7 @@ func (s *InstanceService) versionReferencedByOthers(versionID, exceptInstanceID 
 //   - 其他实例仍引用该版本（引用检查）；
 //   - 有游戏进程正在使用该版本（运行时租约，由 core.RemoveVersionDir 检查）；
 //   - 目录不存在或不在受支持的版本根下。
-func (s *InstanceService) removeCoreVersionIfUnreferenced(versionID, exceptInstanceID string) bool {
+func (s *instanceBackend) removeCoreVersionIfUnreferenced(versionID, exceptInstanceID string) bool {
 	if !safeVersionDirectoryName(versionID) {
 		return false
 	}
@@ -64,7 +64,7 @@ func (s *InstanceService) removeCoreVersionIfUnreferenced(versionID, exceptInsta
 //
 // 覆盖活动实例与回收站实例：回收站里的实例仍要能还原，删掉它依赖的版本会让
 // 「还原」变成一次必然失败的启动。
-func (s *InstanceService) collectReferencedVersions() (map[string]struct{}, error) {
+func (s *instanceBackend) collectReferencedVersions() (map[string]struct{}, error) {
 	return s.collectReferencedVersionsSkipping("")
 }
 
@@ -73,7 +73,7 @@ func (s *InstanceService) collectReferencedVersions() (map[string]struct{}, erro
 //
 // 排除逻辑用于「卸载加载器」这类操作：调用方已经改写了该实例的 VersionID，
 // 但内存快照仍是旧值，按 ID 排除比依赖磁盘状态更稳定。
-func (s *InstanceService) collectReferencedVersionsSkipping(exceptInstanceID string) (map[string]struct{}, error) {
+func (s *instanceBackend) collectReferencedVersionsSkipping(exceptInstanceID string) (map[string]struct{}, error) {
 	result := make(map[string]struct{}, 8)
 	for _, rootRel := range []string{instancesRootRel, trashRootRel} {
 		directory, err := managedPath(s.root, rootRel)

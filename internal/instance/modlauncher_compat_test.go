@@ -15,7 +15,7 @@ func TestEnsureForgeModLauncherCompatibilityPreparesJar(t *testing.T) {
 	root := t.TempDir()
 	const instanceID = "inst-0123456789abcdef0123456789abcdef"
 	const versionID = "1.16.4-forge-35.1.37"
-	s := &InstanceService{root: root}
+	s := &instanceBackend{root: root}
 
 	coreRoot := filepath.Join(root, "instances", instanceID, "core")
 	versionDir := filepath.Join(coreRoot, "loaders", versionID)
@@ -39,7 +39,7 @@ func TestEnsureForgeModLauncherCompatibilityPreparesJar(t *testing.T) {
 	oldRunner := repairDownloadRunner
 	t.Cleanup(func() { repairDownloadRunner = oldRunner })
 	planned := false
-	repairDownloadRunner = func(s *InstanceService, _ context.Context, id string, plan download.TransferPlan, _, _ float64) error {
+	repairDownloadRunner = func(s *instanceBackend, _ context.Context, id string, plan download.TransferPlan, _, _ float64) error {
 		planned = true
 		if id != instanceID || len(plan.Items) != 1 {
 			t.Fatalf("兼容下载计划异常：id=%s items=%+v", id, plan.Items)
