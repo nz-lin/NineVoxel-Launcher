@@ -157,6 +157,30 @@ describe('SettingsView 真实能力与未持久化提示', () => {
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ resolutionWidth: 1600 }))
   })
 
+  it('选择 ZGC 时先弹出兼容性提示，确认后才保存', () => {
+    const onUpdate = renderSettings()
+    fireEvent.click(screen.getByRole('button', { name: /Java 11\+/ }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.getByText(/使用 Java 8 的实例会自动改用默认回收方式/)).toBeTruthy()
+    expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ jvmPreset: 'zgc' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '使用 ZGC' }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ jvmPreset: 'zgc' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('选择 Shenandoah 时先弹出兼容性提示，确认后才保存', () => {
+    const onUpdate = renderSettings()
+    fireEvent.click(screen.getByRole('button', { name: /Java 12\+/ }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.getByText(/包含该功能的 OpenJDK/)).toBeTruthy()
+    expect(onUpdate).not.toHaveBeenCalledWith(expect.objectContaining({ jvmPreset: 'shenandoah' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '使用 Shenandoah' }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ jvmPreset: 'shenandoah' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('全局最大内存可直接输入，并与滑块共享数值', () => {
     const onUpdate = renderSettings()
     const number = screen.getByRole('spinbutton', { name: '最大内存（MB）' }) as HTMLInputElement

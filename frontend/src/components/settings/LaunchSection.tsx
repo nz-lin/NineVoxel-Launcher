@@ -1,10 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Cpu, Gamepad2, Monitor } from 'lucide-react';
 import { DEFAULT_OVERLAY_HOTKEY, isValidOverlayHotkey } from '../../services/settings';
+import { ConfirmDialog } from '../ConfirmDialog';
 import type { SettingsSectionBaseProps } from './types';
 
 const MIN_MEMORY_MB = 2048;
 const FALLBACK_MAX_MEMORY_MB = 8192;
+
+/** 选择前需要额外说明的高级回收器提示。 */
+const JVM_PRESET_NOTICES: Partial<Record<'zgc' | 'shenandoah', { title: string; message: string; confirmLabel: string }>> = {
+  zgc: {
+    title: '启用 ZGC',
+    message: 'ZGC 只在 Java 11 及以上版本生效。使用 Java 8 的实例会自动改用默认回收方式，游戏启动不受影响。',
+    confirmLabel: '使用 ZGC',
+  },
+  shenandoah: {
+    title: '启用 Shenandoah',
+    message: 'Shenandoah 只在 Java 12 及以上、且包含该功能的 OpenJDK 中生效。较低版本的 Java 会自动改用默认回收方式；如果当前 Java 不包含 Shenandoah，启动游戏时可能提示无法识别该选项。',
+    confirmLabel: '使用 Shenandoah',
+  },
+};
 
 /** 把 KeyboardEvent.code 映射成后端认的快捷键主键 token；不支持返回 null。 */
 function hotkeyTokenFromCode(code: string): string | null {
@@ -92,6 +107,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
   const [resolutionError, setResolutionError] = useState('');
   const [listeningHotkey, setListeningHotkey] = useState(false);
   const [hotkeyError, setHotkeyError] = useState('');
+  const [pendingPreset, setPendingPreset] = useState<'zgc' | 'shenandoah' | null>(null);
 
   useEffect(() => {
     if (!listeningHotkey) return undefined;
@@ -213,7 +229,16 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
     onSave({ ...settings, minMemoryMb: value });
   };
 
+  const selectJvmPreset = (preset: typeof settings.jvmPreset) => {
+    if ((preset === 'zgc' || preset === 'shenandoah') && settings.jvmPreset !== preset) {
+      setPendingPreset(preset);
+      return;
+    }
+    void onSave({ ...settings, jvmPreset: preset });
+  };
+
   return (
+    <>
     <div className="space-y-6">
       <div className="p-5 rounded-2xl bg-white dark:bg-neutral-900 border border-slate-200 dark:border-neutral-700 space-y-4 shadow-xs">
         <div className="flex items-center gap-2.5">
@@ -325,13 +350,14 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
             JVM 预设
             {unsupported.has('jvmPreset') && <span className="ml-2 font-normal text-amber-600 dark:text-amber-400">尚未支持（重启后不保留）</span>}
           </label>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
             {[
-              { id: 'aikar' as const, name: "Aikar's Flags", desc: '经典 Minecraft 调优，稳定帧率' },
-              { id: 'zgc' as const, name: 'Generational ZGC', desc: '需要兼容的 Java 版本' },
-              { id: 'standard' as const, name: '标准 G1GC', desc: '官方默认回收策略' },
+              { id: 'aikar' as const, name: "Aikar's Flags", desc: 'G1 调优，适合大内存与模组实例' },
+              { id: 'zgc' as const, name: 'ZGC', desc: 'Java 11+；21~22 自动启用分代，低停顿' },
+              { id: 'shenandoah' as const, name: 'Shenandoah', desc: 'Java 12+，需包含该 GC 的 OpenJDK' },
+              { id: 'standard' as const, name: 'JVM 默认', desc: '不追加 GC 参数（Java 9+ 默认 G1）' },
             ].map((preset) => (
-              <button key={preset.id} type="button" disabled={unsupported.has('jvmPreset')} onClick={() => onSave({ ...settings, jvmPreset: preset.id })}
+              <button key={preset.id} type="button" disabled={unsupported.has('jvmPreset')} onClick={() => selectJvmPreset(preset.id)}
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${settings.jvmPreset === preset.id ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-800 dark:text-emerald-300 ring-1 ring-emerald-500/20 font-semibold' : 'bg-slate-50 dark:bg-neutral-950/40 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700 text-slate-700 dark:text-neutral-300'}`}>
                 <div className="text-xs font-bold">{preset.name}</div>
                 <div className="text-[11px] text-slate-500 dark:text-neutral-400 mt-1">{preset.desc}</div>
@@ -493,5 +519,20 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
         )}
       </div>
     </div>
+    {pendingPreset && JVM_PRESET_NOTICES[pendingPreset] && (
+      <ConfirmDialog
+        title={JVM_PRESET_NOTICES[pendingPreset]!.title}
+        message={JVM_PRESET_NOTICES[pendingPreset]!.message}
+        confirmLabel={JVM_PRESET_NOTICES[pendingPreset]!.confirmLabel}
+        cancelLabel="取消"
+        onConfirm={() => {
+          const preset = pendingPreset;
+          setPendingPreset(null);
+          void onSave({ ...settings, jvmPreset: preset });
+        }}
+        onCancel={() => setPendingPreset(null)}
+      />
+    )}
+    </>
   );
 };

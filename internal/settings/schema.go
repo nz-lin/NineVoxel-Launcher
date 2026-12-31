@@ -357,7 +357,7 @@ var schemaDefinitions = []Schema{
 		Kind:           KindString,
 		Default:        "standard",
 		AllowedStrings: []string{"standard", "aikar", "zgc", "shenandoah"},
-		Description:    "全局 JVM 垃圾回收预设；实例选择自定义 JVM 参数时不叠加全局预设。",
+		Description:    "全局 JVM 垃圾回收预设（standard 为 JVM 默认、不追加参数；aikar 需 Java 8+，zgc 需 Java 11+ 且 21~22 自动分代，shenandoah 需 Java 12+ 的 OpenJDK；版本不满足时均按默认 GC 运行）；实例选择自定义 JVM 参数时不叠加。",
 	},
 	{
 		Key:            KeyLaunchLWJGL2Arm64Mode,
