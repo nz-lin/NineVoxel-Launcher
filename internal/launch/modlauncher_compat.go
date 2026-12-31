@@ -26,7 +26,7 @@ const (
 // ForgeNeedsModLauncherCompatibility 判断 Forge 版本是否落在旧 ModLauncher
 // 与 Java 8u321+ 不兼容的范围内。
 //
-// 范围取自 HMCL/PCL 的已知兼容表：1.16.3 从 Forge 34.1.27 起，1.16.4 全部，
+// 范围来自公开的已知兼容表：1.16.3 从 Forge 34.1.27 起，1.16.4 全部，
 // 1.16.5 在 Forge 36.2.25 及之前（36.2.26 起 Forge 上游升级 ModLauncher 修复）。
 func ForgeNeedsModLauncherCompatibility(mcVersion, forgeVersion string) bool {
 	mc := strings.TrimSpace(mcVersion)

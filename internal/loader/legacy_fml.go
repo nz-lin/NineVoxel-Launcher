@@ -2,9 +2,9 @@ package loader
 
 import "strings"
 
-// legacyFMLBaseURL 是 Prism Launcher 维护的旧版 FML 运行库归档。Forge 1.5.2
+// legacyFMLBaseURL 是社区维护的旧版 FML 运行库归档。Forge 1.5.2
 // 的 FML 会从游戏目录 lib/ 加载这些固定文件，而不是从核心 classpath 的
-// libraries/ 查找；HMCL 与 Prism 都使用同一组文件名与 SHA-1。
+// libraries/ 查找；通用启动器也使用同一组文件名与 SHA-1。
 const legacyFMLBaseURL = "https://files.prismlauncher.org/fmllibs/"
 
 // LegacyFMLFile 是旧版 Forge 需要落到实例 .minecraft/lib/ 的兼容运行库。

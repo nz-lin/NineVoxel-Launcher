@@ -38,7 +38,7 @@ bash scripts/build-overlay-agent.sh
 
 注意：LWJGL2 与 LWJGL3 共用 `org.lwjgl.opengl.GL11` 等类名但方法签名不同，脚本按两轮 `javac` 分别编译现代后端与传统后端，不能合并成一个 classpath。现代后端中 GLFW 与 SDL 两个窗口后端分别编译：`ModernGlBackend` 只引用 `org.lwjgl.glfw.*`，`SdlGlBackend` 只引用 `org.lwjgl.sdl.*`（编译期用 `lwjgl-sdl 3.4.3`），运行时按实际触发的呈现钩子反射实例化对应后端——Minecraft 26.3 的库清单里已经没有 `lwjgl-glfw`，不能在任何公共路径上链接 GLFW 的类。
 
-字体图集（`font.png`/`font.txt`）由系统字体生成，在不同平台重新生成会得到不同的度量与位图。`tools/FontAtlasGen.java` 预置 ASCII 与 GB2312 一级常用汉字（3755 字），并扫描源码目录中的全部 `.java` 字符，修改界面文案后不能再用 `SKIP_FONT_ATLAS=1`，需要正常执行脚本重新生成图集；只改逻辑、不新增字符时才可复用图集。图集为 2048×2048，行高按实际可见字形收紧，支持中英文界面文案与常见中文实例名/玩家名。
+字体图集（`font.png`/`font.txt`）由构建机的 Java 逻辑字体 `SansSerif`（映射到宿主机系统字体）在构建期渲染生成，不随仓库分发任何第三方字体文件；位图与度量仅覆盖界面文案与 GB2312 一级常用汉字，不构成字体软件的再分发。在不同平台重新生成会得到不同的度量与位图。`tools/FontAtlasGen.java` 预置 ASCII 与 GB2312 一级常用汉字（3755 字），并扫描源码目录中的全部 `.java` 字符，修改界面文案后不能再用 `SKIP_FONT_ATLAS=1`，需要正常执行脚本重新生成图集；只改逻辑、不新增字符时才可复用图集。图集为 2048×2048，行高按实际可见字形收紧，支持中英文界面文案与常见中文实例名/玩家名。
 
 脚本还会用 `tools/RelocateAsm.java` 把内嵌 ASM 从 `org.objectweb.asm` 重定位到 `com.ninezhou.ninevoxel.overlay.asm`：游戏 classpath 上常带旧版 ASM（如 Forge 1.7.10 的 `asm-all-5.0.3`），且系统类加载器先搜游戏 classpath、再搜 Agent Jar，不重定位时 Agent 会链接到旧版 ASM，表现为 `transform failed ... IllegalArgumentException`。
 
