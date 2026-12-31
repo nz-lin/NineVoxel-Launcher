@@ -1,5 +1,5 @@
 import React from 'react';
-import { Palette, Check, Moon, Sun, LayoutDashboard, PanelLeft } from 'lucide-react';
+import { Palette, Check, Moon, Sun, Monitor, LayoutDashboard, PanelLeft } from 'lucide-react';
 import type { SettingsSectionBaseProps } from './types';
 
 /** 「界面外观」子菜单：主题 + 全局设置页导航布局（顶部页签 / 左侧二级菜单）。 */
@@ -16,14 +16,15 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
           <Palette className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-neutral-100">主题</h2>
-            <p className="text-xs text-slate-500 dark:text-neutral-400">选择深色或浅色主题</p>
+            <p className="text-xs text-slate-500 dark:text-neutral-400">深色、浅色或跟随操作系统自动切换</p>
           </div>
         </div>
 
-        <div role="radiogroup" aria-label="界面主题" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div role="radiogroup" aria-label="界面主题" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {[
-            { id: 'dark' as const, label: '深色模式', title: '深色模式 (Dark Theme)', desc: '暗色护眼，体素光影质感，适合长时间沉浸', icon: <Moon className="w-5 h-5" />, iconBox: 'bg-neutral-950 text-amber-400 border-neutral-800' },
-            { id: 'light' as const, label: '浅色模式', title: '浅色模式 (Light Theme)', desc: '清爽明亮，高对比度排版，明亮日光下清晰易读', icon: <Sun className="w-5 h-5" />, iconBox: 'bg-amber-50 dark:bg-neutral-800 text-amber-500 border-amber-200 dark:border-neutral-700' },
+            { id: 'dark' as const, label: '深色模式', title: '深色模式 (Dark)', desc: '暗色护眼，体素光影质感，适合长时间沉浸', icon: <Moon className="w-5 h-5" />, iconBox: 'bg-neutral-950 text-amber-400 border-neutral-800' },
+            { id: 'light' as const, label: '浅色模式', title: '浅色模式 (Light)', desc: '清爽明亮，高对比度排版，明亮日光下清晰易读', icon: <Sun className="w-5 h-5" />, iconBox: 'bg-amber-50 dark:bg-neutral-800 text-amber-500 border-amber-200 dark:border-neutral-700' },
+            { id: 'system' as const, label: '跟随系统', title: '跟随系统 (System)', desc: '随系统自动切换深浅色，重启后保持跟随偏好', icon: <Monitor className="w-5 h-5" />, iconBox: 'bg-slate-100 dark:bg-neutral-800 text-emerald-600 dark:text-emerald-400 border-slate-200 dark:border-neutral-700' },
           ].map((item) => {
             const active = settings.theme === item.id;
             return (

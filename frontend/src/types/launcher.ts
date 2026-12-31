@@ -283,7 +283,8 @@ export interface LauncherSettings {
   autoDownloadJava: boolean;
   instancesDirectory: string; // 默认 instances/ 根目录
   javaRuntimeDirectory: string; // 默认 javaruntime/ 根目录
-  theme: 'dark' | 'light';
+  /** 主题偏好：dark / light 固定主题，system 跟随操作系统。 */
+  theme: 'dark' | 'light' | 'system';
   accentTheme: 'emerald' | 'cyan' | 'amethyst' | 'redstone' | 'amber';
   fullscreen: boolean;
   resolutionWidth: number;

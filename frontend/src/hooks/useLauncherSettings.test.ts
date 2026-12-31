@@ -141,4 +141,18 @@ describe('useLauncherSettings 持久化字段', () => {
       expect([...LOCAL_ONLY_FIELDS]).not.toContain(supported)
     }
   })
+
+  it('主题支持跟随系统回显，并在切换时持久化 system 值', async () => {
+    snapshot = buildSnapshot({ theme: 'system' })
+    const { result } = renderHook(() => useLauncherSettings())
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    expect(result.current.settings.theme).toBe('system')
+
+    act(() => { result.current.updateSettings({ ...result.current.settings, theme: 'light' }) })
+    await waitFor(() => expect(persistTheme).toHaveBeenCalledWith('light'))
+    await waitFor(() => expect(result.current.settings.theme).toBe('light'))
+
+    act(() => { result.current.updateSettings({ ...result.current.settings, theme: 'system' }) })
+    await waitFor(() => expect(persistTheme).toHaveBeenCalledWith('system'))
+  })
 })

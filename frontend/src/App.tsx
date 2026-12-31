@@ -106,14 +106,33 @@ export default function App() {
 // 若用「非终态即活动」会把空状态误判为运行中，导致运行终端绿点常亮闪烁。
   const launchActive = isLaunchActiveState(launchProcess.status?.state);
 
+  // 主题偏好支持 system：系统配色变化时实时更新，实际深浅色与持久化偏好分开保存。
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : true
+  );
+  const effectiveTheme: 'dark' | 'light' = settings.theme === 'system'
+    ? (systemPrefersDark ? 'dark' : 'light')
+    : settings.theme;
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const syncSystemTheme = () => setSystemPrefersDark(media.matches);
+    syncSystemTheme();
+    media.addEventListener('change', syncSystemTheme);
+    return () => media.removeEventListener('change', syncSystemTheme);
+  }, []);
+
   // Synchronize documentElement class for Tailwind CSS v4 dark variant
   useEffect(() => {
-    if (settings.theme === 'dark') {
+    if (effectiveTheme === 'dark') {
       document.documentElement.classList.add('dark');
     } else {
       document.documentElement.classList.remove('dark');
     }
-  }, [settings.theme]);
+  }, [effectiveTheme]);
 
   // 下载任务改为真实数据：列表来自后端 DownloadService，进度由事件驱动刷新。
   const downloadTasksState = useDownloadTasks();
@@ -240,7 +259,7 @@ export default function App() {
   };
 
   const handleToggleTheme = async () => {
-    const nextTheme = settings.theme === 'dark' ? 'light' : 'dark';
+    const nextTheme = effectiveTheme === 'dark' ? 'light' : 'dark';
     const ok = await launcherSettings.updateSettings({ ...settings, theme: nextTheme });
     if (!ok) {
       showToast('主题切换失败，已恢复原主题', 'error');
@@ -807,7 +826,7 @@ export default function App() {
         onOpenJavaManager={() => openJavaManager()}
         onToggleMaximize={() => setIsMaximized(!isMaximized)}
         isMaximized={isMaximized}
-        theme={settings.theme}
+        theme={effectiveTheme}
         onToggleTheme={handleToggleTheme}
         appVersion={appRuntime.appInfo?.appVersion}
         globalMemoryMb={settings.maxMemoryMb}
