@@ -63,7 +63,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             </div>
           </div>
           <span className="font-bold tracking-tight text-slate-900 dark:text-neutral-100 text-sm">Ninevoxel</span>
-          <span className="text-slate-400 dark:text-neutral-400 font-mono text-xs">
+          <span className="text-slate-500 dark:text-neutral-400 font-mono text-xs">
             {/* 版本号来自后端 AppService.Snapshot()；取不到时显示占位，不写死假版本。 */}
             {appVersion ? `v${appVersion}` : 'v—'}
           </span>
@@ -93,7 +93,7 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             {currentInstance ? formatMemoryDisplay(memoryDisplay) : '—'}
           </span>
           {currentInstance && memoryDisplay.followsGlobal && memoryDisplay.known && (
-            <span className="text-slate-400 dark:text-neutral-400">全局</span>
+            <span className="text-slate-500 dark:text-neutral-400">全局</span>
           )}
         </div>
 

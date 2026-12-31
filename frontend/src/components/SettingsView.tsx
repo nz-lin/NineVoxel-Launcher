@@ -251,7 +251,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {renderPanel()}
         </div>
       )}
-      <p className="max-w-4xl text-xs leading-relaxed text-slate-400 dark:text-neutral-400">
+      <p className="max-w-4xl text-xs leading-relaxed text-slate-500 dark:text-neutral-400">
         NineVoxel Launcher 是非官方第三方启动器，与 Mojang Studios、Microsoft 或《Minecraft》官方无关联。
       </p>
     </div>

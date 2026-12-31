@@ -35,24 +35,24 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
                 aria-checked={active}
                 aria-label={item.label}
                 onClick={() => onSave({ ...settings, theme: item.id })}
-                className={`p-4 rounded-xl border cursor-pointer transition-all flex items-center justify-between text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                className={`relative p-4 rounded-xl border cursor-pointer transition-all text-left w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                   active
                     ? 'bg-emerald-500/10 border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md'
-                    : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-700'
+                    : 'bg-slate-50 dark:bg-neutral-950/60 border-slate-200 dark:border-neutral-700 hover:border-slate-300 dark:hover:border-neutral-600'
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center border shadow-inner ${item.iconBox}`}>
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center border shadow-inner shrink-0 ${item.iconBox}`}>
                     {item.icon}
                   </div>
-                  <div>
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">{item.title}</div>
-                    <div className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">{item.desc}</div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white pr-14">{item.title}</div>
+                    <div className="text-xs text-slate-500 dark:text-neutral-400 mt-1 leading-relaxed">{item.desc}</div>
                   </div>
                 </div>
                 {active && (
-                  <span className="text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-1 font-semibold shrink-0">
-                    <Check className="w-4 h-4" /> 选用
+                  <span className="absolute top-3.5 right-3 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-1 font-semibold">
+                    <Check className="w-3.5 h-3.5" /> 选用
                   </span>
                 )}
               </button>
