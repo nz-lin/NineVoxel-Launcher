@@ -12,6 +12,9 @@ import type {
   LaunchStatusResult as BoundLaunchStatusResult,
   GameLogQueryResult as BoundGameLogQueryResult,
   GameLogLineResult as BoundGameLogLineResult,
+  GameLogHistoryResult as BoundGameLogHistoryResult,
+  GameLogHistoryFile as BoundGameLogHistoryFile,
+  GameLogHistoryReadRequest as BoundGameLogHistoryReadRequest,
   LaunchStateChangedPayload as BoundLaunchStateChangedPayload,
   // 本卡（P2-13）追加：启动配置摘要与保存请求的绑定类型。
   LaunchProfileSummary as BoundLaunchProfileSummary,
@@ -50,6 +53,9 @@ import type {
   GameLogLineResult,
   GameLogQueryRequest,
   GameLogQueryResult,
+  GameLogHistoryFile,
+  GameLogHistoryResult,
+  GameLogHistoryReadRequest,
   GameLogStream,
   LaunchAcceptedResult,
   LaunchLogAppendedPayload,
@@ -836,10 +842,84 @@ function normalizeGameLogQueryResult(raw: BoundGameLogQueryResult): GameLogQuery
   return {
     lines: Array.isArray(raw.lines) ? raw.lines.map(normalizeGameLogLine) : [],
     nextBeforeMs: typeof raw.nextBeforeMs === 'number' ? raw.nextBeforeMs : 0,
+    nextBeforeSeq: typeof raw.nextBeforeSeq === 'number' ? raw.nextBeforeSeq : 0,
+    totalLines: typeof raw.totalLines === 'number' ? raw.totalLines : 0,
     droppedLines: typeof raw.droppedLines === 'number' ? raw.droppedLines : 0,
     hasMore: raw.hasMore === true,
     errorCode: typeof raw.errorCode === 'string' ? raw.errorCode : '',
     errorMessage: typeof raw.errorMessage === 'string' ? raw.errorMessage : '',
+  }
+}
+
+/**
+ * 把一个历史游戏日志文件归一化为前端类型。
+ *
+ * @param raw 绑定返回的文件信息
+ * @returns 归一化后的文件信息
+ */
+function normalizeGameLogHistoryFile(raw: BoundGameLogHistoryFile): GameLogHistoryFile {
+  return {
+    name: typeof raw.name === 'string' ? raw.name : '',
+    modifiedAtMs: typeof raw.modifiedAtMs === 'number' ? raw.modifiedAtMs : 0,
+    sizeBytes: typeof raw.sizeBytes === 'number' ? raw.sizeBytes : 0,
+  }
+}
+
+/**
+ * 列出已保存的历史游戏日志文件。
+ *
+ * @returns 按修改时间从新到旧排列的历史文件
+ * @throws AppError 日志目录不可用或读取失败时的归一化错误
+ */
+export async function fetchGameLogHistory(): Promise<GameLogHistoryResult> {
+  try {
+    const raw = await LaunchService.ListGameLogHistory()
+    const result: GameLogHistoryResult = {
+      files: Array.isArray(raw.files) ? raw.files.map(normalizeGameLogHistoryFile) : [],
+      errorCode: typeof raw.errorCode === 'string' ? raw.errorCode : '',
+      errorMessage: typeof raw.errorMessage === 'string' ? raw.errorMessage : '',
+    }
+    if (result.errorCode !== '') {
+      throw toAppError({ code: result.errorCode, message: result.errorMessage })
+    }
+    return result
+  } catch (error) {
+    throw toAppError(error)
+  }
+}
+
+/**
+ * 读取一个历史游戏日志文件的一页（按时间倒序，最新在前）。
+ *
+ * @param request 文件名与行号游标
+ * @returns 日志页
+ * @throws AppError 读取失败（`LAUNCH_LOG_001`）时的归一化错误
+ */
+export async function fetchGameLogHistoryPage(request: GameLogHistoryReadRequest): Promise<GameLogQueryResult> {
+  try {
+    const raw: BoundGameLogHistoryReadRequest = {
+      name: request.name,
+      beforeSeq: request.beforeSeq,
+      limit: request.limit,
+    }
+    const result = normalizeGameLogQueryResult(await LaunchService.ReadGameLogHistory(raw))
+    if (result.errorCode !== '') {
+      throw toAppError({ code: result.errorCode, message: result.errorMessage })
+    }
+    return result
+  } catch (error) {
+    throw toAppError(error)
+  }
+}
+
+/**
+ * 用系统文件管理器打开游戏日志目录；失败时抛出归一化错误。
+ */
+export async function openGameLogFolder(): Promise<void> {
+  try {
+    await LaunchService.OpenGameLogFolder()
+  } catch (error) {
+    throw toAppError(error)
   }
 }
 
@@ -927,7 +1007,12 @@ export async function fetchLaunchStatus(launchId = ''): Promise<LaunchStatus> {
  */
 export async function fetchGameLog(request: GameLogQueryRequest): Promise<GameLogQueryResult> {
   try {
-    const result = normalizeGameLogQueryResult(await LaunchService.GetGameLog(request))
+    const result = normalizeGameLogQueryResult(await LaunchService.GetGameLog({
+      launchId: request.launchId,
+      beforeMs: request.beforeMs,
+      beforeSeq: request.beforeSeq,
+      limit: request.limit,
+    }))
     if (result.errorCode !== '') {
       throw toAppError({ code: result.errorCode, message: result.errorMessage })
     }

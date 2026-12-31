@@ -692,7 +692,15 @@ type GameLogQueryRequest struct {
 
 	// BeforeMs 为时间游标（UTC Unix 毫秒），只返回早于该时间的行；
 	// 0 表示从最新开始。
+	//
+	// 兼容保留：同一毫秒内可能有多行，按时间排他会漏行，新代码应使用 BeforeSeq。
 	BeforeMs int64 `json:"beforeMs"`
+
+	// BeforeSeq 为序号游标，只返回序号小于该值的行；0 表示从最新开始。
+	//
+	// 序号在单次启动内严格递增，是分页的唯一可靠游标：同一毫秒内的多行
+	// 不会因为游标边界被跳过。非 0 时优先于 BeforeMs。
+	BeforeSeq int64 `json:"beforeSeq"`
 
 	// Limit 为最大行数；<=0 用默认值（200），超过上限（1000）被裁剪。
 	Limit int `json:"limit"`
@@ -705,6 +713,13 @@ type GameLogQueryResult struct {
 
 	// NextBeforeMs 为继续往更早翻的游标；0 表示没有更早的行。
 	NextBeforeMs int64 `json:"nextBeforeMs"`
+
+	// NextBeforeSeq 为继续往更早翻的序号游标；0 表示没有更早的行。
+	NextBeforeSeq int64 `json:"nextBeforeSeq"`
+
+	// TotalLines 为当前数据源的可见总行数：实时通道为环形缓冲行数，
+	// 历史日志为文件总行数。用于界面展示进度，不参与分页。
+	TotalLines int `json:"totalLines"`
 
 	// DroppedLines 为**累计**被丢弃的行数（内存缓冲溢出 + 落盘队列溢出）。
 	//
@@ -719,6 +734,45 @@ type GameLogQueryResult struct {
 
 	// ErrorMessage 为失败时的中文文案；成功时为空。
 	ErrorMessage string `json:"errorMessage"`
+}
+
+// GameLogHistoryFile 描述一个已落盘的历史游戏日志文件。
+//
+// 只暴露文件名与元信息，不暴露绝对路径和日志目录位置（与 LogStatus 的约束一致）。
+type GameLogHistoryFile struct {
+	// Name 为文件名（如 `game-20261101-20261101.log`），读取时原样传回。
+	Name string `json:"name"`
+
+	// ModifiedAtMs 为文件最后修改时间，UTC Unix 毫秒；界面用它排序和展示时间。
+	ModifiedAtMs int64 `json:"modifiedAtMs"`
+
+	// SizeBytes 为文件字节数。
+	SizeBytes int64 `json:"sizeBytes"`
+}
+
+// GameLogHistoryResult 是历史游戏日志列表。
+type GameLogHistoryResult struct {
+	// Files 为按修改时间从新到旧排列的历史日志文件；无文件时为空切片。
+	Files []GameLogHistoryFile `json:"files"`
+
+	// ErrorCode 为读取失败时的稳定错误码（`LAUNCH_LOG_001`）；成功时为空。
+	ErrorCode string `json:"errorCode"`
+
+	// ErrorMessage 为失败时的中文文案；成功时为空。
+	ErrorMessage string `json:"errorMessage"`
+}
+
+// GameLogHistoryReadRequest 是读取某个历史日志文件的入参。
+type GameLogHistoryReadRequest struct {
+	// Name 为 ListGameLogHistory 返回的文件名，后端校验后使用；不接受路径。
+	Name string `json:"name"`
+
+	// BeforeSeq 为行号游标（文件内从 1 开始的行号），只返回行号小于该值的行；
+	// 0 表示从文件末尾（最新）开始。
+	BeforeSeq int64 `json:"beforeSeq"`
+
+	// Limit 为最大行数；<=0 用默认值（200），超过上限（1000）被裁剪。
+	Limit int `json:"limit"`
 }
 
 // ===== P2-06 启动生命周期（本卡追加，不修改上方既有结构）=====

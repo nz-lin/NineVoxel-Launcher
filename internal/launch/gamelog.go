@@ -1049,8 +1049,14 @@ type gameLogSnapshot struct {
 	// lines 为本页行（按时间倒序，最新在前）。
 	lines []events.GameLogLine
 
-	// nextBeforeMs 为继续往更早翻的游标；0 表示没有更早的行。
+	// nextBeforeMs 为继续往更早翻的时间游标；0 表示没有更早的行。
 	nextBeforeMs int64
+
+	// nextBeforeSeq 为继续往更早翻的序号游标；0 表示没有更早的行。
+	nextBeforeSeq int64
+
+	// totalLines 为数据源的可见总行数。
+	totalLines int
 
 	// droppedLines 为累计丢弃行数。
 	droppedLines int
@@ -1059,55 +1065,73 @@ type gameLogSnapshot struct {
 	hasMore bool
 }
 
+// normalizeGameLogLimit 在 Go 边界裁剪 limit：不信任前端传入值。
+func normalizeGameLogLimit(limit int) int {
+	if limit <= 0 {
+		return DefaultGameLogLimit
+	}
+	if limit > MaxGameLogLimit {
+		return MaxGameLogLimit
+	}
+	return limit
+}
+
 // queryGameLog 从当前通道读取一页日志（快照方式）。
 //
 // 参数 launchID 为要查询的启动；为空表示当前活动启动。
 // 参数 beforeMs 为时间游标（只返回早于该时间的行）；0 表示从最新开始。
-// 参数 limit 为最大行数（<=0 用默认值，>200 截断）。
+// 参数 beforeSeq 为序号游标（只返回序号小于该值的行）；非 0 时优先于 beforeMs。
+// 参数 limit 为最大行数（<=0 用默认值，超过上限截断）。
+//
+// 为什么以序号作为主游标：时间戳只有毫秒精度，同一毫秒内的多行在分页边界上
+// 会被「早于游标时间」的条件整批跳过；序号在通道内严格递增，不会漏行。
 //
 // 返回快照与错误：无活动启动 / launchId 不匹配时返回 `LAUNCH_LOG_001`。
-func queryGameLog(launchID string, beforeMs int64, limit int) (gameLogSnapshot, *Error) {
+func queryGameLog(launchID string, beforeMs int64, beforeSeq int64, limit int) (gameLogSnapshot, *Error) {
 	trimmedID := strings.TrimSpace(launchID)
 	channel, channelErr := findGameLogChannel(trimmedID)
 	if channelErr != nil {
 		return gameLogSnapshot{}, channelErr
 	}
 
-	// limit 在 Go 边界裁剪：不信任前端传入值。
-	normalizedLimit := limit
-	if normalizedLimit <= 0 {
-		normalizedLimit = DefaultGameLogLimit
-	}
-	if normalizedLimit > MaxGameLogLimit {
-		normalizedLimit = MaxGameLogLimit
-	}
+	normalizedLimit := normalizeGameLogLimit(limit)
 
 	channel.mu.Lock()
 	defer channel.mu.Unlock()
 
-	// 从最新往旧遍历，跳过晚于游标的行。
+	// 从最新往旧遍历，按游标筛选。
 	collected := make([]events.GameLogLine, 0, normalizedLimit)
+	hasMore := false
 	for index := len(channel.lines) - 1; index >= 0; index-- {
 		line := channel.lines[index]
-		if beforeMs > 0 && line.TimestampMs >= beforeMs {
+		if beforeSeq > 0 {
+			if line.Sequence >= beforeSeq {
+				continue
+			}
+		} else if beforeMs > 0 && line.TimestampMs >= beforeMs {
 			continue
 		}
-		collected = append(collected, line)
-		if len(collected) >= normalizedLimit {
-			break
+		if len(collected) < normalizedLimit {
+			collected = append(collected, line)
+			continue
 		}
+		// 本页已满，且仍存在更旧的可返回行：确实还有更多。
+		hasMore = true
+		break
 	}
 
 	snapshot := gameLogSnapshot{
 		lines:        collected,
 		droppedLines: channel.droppedByBuffer + channel.droppedByQueue,
+		totalLines:   len(channel.lines),
+		hasMore:      hasMore,
 	}
 
-	// 游标取本页最旧行的时间：下一次查询用它取更早的行。
+	// 游标取本页最旧行的序号与时间：下一次查询用它取更早的行。
 	if len(collected) > 0 {
-		snapshot.nextBeforeMs = collected[len(collected)-1].TimestampMs
-		// 是否还有更早行：本页取满了 limit 且缓冲里还有更旧的行。
-		snapshot.hasMore = len(collected) >= normalizedLimit
+		oldest := collected[len(collected)-1]
+		snapshot.nextBeforeMs = oldest.TimestampMs
+		snapshot.nextBeforeSeq = oldest.Sequence
 	}
 
 	return snapshot, nil
@@ -1152,6 +1176,160 @@ const (
 	// 造成前端渲染卡顿。
 	MaxGameLogLimit = 1000
 )
+
+// ===== 历史日志（落盘的 game-*.log）=====
+
+// gameLogStoredTimeLayout 是落盘行首时间戳的本地时间格式（与 formatLocalMillis 对应）。
+const gameLogStoredTimeLayout = "2006-01-02 15:04:05.000"
+
+// 历史日志读取的错误文案。
+const (
+	// messageGameLogHistoryInvalid 表示请求的文件名未通过白名单校验。
+	messageGameLogHistoryInvalid = "日志文件名无效。"
+	// messageGameLogHistoryMissing 表示目标历史日志文件已不存在。
+	messageGameLogHistoryMissing = "该游戏日志文件已不存在，可能已被清理。"
+	// messageGameLogDirUnavailable 表示无法定位或访问日志目录。
+	messageGameLogDirUnavailable = "当前无法访问游戏日志目录。"
+	// messageGameLogReadFailed 表示读取历史日志文件失败。
+	messageGameLogReadFailed = "读取历史日志失败。"
+)
+
+// gameLogDir 返回落盘日志所在目录；变量形式便于测试替换为临时目录。
+var gameLogDir = platform.LogDirectory
+
+// listGameLogHistory 列出日志目录下的历史游戏日志文件。
+//
+// 只认本包写出的 `game-*.log`，不碰应用日志；按修改时间从新到旧排序。
+// 日志目录不可用时返回错误，由调用方转为稳定错误码。
+func listGameLogHistory() ([]os.FileInfo, error) {
+	dir := gameLogDir()
+	if dir == "" {
+		return nil, fmt.Errorf("launch: 日志目录不可用")
+	}
+	files, err := listGameLogFiles(dir)
+	if err != nil {
+		// 还没启动过游戏时日志目录可能尚未创建：视为没有历史日志，而不是错误。
+		if os.IsNotExist(err) {
+			return []os.FileInfo{}, nil
+		}
+		return nil, err
+	}
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].ModTime().After(files[j].ModTime())
+	})
+	return files, nil
+}
+
+// readGameLogHistoryPage 读取指定历史日志文件的一页（按时间倒序，最新在前）。
+//
+// 参数 name 只接受 listGameLogHistory 返回的文件名形态：必须是纯文件名、
+// 不含路径分隔符，且能通过 isGameLogFileName 白名单校验，避免路径穿越。
+// 参数 beforeSeq 为文件内行号游标（从 1 开始），只返回行号小于它的行；0 表示从末尾开始。
+// 参数 limit 由 normalizeGameLogLimit 裁剪。
+func readGameLogHistoryPage(name string, beforeSeq int64, limit int) (gameLogSnapshot, *Error) {
+	clean := strings.TrimSpace(name)
+	if clean == "" || clean != filepath.Base(clean) ||
+		strings.ContainsAny(clean, `/\`) || !isGameLogFileName(clean) {
+		return gameLogSnapshot{}, newInputError(ErrorCodeLaunchLog, messageGameLogHistoryInvalid)
+	}
+
+	dir := gameLogDir()
+	if dir == "" {
+		return gameLogSnapshot{}, newInputError(ErrorCodeLaunchLog, messageGameLogDirUnavailable)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, clean))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return gameLogSnapshot{}, newInputError(ErrorCodeLaunchLog, messageGameLogHistoryMissing)
+		}
+		return gameLogSnapshot{}, newInputError(ErrorCodeLaunchLog, messageGameLogReadFailed)
+	}
+
+	lines := parseStoredGameLogLines(string(data))
+	normalizedLimit := normalizeGameLogLimit(limit)
+
+	collected := make([]events.GameLogLine, 0, normalizedLimit)
+	hasMore := false
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := lines[index]
+		if beforeSeq > 0 && line.Sequence >= beforeSeq {
+			continue
+		}
+		if len(collected) < normalizedLimit {
+			collected = append(collected, line)
+			continue
+		}
+		hasMore = true
+		break
+	}
+
+	snapshot := gameLogSnapshot{
+		lines:      collected,
+		totalLines: len(lines),
+		hasMore:    hasMore,
+	}
+	if len(collected) > 0 {
+		oldest := collected[len(collected)-1]
+		snapshot.nextBeforeMs = oldest.TimestampMs
+		snapshot.nextBeforeSeq = oldest.Sequence
+	}
+	return snapshot, nil
+}
+
+// parseStoredGameLogLines 把落盘文本解析为日志行。
+//
+// 每行格式为 `<yyyy-MM-dd HH:mm:ss.SSS> [<stream>] <text>`；序号取文件内行号
+// （从 1 开始），用作历史日志分页的稳定游标。空文件返回空切片。
+func parseStoredGameLogLines(content string) []events.GameLogLine {
+	if content == "" {
+		return nil
+	}
+	rawLines := strings.Split(content, "\n")
+	// 文件以换行结尾时最后一项是空串，不属于任何一行。
+	if len(rawLines) > 0 && rawLines[len(rawLines)-1] == "" {
+		rawLines = rawLines[:len(rawLines)-1]
+	}
+	lines := make([]events.GameLogLine, 0, len(rawLines))
+	for index, raw := range rawLines {
+		lines = append(lines, parseStoredGameLogLine(raw, int64(index+1)))
+	}
+	return lines
+}
+
+// parseStoredGameLogLine 解析单行落盘日志；格式不符时保留原文，时间戳记为 0。
+func parseStoredGameLogLine(raw string, sequence int64) events.GameLogLine {
+	line := strings.TrimSuffix(raw, "\r")
+	if len(line) > len(gameLogStoredTimeLayout)+1 {
+		stamp := line[:len(gameLogStoredTimeLayout)]
+		if parsed, err := time.ParseInLocation(gameLogStoredTimeLayout, stamp, time.Local); err == nil {
+			rest := strings.TrimPrefix(line[len(gameLogStoredTimeLayout):], " ")
+			if strings.HasPrefix(rest, "[") {
+				if end := strings.Index(rest, "]"); end > 0 {
+					stream := normalizeStream(rest[1:end])
+					text := strings.TrimPrefix(rest[end+1:], " ")
+					return events.GameLogLine{
+						Sequence:    sequence,
+						TimestampMs: parsed.UnixMilli(),
+						Stream:      stream,
+						Text:        text,
+					}
+				}
+			}
+			return events.GameLogLine{
+				Sequence:    sequence,
+				TimestampMs: parsed.UnixMilli(),
+				Stream:      streamStdout,
+				Text:        rest,
+			}
+		}
+	}
+	return events.GameLogLine{
+		Sequence: sequence,
+		Stream:   streamStdout,
+		Text:     line,
+	}
+}
 
 // 编译期断言：bufio 在将来改为流式读取时会用到，当前保留引用避免误删 import。
 var _ = bufio.NewReader
