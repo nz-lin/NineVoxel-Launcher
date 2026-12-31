@@ -127,10 +127,10 @@ final class OverlayUi {
         String instanceName = "Minecraft 实例";
         String mcVersion = "";
         String loaderLabel = "原版";
-        String platformLabel = "LWJGL 3 · SDL3";
-        String backendLabel = "LWJGL3-SDL";
-        String hookLabel = "SDLVideo.SDL_GL_SwapWindow";
-        String glDescription = "OpenGL";
+        String platformLabel = "未识别";
+        String backendLabel = "未知";
+        String hookLabel = "画面刷新";
+        String glDescription = "未知";
         String gpu = "未知";
         String javaVersion = "";
         String maxHeapLabel = "";
@@ -760,7 +760,7 @@ final class OverlayUi {
 
         float metaX = x + 76f;
         metaX += drawSmallTag(p, metaX, y + 43f,
-                d.mcVersion.isEmpty() ? "MC 版本未知" : "MC " + d.mcVersion);
+                d.mcVersion.isEmpty() ? "版本未知" : "MC " + d.mcVersion);
         metaX += 6f + drawSmallTag(p, metaX + 6f, y + 43f, d.loaderLabel);
         drawSmallTag(p, metaX + 6f, y + 43f, d.platformLabel);
 
@@ -827,7 +827,7 @@ final class OverlayUi {
 
         p.textFit(x, gridY + tileH * 2f + gapY + 16f, 10.5f, w,
                 DIM_R, DIM_G, DIM_B, 1f,
-                "常驻 HUD 可在「覆盖设置」中调整；快捷键在启动器设置里修改。");
+                "常驻信息可在「覆盖设置」中调整；快捷键在启动器设置里修改。");
     }
 
     private static float drawSmallTag(Painter p, float x, float y, String label) {
@@ -885,7 +885,7 @@ final class OverlayUi {
         boolean spiky = d.frameMs > 16.7f || d.avgFrameMs > 16.7f;
         p.textRight(x + w - 12f, y + 94f, 10.5f,
                 spiky ? AMBER_R : GREEN_R, spiky ? AMBER_G : GREEN_G, spiky ? AMBER_B : GREEN_B,
-                1f, spiky ? "检测到掉帧尖刺" : "波动平稳");
+                1f, spiky ? "偶发卡顿" : "画面稳定");
     }
 
     private static void drawSparkline(Painter p, Data d, float x, float y, float w, float h) {
@@ -920,9 +920,9 @@ final class OverlayUi {
 
     private static void drawMemoryCard(Painter p, Data d, float x, float y, float w, float h) {
         p.card(x, y, w, h, 0.032f, 0.08f);
-        p.text(x + 12f, y + 11f, 11.5f, MUTED_R, MUTED_G, MUTED_B, 1f, "JVM 内存");
+        p.text(x + 12f, y + 11f, 11.5f, MUTED_R, MUTED_G, MUTED_B, 1f, "游戏内存");
 
-        String gcLabel = "手动 GC";
+        String gcLabel = "回收内存";
         float gcW = p.textWidth(gcLabel, 10f) + 14f;
         float gcX = x + w - 12f - gcW;
         boolean hover = p.isInside(p.toLogicalX(d.mouseX), p.toLogicalY(d.mouseY), gcX, y + 7f, gcW, 20f);
@@ -1152,9 +1152,9 @@ final class OverlayUi {
 
     private static void drawRuntimeCard(Painter p, Data d, float x, float y, float w, float h) {
         p.card(x, y, w, h, 0.032f, 0.08f);
-        p.text(x + 14f, y + 12f, 12.5f, TEXT_R, TEXT_G, TEXT_B, 1f, "Java 运行时");
+        p.text(x + 14f, y + 12f, 12.5f, TEXT_R, TEXT_G, TEXT_B, 1f, "Java 环境");
 
-        String gcLabel = "手动 GC";
+        String gcLabel = "回收内存";
         float gcW = p.textWidth(gcLabel, 10f) + 14f;
         p.rect(x + w - 14f - gcW, y + 8f, gcW, 20f, ACCENT_R, ACCENT_G, ACCENT_B, 0.08f);
         p.border(x + w - 14f - gcW, y + 8f, gcW, 20f, 1f, ACCENT_R, ACCENT_G, ACCENT_B, 0.30f);
@@ -1164,20 +1164,20 @@ final class OverlayUi {
         float rowY = y + 40f;
         drawKeyValueRow(p, x, rowY, w, "Java 版本", d.javaVersion);
         drawKeyValueRow(p, x, rowY + 28f, w, "堆内存上限", d.maxHeapLabel);
-        drawKeyValueRow(p, x, rowY + 56f, w, "垃圾回收器", d.gcCollector);
+        drawKeyValueRow(p, x, rowY + 56f, w, "内存回收方式", d.gcCollector);
         drawKeyValueRow(p, x, rowY + 84f, w, "运行参数", d.jvmArgs);
-        p.text(x + 14f, y + h - 18f, 9.5f, DIM_R, DIM_G, DIM_B, 0.9f, "JVM 统计每 0.25 秒刷新");
+        p.text(x + 14f, y + h - 18f, 9.5f, DIM_R, DIM_G, DIM_B, 0.9f, "内存数据每 0.25 秒刷新");
     }
 
     private static void drawRenderCard(Painter p, Data d, float x, float y, float w, float h) {
         p.card(x, y, w, h, 0.032f, 0.08f);
-        p.text(x + 14f, y + 12f, 12.5f, TEXT_R, TEXT_G, TEXT_B, 1f, "渲染与覆盖层");
+        p.text(x + 14f, y + 12f, 12.5f, TEXT_R, TEXT_G, TEXT_B, 1f, "画面与悬浮层");
         float rowY = y + 40f;
-        drawKeyValueRow(p, x, rowY, w, "渲染管线", d.glDescription);
-        drawKeyValueRow(p, x, rowY + 28f, w, "窗口后端", d.backendLabel);
+        drawKeyValueRow(p, x, rowY, w, "画面渲染", d.glDescription);
+        drawKeyValueRow(p, x, rowY + 28f, w, "显示方式", d.backendLabel);
         drawKeyValueRow(p, x, rowY + 56f, w, "GPU", d.gpu);
-        drawKeyValueRow(p, x, rowY + 84f, w, "注入方式", "javaagent · 内存字节码改写");
-        p.text(x + 14f, y + h - 18f, 9.5f, DIM_R, DIM_G, DIM_B, 0.9f, "帧末合成绘制，不依赖 Forge / Fabric");
+        drawKeyValueRow(p, x, rowY + 84f, w, "运行方式", "启动器内置组件");
+        p.text(x + 14f, y + h - 18f, 9.5f, DIM_R, DIM_G, DIM_B, 0.9f, "每帧绘制，不依赖 Forge / Fabric");
     }
 
     private static void drawKeyValueRow(Painter p, float x, float y, float w, String key, String value) {
@@ -1367,23 +1367,23 @@ final class OverlayUi {
         drawTag(p, x + 62f + p.textWidth(title, 15f) + 10f, y + 13f, "v" + d.version,
                 ACCENT_R, ACCENT_G, ACCENT_B, 10f, 19f);
         p.textFit(x + 62f, y + 38f, 10.5f, w - 78f, DIM_R, DIM_G, DIM_B, 1f,
-                "javaagent · 内存字节码改写 · 帧末合成绘制 · 不依赖 Forge / Fabric");
+                "启动器内置悬浮层 · 每帧绘制 · 不依赖 Forge / Fabric");
 
         float sectionY = y + heroH + 14f;
-        p.text(x, sectionY, 12.5f, TEXT_R, TEXT_G, TEXT_B, 1f, "运行环境与钩子自检");
-        p.textRight(x + w, sectionY + 2f, 10.5f, DIM_R, DIM_G, DIM_B, 1f, "为什么没弹出？先看这里");
+        p.text(x, sectionY, 12.5f, TEXT_R, TEXT_G, TEXT_B, 1f, "运行环境自检");
+        p.textRight(x + w, sectionY + 2f, 10.5f, DIM_R, DIM_G, DIM_B, 1f, "面板没有弹出时先看这里");
 
         float checkY = sectionY + 22f;
         float rowH = 36f;
         float checkH = rowH * 5f + 8f;
         p.card(x, checkY, w, checkH, 0.032f, 0.08f);
 
-        String[] names = {"Agent 注入", "呈现钩子", "输入与光标", "字体图集", "图形后端"};
+        String[] names = {"悬浮层加载", "画面接入", "鼠标与键盘", "界面字体", "画面渲染"};
         String[] descs = {
-                "premain 已挂载，ASM 已重定位到内部命名空间",
-                d.hookLabel + " 每帧回调中",
+                "已随游戏启动加载",
+                d.hookLabel + " 每帧绘制中",
                 d.inputCheckDesc,
-                "font.png / font.txt 已加载，不依赖 AWT 字体栈",
+                "界面字体已就绪",
                 d.glDescription,
         };
         String[] statuses = {"正常", "正常", d.inputCheckOk ? "正常" : "部分生效", "正常", "正常"};
@@ -1410,7 +1410,7 @@ final class OverlayUi {
 
         float noteY = checkY + checkH + 16f;
         p.text(x, noteY, 10.5f, DIM_R, DIM_G, DIM_B, 1f,
-                "诊断信息随「查看实时日志」写入本地日志，不会上传任何数据。");
+                "诊断信息只会写入本地日志，不会上传任何数据。");
         p.text(x, noteY + 18f, 10.5f, DIM_R, DIM_G, DIM_B, 1f,
                 "快捷键在启动器设置中修改；关闭面板按 Esc。");
     }
