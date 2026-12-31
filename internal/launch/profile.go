@@ -51,7 +51,7 @@ var (
 //
 // 生产路径使用进程级共享池（database.Default）：launch 不再自行解析路径、
 // 打开连接或执行迁移；测试通过替换本变量指向临时数据库。
-var profileDatabaseProvider = func(ctx context.Context) (*sql.DB, error) {
+var profileDatabaseProvider database.Provider = func(ctx context.Context) (*sql.DB, error) {
 	return database.Default(ctx)
 }
 

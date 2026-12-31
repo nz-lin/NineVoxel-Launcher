@@ -158,7 +158,7 @@ type InstanceService struct {
 	//
 	// 为 nil 时按 s.root 打开独立数据库，仅供既有测试用例隔离使用；
 	// 生产装配（NewWailsService）必须注入共享池，避免第二个连接池。
-	dbProvider func(context.Context) (*sql.DB, error)
+	dbProvider database.Provider
 	root       string
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -187,12 +187,12 @@ func NewWailsService() application.Service {
 	defaultInstanceService = service
 	// 真实游玩统计：launch 在 Cmd.Wait() 返回并完成 finalize 后回调持久化。
 	// 由实例服务负责写入 instance.json 与 SQLite 索引，避免 launch 反向依赖。
-	launch.SetPlaySessionRecorder(func(record launch.PlaySessionRecord) {
+	launch.Configure(launch.Resolvers{PlaySession: func(record launch.PlaySessionRecord) {
 		if err := service.RecordPlaySession(record); err != nil {
 			// 统计写入失败不影响游戏退出与后续操作，仅记录告警由调用方日志系统处理。
 			_ = err
 		}
-	})
+	}})
 	return application.NewService(service)
 }
 

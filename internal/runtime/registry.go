@@ -81,7 +81,7 @@ var (
 //
 // runtime 不再自行解析路径、打开连接或执行迁移；测试通过替换本变量
 // 指向临时数据库，避免触碰真实用户数据目录。
-var runtimeDatabaseProvider = func(ctx context.Context) (*sql.DB, error) {
+var runtimeDatabaseProvider database.Provider = func(ctx context.Context) (*sql.DB, error) {
 	return database.Default(ctx)
 }
 

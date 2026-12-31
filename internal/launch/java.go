@@ -21,10 +21,10 @@ import (
 	"example.com/ninevoxel/launcher/internal/javaversion"
 	"example.com/ninevoxel/launcher/internal/platform"
 
+	"example.com/ninevoxel/launcher/internal/textsafe"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -63,21 +63,9 @@ const (
 	// displaySeparatorUnix 是 POSIX 平台的路径分隔符展示形态。
 	displaySeparatorUnix = "/"
 
-	// maxSummaryRunes 是版本输出首行的最大字符数。
-	//
-	// 取 200：单行版本信息通常 40–80 字符，200 足够容纳异常输出，
-	// 又能避免把超长内容带进界面与日志。
-	maxSummaryRunes = 200
-
 	// noExtensionWarning 是「所选文件没有扩展名」时的提示文案。
 	noExtensionWarning = "所选文件没有扩展名，已尝试当作 Java 程序校验。"
 )
-
-// pathLikePattern 匹配类绝对路径片段，用于版本行脱敏。
-//
-// 覆盖 Windows 盘符路径与 UNC 路径；版本行本身通常不含路径，
-// 但异常输出（例如错误信息里带路径）必须被脱敏。
-var pathLikePattern = regexp.MustCompile(`[A-Za-z]:[\\/][^\s"'<>|]*|\\\\[^\s"'<>|]*`)
 
 // normalizeJavaPath 归一化用户提供的 Java 路径。
 //
@@ -356,6 +344,9 @@ func buildJavaDisplay(absPath string) string {
 	return joinedTail
 }
 
+// maxSummaryRunes 是版本输出首行的最大字符数（与 textsafe 摘要选项一致）。
+const maxSummaryRunes = 200
+
 // sanitizeVersionLine 对版本输出首行做脱敏。
 //
 // 处理内容：
@@ -366,19 +357,11 @@ func buildJavaDisplay(absPath string) string {
 // 为什么必须在 DTО 里脱敏：异常输出可能把安装路径或启动命令带进首行，
 // 而首行会展示给用户并可能被复制到反馈中。
 func sanitizeVersionLine(line string) string {
-	trimmed := strings.TrimSpace(line)
-	if trimmed == "" {
-		return ""
-	}
-
-	sanitized := pathLikePattern.ReplaceAllString(trimmed, "（已隐藏的路径）")
-	sanitized = strings.Join(strings.Fields(sanitized), " ")
-
-	runes := []rune(sanitized)
-	if len(runes) > maxSummaryRunes {
-		return string(runes[:maxSummaryRunes]) + "…"
-	}
-	return sanitized
+	return textsafe.SummarizeLine(line, textsafe.SummaryOptions{
+		MaxRunes:        maxSummaryRunes,
+		TruncateSuffix:  "…",
+		PathPlaceholder: "（已隐藏的路径）",
+	})
 }
 
 // validateJavaPath 执行完整的三层校验，返回 DTO。

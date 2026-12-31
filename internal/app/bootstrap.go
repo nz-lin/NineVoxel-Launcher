@@ -209,33 +209,31 @@ func Options(in Bootstrap) application.Options {
 	// 避免 internal/content 直接依赖 internal/launch。
 	content.SetInstanceActivity(content.ActivityFunc(launch.InstanceActiveState))
 
-	// 账号子系统与启动链路的唯一衔接点：把「账号 id → 启动身份」的解析器注入
-	// internal/launch。注入必须在任何启动发生之前完成；解析器本身是只读的，
-	// 凭证只在本进程内流转，不经过前端。
-	launch.SetAccountIdentityResolver(accountIdentityResolver{})
-
-	// 实例启动解析器：launch 包不直接依赖 instance/runtime，避免与
-	// version -> launch 的既有依赖形成环。绝对游戏目录与 Java 路径只在
-	// 后端闭包内流转。
-	launch.SetInstanceLaunchResolver(func(instanceID string) (launch.InstanceLaunchConfig, error) {
-		config, err := instance.ResolveLaunchConfigForStart(instanceID)
-		if err != nil {
-			return launch.InstanceLaunchConfig{}, err
-		}
-		return instanceToLaunchConfig(config), nil
+	// 账号子系统与启动链路的唯一衔接点：集中注入 launch 的全部外部解析器。
+	// 解析器本身只读，凭证只在本进程内流转，不经过前端；绝对游戏目录与
+	// Java 路径只在后端闭包内流转。
+	launch.Configure(launch.Resolvers{
+		Identity: accountIdentityResolver{},
+		InstanceLaunch: func(instanceID string) (launch.InstanceLaunchConfig, error) {
+			config, err := instance.ResolveLaunchConfigForStart(instanceID)
+			if err != nil {
+				return launch.InstanceLaunchConfig{}, err
+			}
+			return instanceToLaunchConfig(config), nil
+		},
+		LaunchOutcome: instance.MarkInstanceLaunchAbnormalAfterOutcome,
+		InstanceJava: func(instanceID string) (launch.InstanceLaunchConfig, error) {
+			config, err := instance.ResolveJavaLaunchConfig(instanceID)
+			if err != nil {
+				return launch.InstanceLaunchConfig{}, err
+			}
+			return instanceToLaunchConfig(config), nil
+		},
+		JavaRuntimeByID:     runtime.ResolveRuntimeExecutable,
+		SelectedJavaRuntime: runtime.ResolveSelectedRuntimeExecutable,
+		// 严格按版本要求的大版本自动匹配：缺失时如实报错并触发下载流程，不静默用更高版本替代。
+		JavaForMajor: runtime.ResolveRuntimeExecutableExactMajor,
 	})
-	// 启动异常结束（崩溃/启动阶段失败）时记录实例标记，下次启动升级为完整校验。
-	launch.SetLaunchOutcomeHook(instance.MarkInstanceLaunchAbnormalAfterOutcome)
-	launch.SetInstanceJavaResolver(func(instanceID string) (launch.InstanceLaunchConfig, error) {
-		config, err := instance.ResolveJavaLaunchConfig(instanceID)
-		if err != nil {
-			return launch.InstanceLaunchConfig{}, err
-		}
-		return instanceToLaunchConfig(config), nil
-	})
-	launch.SetJavaRuntimeResolvers(runtime.ResolveRuntimeExecutable, runtime.ResolveSelectedRuntimeExecutable)
-	// 严格按版本要求的大版本自动匹配：缺失时如实报错并触发下载流程，不静默用更高版本替代。
-	launch.SetJavaMajorResolver(runtime.ResolveRuntimeExecutableExactMajor)
 	instance.SetInstallJavaResolver(func(customPath, customRuntimeID, mcVersion string) (string, error) {
 		if customRuntimeID != "" {
 			return runtime.ResolveRuntimeExecutable(customRuntimeID)

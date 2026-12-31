@@ -29,6 +29,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/javaversion"
 	"example.com/ninevoxel/launcher/internal/logging"
 	"example.com/ninevoxel/launcher/internal/platform"
+	"example.com/ninevoxel/launcher/internal/textsafe"
 )
 
 const (
@@ -82,9 +83,6 @@ const (
 //   - 第二优先级：`(build ...)` 行（部分实现只给这一行）；
 //   - `1.8.0_x` 按旧式语义取第二段；其余取开头数字段。
 var (
-	// urlLikePattern 用于从版本行里剔除可能的 URL 片段（防御异常输出）。
-	urlLikePattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*://[^\s"'<>|]*`)
-
 	// kindJDKPattern / kindJREPattern 只匹配独立的 `JDK` / `JRE` 词，
 	// 避免把 `openjdk` 这类发行包名误当成安装形态。
 	kindJDKPattern = regexp.MustCompile(`(?i)\bjdk\b`)
@@ -245,13 +243,10 @@ func detectArch(output string) (arch string, bitness string) {
 // 去掉 URL 片段与多余空白，并限制长度：异常输出（例如错误信息里带路径或链接）
 // 不应该原样进入界面与日志。
 func sanitizeVersionLine(line string) string {
-	trimmed := strings.TrimSpace(line)
-	trimmed = urlLikePattern.ReplaceAllString(trimmed, " ")
-	trimmed = strings.Join(strings.Fields(trimmed), " ")
-	if runes := []rune(trimmed); len(runes) > 200 {
-		return string(runes[:200])
-	}
-	return trimmed
+	return textsafe.SummarizeLine(line, textsafe.SummaryOptions{
+		MaxRunes:  200,
+		StripURLs: true,
+	})
 }
 
 // javaCandidate 是一个待探测的候选路径。
