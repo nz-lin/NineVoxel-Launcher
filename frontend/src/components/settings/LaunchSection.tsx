@@ -7,6 +7,20 @@ import type { SettingsSectionBaseProps } from './types';
 const MIN_MEMORY_MB = 2048;
 const FALLBACK_MAX_MEMORY_MB = 8192;
 
+/** 选择前需要额外说明的高级回收器提示。 */
+const JVM_PRESET_NOTICES: Partial<Record<'zgc' | 'shenandoah', { title: string; message: string; confirmLabel: string }>> = {
+  zgc: {
+    title: '启用 ZGC',
+    message: 'ZGC 只在 Java 11 及以上版本生效。使用 Java 8 的实例会自动改用默认回收方式，游戏启动不受影响。',
+    confirmLabel: '使用 ZGC',
+  },
+  shenandoah: {
+    title: '启用 Shenandoah',
+    message: 'Shenandoah 只在 Java 12 及以上、且包含该功能的 OpenJDK 中生效。较低版本的 Java 会自动改用默认回收方式；如果当前 Java 不包含 Shenandoah，启动游戏时可能提示无法识别该选项。',
+    confirmLabel: '使用 Shenandoah',
+  },
+};
+
 /** 把 KeyboardEvent.code 映射成后端认的快捷键主键 token；不支持返回 null。 */
 function hotkeyTokenFromCode(code: string): string | null {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
@@ -93,7 +107,7 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
   const [resolutionError, setResolutionError] = useState('');
   const [listeningHotkey, setListeningHotkey] = useState(false);
   const [hotkeyError, setHotkeyError] = useState('');
-  const [zgcConfirmOpen, setZgcConfirmOpen] = useState(false);
+  const [pendingPreset, setPendingPreset] = useState<'zgc' | 'shenandoah' | null>(null);
 
   useEffect(() => {
     if (!listeningHotkey) return undefined;
@@ -216,8 +230,8 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
   };
 
   const selectJvmPreset = (preset: typeof settings.jvmPreset) => {
-    if (preset === 'zgc' && settings.jvmPreset !== 'zgc') {
-      setZgcConfirmOpen(true);
+    if ((preset === 'zgc' || preset === 'shenandoah') && settings.jvmPreset !== preset) {
+      setPendingPreset(preset);
       return;
     }
     void onSave({ ...settings, jvmPreset: preset });
@@ -505,17 +519,18 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
         )}
       </div>
     </div>
-    {zgcConfirmOpen && (
+    {pendingPreset && JVM_PRESET_NOTICES[pendingPreset] && (
       <ConfirmDialog
-        title="启用 ZGC"
-        message="ZGC 只在 Java 11 及以上版本生效。使用 Java 8 的实例会自动改用默认回收方式，游戏启动不受影响。"
-        confirmLabel="使用 ZGC"
+        title={JVM_PRESET_NOTICES[pendingPreset]!.title}
+        message={JVM_PRESET_NOTICES[pendingPreset]!.message}
+        confirmLabel={JVM_PRESET_NOTICES[pendingPreset]!.confirmLabel}
         cancelLabel="取消"
         onConfirm={() => {
-          setZgcConfirmOpen(false);
-          void onSave({ ...settings, jvmPreset: 'zgc' });
+          const preset = pendingPreset;
+          setPendingPreset(null);
+          void onSave({ ...settings, jvmPreset: preset });
         }}
-        onCancel={() => setZgcConfirmOpen(false)}
+        onCancel={() => setPendingPreset(null)}
       />
     )}
     </>
