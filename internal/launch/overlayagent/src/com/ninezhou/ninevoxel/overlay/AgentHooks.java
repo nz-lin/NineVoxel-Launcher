@@ -31,8 +31,10 @@ public final class AgentHooks {
     private static final int PLATFORM_SDL = 2;
 
     /**
-     * 当前进程是否存在 RenderPearl 渲染层（Minecraft 26.4+）。
-     * 置位后所有 GL 呈现钩子都不再触发，只由 GameRenderer.render() 末尾钩子驱动覆盖层。
+     * 当前进程的 GameRenderer 是否装了 RenderPearl 帧末钩子。
+     * 注意：很多版本（例如 26.3）虽然带有 RenderPearl API 且能装上帧末钩子，实际仍走
+     * OpenGL + SDL_GL_SwapWindow，因此这里不能用来屏蔽 GL 呈现钩子；由 OverlayRuntime
+     * 按实际收到的帧类型决定使用 GL 交换钩子还是 RenderPearl 帧末钩子。
      */
     private static volatile boolean renderPearlPlatform;
 
@@ -138,9 +140,6 @@ public final class AgentHooks {
      * @param anchor 注入点所在类（{@code org.lwjgl.glfw.GLFW}），用于定位正确的类加载器
      */
     public static void onGlfwSwapBuffers(long window, Class<?> anchor) {
-        if (renderPearlPlatform) {
-            return;
-        }
         invokeFrame(window, PLATFORM_GLFW, anchor);
     }
 
@@ -152,9 +151,6 @@ public final class AgentHooks {
      * @param anchor 注入点所在类（{@code org.lwjgl.sdl.SDLVideo}）
      */
     public static void onSdlSwapWindow(long window, Class<?> anchor) {
-        if (renderPearlPlatform) {
-            return;
-        }
         invokeFrame(window, PLATFORM_SDL, anchor);
     }
 
@@ -164,9 +160,6 @@ public final class AgentHooks {
      * @param anchor 注入点所在类（{@code org.lwjgl.opengl.Display}）
      */
     public static void onLegacySwapBuffers(Class<?> anchor) {
-        if (renderPearlPlatform) {
-            return;
-        }
         invokeFrame(0L, PLATFORM_LEGACY, anchor);
     }
 

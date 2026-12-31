@@ -62,7 +62,7 @@ Forge/NeoForge 的 ModLauncher 用 `ModuleClassLoader` 加载游戏与 LWJGL，�
 
 ## 已知边界
 
-- 呈现路径：Minecraft 1.13–26.2 OpenGL 经 `GLFW.glfwSwapBuffers`，26.3 的 OpenGL 后端经 `SDLVideo.SDL_GL_SwapWindow`（窗口系统从 GLFW 换成 SDL3），26.4+ 默认的 RenderPearl 后端经 `GameRenderer.render()` 返回前的帧末钩子 + RenderPearl API 绘制。若某个版本/加载器绕开了上述呈现点，则不会显示。
+- 呈现路径：Minecraft 1.13–26.2 OpenGL 经 `GLFW.glfwSwapBuffers`，26.3 的 OpenGL 后端经 `SDLVideo.SDL_GL_SwapWindow`（窗口系统从 GLFW 换成 SDL3），26.4+ 默认的 RenderPearl/Vulkan 后端经 `GameRenderer.render()` 返回前的帧末钩子 + RenderPearl API 绘制。若某个版本/加载器绕开了上述呈现点，则不会显示。注意 26.3 等版本同时带有 RenderPearl API、能被装上 `GameRenderer.render()` 钩子，但实际仍走 OpenGL 交换链；因此 GL 交换钩子不再因存在 RenderPearl 钩子而被屏蔽：运行时只有在连续 3 个帧末钩子之间都没有收到任何 GL 交换帧时，才切换到 RenderPearl 后端（日志打印 `switching to RenderPearl frame hook backend`），否则继续以 GL 交换钩子为准，避免在 render() 返回处画进离屏目标导致“输入被拦截但覆盖层不显示”。
 - 字体图集依赖 `java.desktop`（`javax.imageio`）。若精简 JRE 缺少该模块，覆盖层会打印 `font atlas unavailable` 并自禁用，不影响游戏。
 - 启动器设置中的「游戏内覆盖」提供启用开关与快捷键修改；两个 HUD 的开关/位置/字段、面板透明度与缩放会在修改时立即写入数据根下的 `overlay-settings.properties`（路径由启动器通过 `-Dninevoxel.overlay.config` 传入），下次启动游戏自动恢复；未传入路径时退回用户主目录 `.ninevoxel-launcher/overlay-settings.properties`。
 - 输入屏蔽：LWJGL2（≤1.12.2）通过过滤 `Mouse/Keyboard.next()`（经引导桥接层，Forge 的 `ModuleClassLoader` 环境同样生效）；SDL3（26.3+）通过把 `SDLEventHandler` 的 `SDL_PollEvent` 调用重定向到 `SdlInputFilter`，覆盖层打开时丢弃键盘/文本/鼠标事件。`SdlInputFilter` 位于主 Jar，模块类加载器无法解析时转换器会跳过该重定向并打印 `skip SDLEventHandler input filter`（只损失该环境下的输入拦截，不会影响游戏）；GLFW（1.13–26.2）尚未拦截输入回调，点击仍可能同时传到游戏。

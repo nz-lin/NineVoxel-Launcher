@@ -66,6 +66,10 @@ final class OverlayRuntime {
     private static boolean backendReady;
     /** 最近一次成功初始化 OpenGL 资源时的窗口句柄，用于识别上下文重建。 */
     private static long backendWindow;
+    /** 连续只收到 RenderPearl 帧末钩子、没有任何 GL 交换帧的次数。 */
+    private static int renderPearlStreak;
+    /** 连续多少个纯 RenderPearl 帧后才切换到 RenderPearl 后端（避开 26.3 这类双钩子并存的情况）。 */
+    private static final int RENDER_PEARL_STREAK_SWITCH = 3;
     private static boolean disabled;
     private static int failures;
 
@@ -204,11 +208,36 @@ final class OverlayRuntime {
 
     /**
      * Minecraft 26.4+ / RenderPearl 路径：由 {@code GameRenderer.render()} 末尾钩子调用。
-     * 窗口句柄通过 {@code Minecraft.getWindow().handle()} 反射取得，供 SDL 输入轮询与光标抓取使用。
+     *
+     * <p>26.3 等版本虽然也带有 RenderPearl API、能装上帧末钩子，实际仍走 OpenGL +
+     * {@code SDL_GL_SwapWindow}。此时在 render() 返回处直接 GL 绘制会画到当时的离屏
+     * 目标（随后被游戏覆盖或根本不呈现），表现为按键能打开/拦截输入但画面不显示；
+     * 因此这里只有在连续多个帧末钩子之间都没有任何 GL 交换帧时，才认定进入纯
+     * RenderPearl 呈现路径并切换后端，否则继续由 GL 交换钩子绘制。</p>
      */
     static void onRenderPearlFrame() {
-        long window = resolveRenderPearlWindowHandle();
-        onFrame(window, PLATFORM_RENDERPEARL);
+        if (platform != PLATFORM_RENDERPEARL) {
+            renderPearlStreak++;
+            if (renderPearlStreak < RENDER_PEARL_STREAK_SWITCH) {
+                return;
+            }
+            try {
+                switchToRenderPearlBackend();
+            } catch (Throwable failure) {
+                renderPearlStreak = 0;
+                failures++;
+                if (failures <= 3) {
+                    System.err.println("[ninevoxel-overlay] switch to RenderPearl failed: " + failure);
+                }
+                if (failures >= MAX_FAILURES) {
+                    disabled = true;
+                    applyCapture(false);
+                    System.err.println("[ninevoxel-overlay] disabled after repeated errors");
+                }
+                return;
+            }
+        }
+        onFrame(0L, PLATFORM_RENDERPEARL);
     }
 
     /**
@@ -223,6 +252,20 @@ final class OverlayRuntime {
             return;
         }
         try {
+            if (platformKind != PLATFORM_RENDERPEARL) {
+                // 只要有 GL 交换帧到达，就说明游戏仍在走 OpenGL 呈现，清零纯 RenderPearl 计数。
+                renderPearlStreak = 0;
+                if (platform == PLATFORM_RENDERPEARL && backend != null) {
+                    // 之前按 RenderPearl 帧末钩子驱动，现在又出现 GL 交换帧：切回对应 GL 后端。
+                    backend = null;
+                    backendReady = false;
+                    backendWindow = 0L;
+                    inputCaptured = false;
+                    platform = platformKind;
+                    System.err.println("[ninevoxel-overlay] switching to "
+                            + platformLogName(platformKind) + " swap hook backend");
+                }
+            }
             if (platformKind == PLATFORM_RENDERPEARL) {
                 if (window == 0L) {
                     window = resolveRenderPearlWindowHandle();
@@ -431,6 +474,25 @@ final class OverlayRuntime {
             // 输入抓取只是体验增强，失败也不能影响绘制。
         }
         inputCaptured = captured;
+    }
+
+    /** 连续多个 RenderPearl 帧末钩子之间都没有 GL 交换帧：切换到 RenderPearl 后端。 */
+    private static void switchToRenderPearlBackend() throws Exception {
+        if (backend != null && inputCaptured) {
+            try {
+                backend.setInputCaptured(currentWindow, false);
+            } catch (Throwable ignored) {
+                // 旧后端释放输入失败不影响切换。
+            }
+        }
+        inputCaptured = false;
+        platform = PLATFORM_RENDERPEARL;
+        backend = createBackend(PLATFORM_RENDERPEARL);
+        backendReady = false;
+        backendWindow = 0L;
+        renderPearlStreak = 0;
+        configurePlatformLabels();
+        System.err.println("[ninevoxel-overlay] switching to RenderPearl frame hook backend");
     }
 
     private static OverlayBackend createBackend(int platformKind) throws Exception {
