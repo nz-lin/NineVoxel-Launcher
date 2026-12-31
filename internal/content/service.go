@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/artifact"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"example.com/ninevoxel/launcher/internal/httpclient"
 	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/platform"
@@ -194,7 +195,7 @@ var instanceActivity = launch.InstanceActiveState
 // CheckInstanceMutable 检查实例是否允许写入；运行或正在启动/退出时拒绝。
 func CheckInstanceMutable(instanceID string) error {
 	if _, active := instanceActivity(instanceID); active {
-		return errors.New("实例正在运行，退出游戏后才能修改内容。")
+		return launch.ErrInstanceRunning
 	}
 	return nil
 }
@@ -247,9 +248,7 @@ func (s *Service) httpClient() *http.Client {
 	if s.client != nil {
 		return s.client
 	}
-	transport := httpclient.UseHTTP11(http.DefaultTransport.(*http.Transport).Clone())
-	transport.Proxy = platform.ProxyFunc()
-	s.client = &http.Client{Transport: transport}
+	s.client = httpclient.New(httpclient.Options{Proxy: platform.ProxyFunc()})
 	return s.client
 }
 
@@ -420,37 +419,7 @@ func writeContentIndex(path string, idx contentIndex) error {
 
 // writeFileAtomic 在目标同目录创建临时文件、落盘并重命名替换。
 func writeFileAtomic(path string, data []byte, perm fs.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	temp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tempName := temp.Name()
-	cleanup := func() {
-		_ = temp.Close()
-		_ = os.Remove(tempName)
-	}
-	if _, err := temp.Write(data); err != nil {
-		cleanup()
-		return err
-	}
-	if err := temp.Sync(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		_ = os.Remove(tempName)
-		return err
-	}
-	_ = os.Chmod(tempName, perm)
-	if err := os.Rename(tempName, path); err != nil {
-		_ = os.Remove(tempName)
-		return err
-	}
-	return nil
+	return fsutil.WriteFileAtomic(path, data, perm)
 }
 
 // indexKey 是索引的稳定键：类别 + 逻辑文件名（不含 .disabled 后缀）。

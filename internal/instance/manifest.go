@@ -3,6 +3,7 @@ package instance
 import (
 	"encoding/json"
 	"errors"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -173,28 +174,8 @@ func writeInstanceManifest(directory string, manifest instanceManifest) error {
 	if err := os.MkdirAll(directory, 0755); err != nil {
 		return errors.New("创建实例目录失败")
 	}
-	temp, err := os.CreateTemp(directory, ".instance-*.json")
-	if err != nil {
-		return errors.New("创建实例清单失败")
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-	if _, err := temp.Write(raw); err != nil {
-		temp.Close()
+	if err := fsutil.WriteFileAtomic(filepath.Join(directory, manifestFileName), raw, 0o644); err != nil {
 		return errors.New("写入实例清单失败")
-	}
-	if err := temp.Sync(); err != nil {
-		temp.Close()
-		return errors.New("同步实例清单失败")
-	}
-	if err := temp.Close(); err != nil {
-		return errors.New("关闭实例清单失败")
-	}
-	if err := os.Chmod(tempPath, 0644); err != nil {
-		return errors.New("设置实例清单权限失败")
-	}
-	if err := os.Rename(tempPath, filepath.Join(directory, manifestFileName)); err != nil {
-		return errors.New("提交实例清单失败")
 	}
 	return nil
 }

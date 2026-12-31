@@ -15,7 +15,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -225,17 +224,15 @@ func NewHTTPTransport(opts HTTPTransportOptions) *HTTPTransport {
 
 	client := opts.Client
 	if client == nil {
-		client = &http.Client{
+		client = httpclient.New(httpclient.Options{
 			// 代理：环境变量优先，其次操作系统设置（见 platform.ProxyFunc）。
-			Transport: httpclient.UseHTTP11(&http.Transport{
-				Proxy:                 platform.ProxyFunc(),
-				DialContext:           (&net.Dialer{Timeout: transferConnectTimeout}).DialContext,
-				TLSHandshakeTimeout:   transferConnectTimeout,
-				ResponseHeaderTimeout: transferIdleTimeout,
-				IdleConnTimeout:       60 * time.Second,
-				MaxIdleConnsPerHost:   defaultPerHostConcurrency,
-			}),
-		}
+			Proxy:                 platform.ProxyFunc(),
+			DialTimeout:           transferConnectTimeout,
+			TLSHandshakeTimeout:   transferConnectTimeout,
+			ResponseHeaderTimeout: transferIdleTimeout,
+			IdleConnTimeout:       60 * time.Second,
+			MaxIdleConnsPerHost:   defaultPerHostConcurrency,
+		})
 	}
 	if opts.RoundTripper != nil {
 		// 复制一份 client 以免污染调用方对象。

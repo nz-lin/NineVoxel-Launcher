@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1156,23 +1157,7 @@ func renameWithRetry(source, target string) error {
 // renameWithRetryUsing 是可注入重命名/等待函数的实现：正常路径成功时只调用
 // 一次 rename，不执行任何退避等待；失败才按 80ms 起步、倍增、最多 5 次重试。
 func renameWithRetryUsing(rename func(string, string) error, wait func(time.Duration), source, target string) error {
-	const attempts = 5
-	delay := 80 * time.Millisecond
-	var lastErr error
-	for attempt := 0; attempt < attempts; attempt++ {
-		if err := rename(source, target); err == nil {
-			return nil
-		} else {
-			lastErr = err
-		}
-		// 最后一次失败后不再等待。
-		if attempt == attempts-1 {
-			break
-		}
-		wait(delay)
-		delay *= 2
-	}
-	return lastErr
+	return fsutil.RenameWithRetryUsing(rename, wait, source, target)
 }
 
 // deleteInstanceLocked 执行实际的归档与删除；调用方必须持有 s.mu。

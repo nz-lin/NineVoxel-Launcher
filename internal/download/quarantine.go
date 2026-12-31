@@ -2,6 +2,7 @@ package download
 
 import (
 	"encoding/json"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"fmt"
 	"io"
 	"os"
@@ -200,28 +201,7 @@ func copyPath(src, dst string) *Error {
 
 // writeFileAtomically 以「临时文件 + rename」方式写文件。
 func writeFileAtomically(path string, payload []byte) *Error {
-	dir := filepath.Dir(path)
-	temp, tempErr := os.CreateTemp(dir, ".tmp-*")
-	if tempErr != nil {
-		return newSystemError(ErrorCodeVerify, messageQuarantineFailed, false)
-	}
-	tempPath := temp.Name()
-	if _, writeErr := temp.Write(payload); writeErr != nil {
-		_ = temp.Close()
-		_ = os.Remove(tempPath)
-		return newSystemError(ErrorCodeVerify, messageQuarantineFailed, false)
-	}
-	if syncErr := temp.Sync(); syncErr != nil {
-		_ = temp.Close()
-		_ = os.Remove(tempPath)
-		return newSystemError(ErrorCodeVerify, messageQuarantineFailed, false)
-	}
-	if closeErr := temp.Close(); closeErr != nil {
-		_ = os.Remove(tempPath)
-		return newSystemError(ErrorCodeVerify, messageQuarantineFailed, false)
-	}
-	if renameErr := os.Rename(tempPath, path); renameErr != nil {
-		_ = os.Remove(tempPath)
+	if err := fsutil.WriteFileAtomic(path, payload, 0o600); err != nil {
 		return newSystemError(ErrorCodeVerify, messageQuarantineFailed, false)
 	}
 	return nil
