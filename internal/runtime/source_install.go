@@ -32,7 +32,10 @@ func (s *Service) installRuntimeFromSource(ctx context.Context, req InstallRunti
 	if !req.AcceptLicense {
 		return download.TaskAccepted{}, newInputError(ErrorCodeRuntimeInstall, messageRuntimeLicenseRequired)
 	}
-	release, fetchErr := fetchZuluRelease(ctx, zuluHTTPClientFactory(), req.MajorVersion, goruntime.GOOS, goruntime.GOARCH)
+	zulu := runtimeSourceOrFallback("zulu")
+	release, fetchErr := zulu.ResolveRelease(ctx, RuntimeSourceEnv{
+		Client: zuluHTTPClientFactory(), GOOS: goruntime.GOOS, GOARCH: goruntime.GOARCH,
+	}, req.MajorVersion)
 	if fetchErr != nil {
 		return download.TaskAccepted{}, fetchErr
 	}
@@ -86,7 +89,7 @@ func (s *Service) installRuntimeFromSource(ctx context.Context, req InstallRunti
 		return download.TaskAccepted{}, newSystemError(ErrorCodeRuntimeInstall, messageRuntimeStagingFailed, false)
 	}
 
-	candidates := zuluDownloadCandidates(release)
+	candidates := zulu.DownloadURLs(release)
 	if downloadErr := downloadSourceArchive(
 		ctx,
 		zuluHTTPClientFactory,

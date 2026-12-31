@@ -33,7 +33,7 @@ type Installer struct {
 // PrepareInstaller resolves the official Forge/NeoForge installer, its SHA-1
 // checksum and the deterministic cache target. The installer is never executed
 // until the download queue has verified the file.
-func PrepareInstaller(ctx context.Context, kind Kind, minecraftVersion, loaderVersion string, selector *source.Selector) (Installer, *Error) {
+func prepareInstallerBuiltin(ctx context.Context, kind Kind, minecraftVersion, loaderVersion string, selector *source.Selector) (Installer, *Error) {
 	if kind != KindForge && kind != KindNeoForge {
 		return Installer{}, inputError("该加载器不需要官方安装器。")
 	}

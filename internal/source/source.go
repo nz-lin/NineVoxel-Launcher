@@ -108,35 +108,10 @@ var mirrorRules = []mirrorRule{
 // Locate 返回官方地址在指定模式下的候选位置。
 //
 // 次序只由模式决定：official 仅官方；bmclapi 镜像在前、官方在后；auto
-// 官方在前、镜像在后。自动模式的运行时健康状态由 Selector.Order 调整，
-// 不改变这里返回的候选集合。未知 host/路径、带查询串/片段、非 HTTPS 或
-// 含 userinfo 的地址不会生成镜像候选，只保留官方位置。
+// 官方在前、镜像在后。候选由 Resolver 注册表生成，运行时健康状态由
+// Selector.Order 调整，不改变这里返回的候选集合。
 func Locate(officialURL string, mode Mode) []Location {
-	trimmed := strings.TrimSpace(officialURL)
-	if trimmed == "" {
-		return nil
-	}
-	official := Location{URL: trimmed, Provider: ProviderOfficial}
-	if mode == ModeOfficial {
-		return []Location{official}
-	}
-	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed == nil || !strings.EqualFold(parsed.Scheme, "https") ||
-		parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return []Location{official}
-	}
-	mirrorPath, mapped := bmclapiPath(strings.ToLower(parsed.Hostname()), parsed.EscapedPath())
-	if !mapped {
-		return []Location{official}
-	}
-	mirror := buildMirrorURL(mirrorPath)
-	if mirror == "" {
-		return []Location{official}
-	}
-	if mode == ModeBMCLAPI {
-		return []Location{{URL: mirror, Provider: ProviderBMCLAPI}, official}
-	}
-	return []Location{official, {URL: mirror, Provider: ProviderBMCLAPI}}
+	return defaultRegistry.Resolve(officialURL, mode)
 }
 
 func buildMirrorURL(mirrorPath string) string {

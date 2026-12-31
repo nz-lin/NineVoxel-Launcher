@@ -52,6 +52,8 @@ type Service struct {
 
 	// activity 查询实例是否处于启动生命周期；由组合根经 Deps 注入，nil 视为始终空闲。
 	activity InstanceActivity
+	// sources 是内容仓库注册表；nil 时使用包级默认注册表（内置 Modrinth）。
+	sources *SourceRegistry
 
 	// 实例级锁：writeLocks 保护同一实例的内容写入；gates 串行化同一实例的
 	// 安装任务（下载不持有 writeLocks，允许其他实例并行下载）。

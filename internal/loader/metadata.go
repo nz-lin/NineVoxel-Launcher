@@ -85,56 +85,6 @@ func validateMetadataURL(raw string) error {
 	return nil
 }
 
-// ListVersions queries the official loader catalog and falls back to a cached
-// response when the network is unavailable.
-func ListVersions(ctx context.Context, req VersionListRequest, selector *source.Selector) (VersionList, *Error) {
-	kind, err := ParseKind(req.Loader)
-	if err != nil {
-		return VersionList{}, inputError(err.Error())
-	}
-	minecraftVersion, err := validateMinecraftVersion(req.MinecraftVersion)
-	if err != nil {
-		return VersionList{}, inputError(err.Error())
-	}
-	result := VersionList{Loader: kind, MinecraftVersion: minecraftVersion, Versions: []Version{}}
-	if kind == KindVanilla {
-		return result, nil
-	}
-	root, rootErr := metadataDataRoot()
-	if rootErr != nil {
-		// The cache is optional for catalog reads. Keep the official request
-		// usable even when the launcher cannot resolve a writable data root.
-		root = ""
-	}
-
-	var versions []Version
-	var stale bool
-	var sourceProvider source.ProviderID
-	switch kind {
-	case KindFabric, KindQuilt:
-		versions, stale, sourceProvider, err = listProfileLoaderVersionsWithSource(ctx, root, kind, minecraftVersion, selector)
-	case KindForge:
-		versions, stale, sourceProvider, err = listForgeVersionsWithSource(ctx, root, minecraftVersion, selector)
-	case KindNeoForge:
-		versions, stale, sourceProvider, err = listNeoForgeVersionsWithSource(ctx, root, minecraftVersion, selector)
-	default:
-		err = fmt.Errorf("unsupported loader")
-	}
-	if err != nil {
-		return VersionList{}, metadataError(err.Error(), true)
-	}
-	result.Versions = versions
-	result.Stale = stale
-	result.SourceProvider = string(sourceProvider)
-	for _, version := range versions {
-		if version.Recommended {
-			result.Recommended = version.Version
-			break
-		}
-	}
-	return result, nil
-}
-
 type profileLoaderEntry struct {
 	Version string `json:"version"`
 	Stable  *bool  `json:"stable"`
