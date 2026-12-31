@@ -335,15 +335,11 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 	}
 	resolved.MemoryMB = memoryMB
 	// 全局 JVM 预设：实例选择自定义参数时不叠加，避免覆盖用户意图。
-	// 预设参数需要按当前 Java 版本与堆上限裁决：不兼容的组合在启动前
-	// 直接以输入错误中止并给出可操作提示，而不是让 JVM 因无法识别参数退出。
+	// 预设参数按当前 Java 版本与堆上限裁决，不兼容时回退为 JVM 默认回收策略。
 	if !instanceCustomJVM {
 		javaMajor := resolvePresetJavaMajor(resolved.JavaPath, instanceID != "", launchConfig, resolved.VersionID)
-		presetArgs, presetProblem := jvmPresetArguments(
+		presetArgs := jvmPresetArguments(
 			launchSettingString(settings.KeyLaunchJVMPreset, "standard"), javaMajor, memoryMB)
-		if presetProblem != "" {
-			return StartLaunchRequest{}, newInputError(ErrorCodeLaunchRequest, presetProblem)
-		}
 		resolved.AdditionalJvmArgs = append(resolved.AdditionalJvmArgs, presetArgs...)
 	}
 	resolved.AdditionalJvmArgs = withMaxHeap(resolved.AdditionalJvmArgs, memoryMB)

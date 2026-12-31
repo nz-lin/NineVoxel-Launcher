@@ -1,7 +1,6 @@
 package launch
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -16,10 +15,7 @@ func containsArg(args []string, want string) bool {
 
 func TestJVMPresetArgumentsStandardReturnsNothing(t *testing.T) {
 	for _, preset := range []string{"", "standard", "STANDARD", " standard "} {
-		args, problem := jvmPresetArguments(preset, 21, 4096)
-		if problem != "" {
-			t.Fatalf("preset %q 不应报错，得到: %s", preset, problem)
-		}
+		args := jvmPresetArguments(preset, 21, 4096)
 		if len(args) != 0 {
 			t.Fatalf("preset %q 应返回空参数，得到: %v", preset, args)
 		}
@@ -27,10 +23,7 @@ func TestJVMPresetArgumentsStandardReturnsNothing(t *testing.T) {
 }
 
 func TestJVMPresetArgumentsAikarHeapAdaptive(t *testing.T) {
-	small, problem := jvmPresetArguments("aikar", 17, 8192)
-	if problem != "" {
-		t.Fatalf("Java 17 + 8GB 不应报错: %s", problem)
-	}
+	small := jvmPresetArguments("aikar", 17, 8192)
 	for _, want := range []string{
 		"-XX:+UseG1GC",
 		"-XX:G1HeapRegionSize=8M",
@@ -45,10 +38,7 @@ func TestJVMPresetArgumentsAikarHeapAdaptive(t *testing.T) {
 		}
 	}
 
-	large, problem := jvmPresetArguments("aikar", 17, 16*1024)
-	if problem != "" {
-		t.Fatalf("Java 17 + 16GB 不应报错: %s", problem)
-	}
+	large := jvmPresetArguments("aikar", 17, 16*1024)
 	for _, want := range []string{
 		"-XX:+UseG1GC",
 		"-XX:G1HeapRegionSize=16M",
@@ -64,21 +54,21 @@ func TestJVMPresetArgumentsAikarHeapAdaptive(t *testing.T) {
 	}
 }
 
-func TestJVMPresetArgumentsAikarRejectsLegacyJava(t *testing.T) {
-	if _, problem := jvmPresetArguments("aikar", 7, 2048); !strings.Contains(problem, "Java 7") {
-		t.Fatalf("Java 7 应被拒绝并说明版本，得到: %q", problem)
+func TestJVMPresetArgumentsAikarFallsBackOnLegacyJava(t *testing.T) {
+	if args := jvmPresetArguments("aikar", 7, 2048); len(args) != 0 {
+		t.Fatalf("Java 7 不支持 Aikar's Flags，应回退默认 GC，得到: %v", args)
 	}
 	// 未知版本不阻断，按可用参数输出。
-	if args, problem := jvmPresetArguments("aikar", 0, 2048); problem != "" || len(args) == 0 {
-		t.Fatalf("未知 Java 版本不应阻断，得到 args=%v problem=%q", args, problem)
+	if args := jvmPresetArguments("aikar", 0, 2048); len(args) == 0 {
+		t.Fatal("未知 Java 版本应输出 Aikar 参数")
 	}
 }
 
 func TestJVMPresetArgumentsZGCByJavaVersion(t *testing.T) {
 	for _, major := range []int{8, 10} {
-		args, problem := jvmPresetArguments("zgc", major, 4096)
-		if problem != "" || len(args) != 0 {
-			t.Fatalf("Java %d 不支持 ZGC，应回退默认 GC 且不阻断启动，得到 args=%v problem=%q", major, args, problem)
+		args := jvmPresetArguments("zgc", major, 4096)
+		if len(args) != 0 {
+			t.Fatalf("Java %d 不支持 ZGC，应回退默认 GC，得到: %v", major, args)
 		}
 	}
 
@@ -97,10 +87,7 @@ func TestJVMPresetArgumentsZGCByJavaVersion(t *testing.T) {
 		{major: 0, want: []string{"-XX:+UseZGC"}, deny: []string{"-XX:+ZGenerational", "-XX:+UnlockExperimentalVMOptions"}},
 	}
 	for _, tc := range cases {
-		args, problem := jvmPresetArguments("zgc", tc.major, 4096)
-		if problem != "" {
-			t.Fatalf("Java %d 不应报错: %s", tc.major, problem)
-		}
+		args := jvmPresetArguments("zgc", tc.major, 4096)
 		for _, want := range tc.want {
 			if !containsArg(args, want) {
 				t.Errorf("Java %d 应包含 %s，实际: %v", tc.major, want, args)
@@ -116,25 +103,24 @@ func TestJVMPresetArgumentsZGCByJavaVersion(t *testing.T) {
 
 func TestJVMPresetArgumentsShenandoahByJavaVersion(t *testing.T) {
 	for _, major := range []int{8, 11} {
-		args, problem := jvmPresetArguments("shenandoah", major, 4096)
-		if problem != "" || len(args) != 0 {
-			t.Fatalf("Java %d 不支持 Shenandoah，应回退默认 GC 且不阻断启动，得到 args=%v problem=%q", major, args, problem)
+		args := jvmPresetArguments("shenandoah", major, 4096)
+		if len(args) != 0 {
+			t.Fatalf("Java %d 不支持 Shenandoah，应回退默认 GC，得到: %v", major, args)
 		}
 	}
 
-	args, problem := jvmPresetArguments("shenandoah", 12, 4096)
-	if problem != "" || !containsArg(args, "-XX:+UnlockExperimentalVMOptions") || !containsArg(args, "-XX:+UseShenandoahGC") {
-		t.Fatalf("Java 12 应带实验开关，得到 args=%v problem=%q", args, problem)
+	args := jvmPresetArguments("shenandoah", 12, 4096)
+	if !containsArg(args, "-XX:+UnlockExperimentalVMOptions") || !containsArg(args, "-XX:+UseShenandoahGC") {
+		t.Fatalf("Java 12 应带实验开关，得到: %v", args)
 	}
-	args, problem = jvmPresetArguments("shenandoah", 15, 4096)
-	if problem != "" || containsArg(args, "-XX:+UnlockExperimentalVMOptions") || !containsArg(args, "-XX:+UseShenandoahGC") {
-		t.Fatalf("Java 15 不应带实验开关，得到 args=%v problem=%q", args, problem)
+	args = jvmPresetArguments("shenandoah", 15, 4096)
+	if containsArg(args, "-XX:+UnlockExperimentalVMOptions") || !containsArg(args, "-XX:+UseShenandoahGC") {
+		t.Fatalf("Java 15 不应带实验开关，得到: %v", args)
 	}
 }
 
 func TestJVMPresetArgumentsUnknownPresetFallsBackToEmpty(t *testing.T) {
-	args, problem := jvmPresetArguments("nonexistent", 21, 4096)
-	if problem != "" || len(args) != 0 {
-		t.Fatalf("未知预设应回退空参数且不阻断，得到 args=%v problem=%q", args, problem)
+	if args := jvmPresetArguments("nonexistent", 21, 4096); len(args) != 0 {
+		t.Fatalf("未知预设应回退空参数，得到: %v", args)
 	}
 }

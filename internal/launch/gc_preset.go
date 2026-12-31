@@ -6,46 +6,43 @@
 // 以明确的输入错误中止启动，而不是等 JVM 因无法识别参数退出后才暴露。
 package launch
 
-import (
-	"fmt"
-	"strings"
-)
+import "strings"
 
 // jvmPresetArguments 把持久化的全局 JVM 预设映射为参数列表。
 //
 // javaMajor 为 0 表示版本未知（探测缓存未命中且版本元数据未声明要求）；
-// 此时只输出最保守、各发行版通用的参数形态，不做拒绝判断。
+// 此时只输出最保守、各发行版通用的参数形态。
 // memoryMB 仅用于 Aikar's Flags 的大堆区间选择（>12GB 使用 16M Region 与
 // 更宽的 Young Gen），<=0 时按小堆参数处理。
 //
-// 返回值第二项非空表示兼容性问题描述，调用方应拒绝本次启动并提示用户。
-func jvmPresetArguments(preset string, javaMajor, memoryMB int) ([]string, string) {
+// 预设与当前 Java 不兼容时不阻断启动，统一回退为 JVM 默认回收策略（返回 nil），
+// 与设置页对用户的说明保持一致。
+func jvmPresetArguments(preset string, javaMajor, memoryMB int) []string {
 	switch strings.ToLower(strings.TrimSpace(preset)) {
 	case "", "standard":
 		// 标准预设即 JVM 默认回收策略：不追加任何 GC 参数。
-		return nil, ""
+		return nil
 	case "aikar":
+		// Aikar's Flags 依赖 G1 的调优参数，需要 Java 8 及以上；
+		// 更低版本回退到 JVM 默认回收策略。
 		if javaMajor > 0 && javaMajor < 8 {
-			return nil, fmt.Sprintf(
-				"当前 Java 版本（Java %d）不满足 Aikar's Flags 的最低要求（Java 8）。请改用 JVM 默认预设，或为该实例选择 Java 8 及以上运行时。",
-				javaMajor)
+			return nil
 		}
-		return aikarArguments(memoryMB), ""
+		return aikarArguments(memoryMB)
 	case "zgc":
-		// ZGC 需要 Java 11+；更低版本不阻断启动，按 JVM 默认回收策略运行，
-		// 与设置页弹窗对用户的说明保持一致。
+		// ZGC 需要 Java 11+；更低版本回退到 JVM 默认回收策略。
 		if args, ok := zgcArguments(javaMajor); ok {
-			return args, ""
+			return args
 		}
-		return nil, ""
+		return nil
 	case "shenandoah":
-		// Shenandoah 需要 Java 12+；更低版本同样回退到 JVM 默认回收策略。
+		// Shenandoah 需要 Java 12+；更低版本回退到 JVM 默认回收策略。
 		if args, ok := shenandoahArguments(javaMajor); ok {
-			return args, ""
+			return args
 		}
-		return nil, ""
+		return nil
 	default:
-		return nil, ""
+		return nil
 	}
 }
 
