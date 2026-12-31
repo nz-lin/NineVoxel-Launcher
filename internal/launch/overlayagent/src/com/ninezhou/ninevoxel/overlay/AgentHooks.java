@@ -271,7 +271,7 @@ public final class AgentHooks {
             if (parent == null) {
                 parent = ClassLoader.getSystemClassLoader();
             }
-            URLClassLoader loader = new URLClassLoader(
+            URLClassLoader loader = new OverlayClassLoader(
                     new URL[] { new File(path).toURI().toURL() }, parent);
             Class<?> runtime = Class.forName(
                     "com.ninezhou.ninevoxel.overlay.OverlayRuntime", true, loader);
@@ -284,7 +284,7 @@ public final class AgentHooks {
             onRenderPearlFrameMethod = pearl;
             isInputCapturedMethod = captured;
             onFrameMethod = frame;
-            System.err.println("[ninevoxel-overlay] runtime loaded via " + loader
+            System.err.println("[ninevoxel-overlay] runtime loaded via " + runtime.getClassLoader()
                     + " (parent=" + parent + ")");
             return true;
         } catch (Throwable failure) {
@@ -397,6 +397,50 @@ public final class AgentHooks {
             return ((Boolean) captured.invoke(null)).booleanValue() ? 0 : original;
         } catch (Throwable ignored) {
             return original;
+        }
+    }
+
+    /**
+     * 覆盖层专用类加载器：只把 {@code com.ninezhou.ninevoxel.overlay.*} 从主 Agent Jar 自己加载，
+     * 其余类型（LWJGL、Minecraft 等）一律交给注入点所在的游戏类加载器解析。
+     *
+     * <p>普通 {@link URLClassLoader} 是父委托优先：Quilt Loader 的 {@code KnotClassLoader}
+     * 父级是系统类加载器，而 {@code -javaagent} 会把主 Agent Jar 挂进系统类路径，于是
+     * {@code OverlayRuntime} 被系统类加载器加载，随后它引用的 LWJGL 也落到系统类路径上的
+     * 副本，触发 {@code Native Library lwjgl.dll already loaded in another classloader}。
+     * 这里对覆盖层自身包做子优先加载，保证运行时和桥接层共用同一个游戏类加载器视图。</p>
+     */
+    private static final class OverlayClassLoader extends URLClassLoader {
+
+        private final ClassLoader target;
+
+        OverlayClassLoader(URL[] urls, ClassLoader target) {
+            super(urls, target);
+            this.target = target;
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            synchronized (getClassLoadingLock(name)) {
+                Class<?> loaded = findLoadedClass(name);
+                if (loaded == null) {
+                    if (name.startsWith("com.ninezhou.ninevoxel.overlay.")
+                            && !"com.ninezhou.ninevoxel.overlay.AgentHooks".equals(name)) {
+                        try {
+                            loaded = findClass(name);
+                        } catch (ClassNotFoundException ignored) {
+                            // 非主 Jar 内的覆盖层类（如引导桥接层）继续交给游戏类加载器链。
+                        }
+                    }
+                    if (loaded == null) {
+                        loaded = target.loadClass(name);
+                    }
+                }
+                if (resolve) {
+                    resolveClass(loaded);
+                }
+                return loaded;
+            }
         }
     }
 }

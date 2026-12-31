@@ -6,8 +6,8 @@
 //
 // 类加载边界：Forge/NeoForge 的 ModLauncher 用 ModuleClassLoader 加载游戏与 LWJGL，
 // 不属于任何模块的包会回退给平台类加载器，看不到挂在 AppClassLoader 上的 `-javaagent`
-// Jar。因此这里把只含 AgentHooks 的桥接 Jar 追加到引导类路径，桥接层再按目标类的类加载器
-// 装载覆盖层实现类（详见 AgentHooks 注释）。
+// Jar。因此这里把只含 AgentHooks 及其内部类 OverlayClassLoader 的桥接 Jar 追加到引导类路径，
+// 桥接层再按目标类的类加载器装载覆盖层实现类（详见 AgentHooks 注释）。
 //
 // 边界声明（当前阶段）：
 //   - 仅覆盖使用 OpenGL 后端、经 LWJGL2 Display.swapBuffers、LWJGL3 GLFW.glfwSwapBuffers
@@ -30,7 +30,7 @@ import java.util.jar.JarFile;
  */
 public final class OverlayAgent {
 
-    /** 构建脚本打进主 Jar 的桥接 Jar 资源路径（内容只有 AgentHooks 一个类）。 */
+    /** 构建脚本打进主 Jar 的桥接 Jar 资源路径（含 AgentHooks 及其内部类 OverlayClassLoader）。 */
     private static final String BRIDGE_RESOURCE = "META-INF/ninevoxel/overlay-bridge.jar";
 
     /** 持有打开的桥接 JarFile 引用，确保 JVM 追加到引导类路径后不会被回收关闭。 */

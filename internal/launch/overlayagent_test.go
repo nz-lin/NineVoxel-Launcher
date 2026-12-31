@@ -2,6 +2,7 @@ package launch
 
 import (
 	"archive/zip"
+	"bytes"
 	"io"
 	"os"
 	"strings"
@@ -86,6 +87,56 @@ func TestPrepareOverlayAgentWritesUsableJar(t *testing.T) {
 	if !strings.Contains(manifest.String(), "Premain-Class: com.ninezhou.ninevoxel.overlay.OverlayAgent") {
 		t.Fatalf("manifest 缺少 Premain-Class: %q", manifest.String())
 	}
+
+	// 桥接 Jar 必须带上 AgentHooks 的全部内部类（如 OverlayClassLoader），
+	// 主 Jar 不能再包含 AgentHooks*.class，否则会与引导类路径重复定义。
+	for _, name := range []string{
+		"com/ninezhou/ninevoxel/overlay/AgentHooks.class",
+		"com/ninezhou/ninevoxel/overlay/AgentHooks$OverlayClassLoader.class",
+	} {
+		if entries[name] {
+			t.Fatalf("主 Jar 不应包含桥接类 %q", name)
+		}
+	}
+	bridge := findZipEntry(t, reader.File, "META-INF/ninevoxel/overlay-bridge.jar")
+	bridgeReader, bridgeErr := zip.NewReader(bytes.NewReader(bridge), int64(len(bridge)))
+	if bridgeErr != nil {
+		t.Fatalf("桥接 Jar 不是合法 zip: %v", bridgeErr)
+	}
+	bridgeEntries := make(map[string]bool, len(bridgeReader.File))
+	for _, file := range bridgeReader.File {
+		bridgeEntries[file.Name] = true
+	}
+	for _, want := range []string{
+		"com/ninezhou/ninevoxel/overlay/AgentHooks.class",
+		"com/ninezhou/ninevoxel/overlay/AgentHooks$OverlayClassLoader.class",
+	} {
+		if !bridgeEntries[want] {
+			t.Fatalf("桥接 Jar 缺少 %q", want)
+		}
+	}
+}
+
+// findZipEntry 读取指定 zip 条目的完整字节内容。
+func findZipEntry(t *testing.T, files []*zip.File, name string) []byte {
+	t.Helper()
+	for _, file := range files {
+		if file.Name != name {
+			continue
+		}
+		rc, err := file.Open()
+		if err != nil {
+			t.Fatalf("打开 %q 失败: %v", name, err)
+		}
+		buf, readErr := io.ReadAll(rc)
+		_ = rc.Close()
+		if readErr != nil {
+			t.Fatalf("读取 %q 失败: %v", name, readErr)
+		}
+		return buf
+	}
+	t.Fatalf("zip 缺少 %q", name)
+	return nil
 }
 
 // TestInjectOverlayAgentArgumentsOrder 验证 -javaagent 与覆盖层属性插入在入口类之前，
