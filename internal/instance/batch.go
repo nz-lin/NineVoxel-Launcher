@@ -3,6 +3,8 @@ package instance
 import (
 	"errors"
 	"strings"
+
+	"example.com/ninevoxel/launcher/internal/launch"
 )
 
 // BatchItemStatus 是批量操作中单个实例的结果分类。
@@ -98,7 +100,7 @@ func (s *InstanceService) BatchUpdateInstances(req BatchUpdateRequest) (BatchRes
 		}
 		if mutableErr := s.checkInstanceMutableLocked(id); mutableErr != nil {
 			status := BatchItemFailed
-			if mutableErr.Error() == InstanceRunningWriteMessage {
+			if errors.Is(mutableErr, launch.ErrInstanceRunning) {
 				status = BatchItemSkipped
 			}
 			result.Items = append(result.Items, BatchItemResult{
@@ -154,7 +156,7 @@ func (s *InstanceService) BatchDeleteInstances(req BatchDeleteRequest) (BatchRes
 		_, deleteErr := s.DeleteInstance(IDRequest{InstanceID: id})
 		if deleteErr != nil {
 			status := BatchItemFailed
-			if deleteErr.Error() == InstanceRunningWriteMessage {
+			if errors.Is(deleteErr, launch.ErrInstanceRunning) {
 				status = BatchItemSkipped
 			}
 			result.Items = append(result.Items, BatchItemResult{

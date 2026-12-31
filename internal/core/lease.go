@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"errors"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"os"
 	"path/filepath"
 	"sort"
@@ -234,26 +235,8 @@ func (m *LeaseManager) persistLocked() error {
 	if marshalErr != nil {
 		return errors.New("租约表无法编码")
 	}
-	temp, createErr := os.CreateTemp(filepath.Dir(absolute), ".leases-*.json")
-	if createErr != nil {
-		return errors.New("无法创建租约表临时文件")
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-
-	if _, writeErr := temp.Write(encoded); writeErr != nil {
-		temp.Close()
+	if writeErr := fsutil.WriteFileAtomic(absolute, encoded, 0o600); writeErr != nil {
 		return errors.New("无法写入租约表")
-	}
-	if syncErr := temp.Sync(); syncErr != nil {
-		temp.Close()
-		return errors.New("无法同步租约表")
-	}
-	if closeErr := temp.Close(); closeErr != nil {
-		return errors.New("无法关闭租约表临时文件")
-	}
-	if renameErr := os.Rename(tempPath, absolute); renameErr != nil {
-		return errors.New("无法提交租约表")
 	}
 	return nil
 }

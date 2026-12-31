@@ -39,10 +39,7 @@ var (
 	// overlayPrepareMu 串行化叠加层准备，避免连续点击启动或多个实例并发首次启动时重复下载/解压。
 	overlayPrepareMu sync.Mutex
 
-	overlayHTTPClient = &http.Client{
-		Transport: httpclient.UseHTTP11(http.DefaultTransport.(*http.Transport).Clone()),
-		Timeout:   180 * time.Second,
-	}
+	overlayHTTPClient = httpclient.New(httpclient.Options{Timeout: 180 * time.Second})
 
 	// fetchOverlayArtifact 是可测试接缝：测试替换为本地构造字节流，无需真实外网。
 	fetchOverlayArtifact  = downloadOverlayArtifactHTTP

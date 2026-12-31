@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"example.com/ninevoxel/launcher/internal/fsutil"
 	"fmt"
 	"io"
 	"os"
@@ -465,26 +466,8 @@ func WriteManifest(root string, manifest Manifest) error {
 		return errors.New("安装清单无法编码")
 	}
 
-	temp, createErr := os.CreateTemp(filepath.Dir(absolute), ".manifest-*.json")
-	if createErr != nil {
-		return errors.New("无法创建清单临时文件")
-	}
-	tempPath := temp.Name()
-	defer os.Remove(tempPath)
-
-	if _, writeErr := temp.Write(encoded); writeErr != nil {
-		temp.Close()
+	if writeErr := fsutil.WriteFileAtomic(absolute, encoded, 0o600); writeErr != nil {
 		return errors.New("无法写入安装清单")
-	}
-	if syncErr := temp.Sync(); syncErr != nil {
-		temp.Close()
-		return errors.New("无法同步安装清单")
-	}
-	if closeErr := temp.Close(); closeErr != nil {
-		return errors.New("无法关闭清单临时文件")
-	}
-	if renameErr := os.Rename(tempPath, absolute); renameErr != nil {
-		return errors.New("无法提交安装清单")
 	}
 	return nil
 }

@@ -8,11 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"example.com/ninevoxel/launcher/internal/javaversion"
 	"example.com/ninevoxel/launcher/internal/platform"
 )
 
@@ -227,36 +227,13 @@ func retryArgsWithAddExports(base []string) []string {
 	return retry
 }
 
-// javaVersionPattern / buildPattern 与 launch 包的 Java 版本解析规则保持一致。
-var (
-	processorJavaVersionPattern = regexp.MustCompile(`(?i)(?:java|openjdk)\s+version\s+"([^"]+)"`)
-	processorBuildPattern       = regexp.MustCompile(`(?i)(?:Runtime Environment|Server VM|64-Bit Server VM)\s+\(build\s+([^)]+)\)`)
-	processorLeadingDigit       = regexp.MustCompile(`^([0-9]+)`)
-	processorLegacyPrefix       = regexp.MustCompile(`^1\.([0-9]+)`)
-)
-
 // parseProcessorJavaMajor 从 `java -version` 输出中解析主版本号（8/17/21…）。
 func parseProcessorJavaMajor(output string) int {
-	for _, pattern := range []*regexp.Regexp{processorJavaVersionPattern, processorBuildPattern} {
-		for _, line := range strings.Split(output, "\n") {
-			match := pattern.FindStringSubmatch(line)
-			if len(match) < 2 {
-				continue
-			}
-			value := strings.TrimSpace(match[1])
-			if legacy := processorLegacyPrefix.FindStringSubmatch(value); len(legacy) >= 2 {
-				if major, err := strconv.Atoi(legacy[1]); err == nil && major >= 2 {
-					return major
-				}
-			}
-			if leading := processorLeadingDigit.FindStringSubmatch(value); len(leading) >= 2 {
-				if major, err := strconv.Atoi(leading[1]); err == nil {
-					return major
-				}
-			}
-		}
+	major, ok := javaversion.ParseMajor(output)
+	if !ok {
+		return 0
 	}
-	return 0
+	return major
 }
 
 // probeJavaMajor 实际执行一次 `java -version` 取得大版本；失败返回 0。

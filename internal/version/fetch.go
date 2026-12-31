@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -52,21 +51,15 @@ const (
 //
 // 与清单客户端共用同一套约束：https + 白名单 host、重定向每跳复检、跳数上限。
 func newFetchHTTPClient() *http.Client {
-	transport := httpclient.UseHTTP11(&http.Transport{
-		Proxy: platform.ProxyFunc(),
-		DialContext: (&net.Dialer{
-			Timeout:   fetchDialTimeout,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
+	return httpclient.New(httpclient.Options{
+		Proxy:                 platform.ProxyFunc(),
+		Timeout:               fetchOverallTimeout,
+		DialTimeout:           fetchDialTimeout,
 		TLSHandshakeTimeout:   fetchDialTimeout,
 		ResponseHeaderTimeout: fetchDialTimeout,
 		MaxIdleConnsPerHost:   2,
+		CheckRedirect:         checkManifestRedirect,
 	})
-	return &http.Client{
-		Timeout:       fetchOverallTimeout,
-		Transport:     transport,
-		CheckRedirect: checkManifestRedirect,
-	}
 }
 
 // 包级可注入点（仅包内可见）。
