@@ -42,6 +42,8 @@ bash scripts/build-overlay-agent.sh
 
 脚本还会用 `tools/RelocateAsm.java` 把内嵌 ASM 从 `org.objectweb.asm` 重定位到 `com.ninezhou.ninevoxel.overlay.asm`：游戏 classpath 上常带旧版 ASM（如 Forge 1.7.10 的 `asm-all-5.0.3`），且系统类加载器先搜游戏 classpath、再搜 Agent Jar，不重定位时 Agent 会链接到旧版 ASM，表现为 `transform failed ... IllegalArgumentException`。
 
+Forge/NeoForge 的 ModLauncher 用 `ModuleClassLoader` 加载游戏与 LWJGL，对不属于任何模块的包会回退到平台类加载器，看不到挂在 `AppClassLoader` 上的 `-javaagent` 主 Jar；直接把 `AgentHooks` 注入 GLFW 会每帧抛 `NoClassDefFoundError: com/ninezhou/ninevoxel/overlay/AgentHooks`。因此脚本会把只含 `AgentHooks`（纯 JDK 依赖的桥接层）的 `META-INF/ninevoxel/overlay-bridge.jar` 内嵌进主 Jar，主 Jar 本身不再包含 `AgentHooks.class`。`premain` 解出桥接 Jar 并 `appendToBootstrapClassLoaderSearch`，注入点额外把目标类的 `Class` 字面量传给钩子，桥接层再以该类的类加载器为父创建 `URLClassLoader` 装载 `OverlayRuntime` 及各后端：原版/Fabric 下父加载器是 `AppClassLoader`（与旧行为一致），Forge/NeoForge 下父加载器是加载 LWJGL 的 `ModuleClassLoader`，后端链接到的正是游戏实际使用的 GL 类。
+
 ## Go 侧接入
 
 - `internal/launch/overlayagent.go`：`go:embed` 内嵌 Jar；`prepareOverlayAgent` 每次启动落一份到临时目录；`injectOverlayAgentArguments` 在入口类之前插入 `-javaagent:<jar>` 与 `-Dninevoxel.overlay.version=<launcherVersion>`、`hotkey`、`instanceId`、`versionId`、`account`、`accountType`、`skinFace`、`skinHat`（值均做 URL 编码）。其中 `skinFace` / `skinHat` 是当前账号真实皮肤裁出的 8×8 RGBA 像素 Base64（`internal/skin` 抓取并裁剪，启动链路超时 3 秒，失败按无皮肤降级），覆盖层面板头像按格绘制；缺失时回退内置占位头像。
@@ -63,7 +65,8 @@ bash scripts/build-overlay-agent.sh
 - 呈现路径：Minecraft 1.13–26.2 OpenGL 经 `GLFW.glfwSwapBuffers`，26.3 的 OpenGL 后端经 `SDLVideo.SDL_GL_SwapWindow`（窗口系统从 GLFW 换成 SDL3），26.4+ 默认的 RenderPearl 后端经 `GameRenderer.render()` 返回前的帧末钩子 + RenderPearl API 绘制。若某个版本/加载器绕开了上述呈现点，则不会显示。
 - 字体图集依赖 `java.desktop`（`javax.imageio`）。若精简 JRE 缺少该模块，覆盖层会打印 `font atlas unavailable` 并自禁用，不影响游戏。
 - 启动器设置中的「游戏内覆盖」提供启用开关与快捷键修改；两个 HUD 的开关/位置/字段、面板透明度与缩放会在修改时立即写入数据根下的 `overlay-settings.properties`（路径由启动器通过 `-Dninevoxel.overlay.config` 传入），下次启动游戏自动恢复；未传入路径时退回用户主目录 `.ninevoxel-launcher/overlay-settings.properties`。
-- 输入屏蔽：LWJGL2（≤1.12.2）通过过滤 `Mouse/Keyboard.next()`；SDL3（26.3+）通过把 `SDLEventHandler` 的 `SDL_PollEvent` 调用重定向到 `SdlInputFilter`，覆盖层打开时丢弃键盘/文本/鼠标事件；GLFW（1.13–26.2）尚未拦截输入回调，点击仍可能同时传到游戏。
+- 输入屏蔽：LWJGL2（≤1.12.2）通过过滤 `Mouse/Keyboard.next()`（经引导桥接层，Forge 的 `ModuleClassLoader` 环境同样生效）；SDL3（26.3+）通过把 `SDLEventHandler` 的 `SDL_PollEvent` 调用重定向到 `SdlInputFilter`，覆盖层打开时丢弃键盘/文本/鼠标事件。`SdlInputFilter` 位于主 Jar，模块类加载器无法解析时转换器会跳过该重定向并打印 `skip SDLEventHandler input filter`（只损失该环境下的输入拦截，不会影响游戏）；GLFW（1.13–26.2）尚未拦截输入回调，点击仍可能同时传到游戏。
+- Forge/NeoForge 的模块类加载环境依赖引导桥接层工作：若日志出现 `bootstrap bridge installed`、`runtime loaded via ... (parent=cpw.mods.cl.ModuleClassLoader...)` 与 `frame hook active`，说明覆盖层已正确装载；若出现 `attach failed, overlay disabled` 或 `runtime unavailable, overlay disabled`，覆盖层会自禁用而不注入/不影响游戏。
 - Minecraft 26.3 类文件为 Java 25（class 版本 69），内嵌 ASM 必须是 9.9.1 或更高版本，否则转换 `SDLEventHandler` 会报 `Unsupported class file major version 69`。
 - 改写仅发生在内存中的类字节码上，不改动磁盘上的游戏 Jar。
 ## 第三方许可
