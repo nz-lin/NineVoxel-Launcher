@@ -22,9 +22,6 @@ func loaderLog(event, message string, attrs map[string]string) {
 var (
 	ensureLoaderProfile    = loader.EnsureProfile
 	prepareLoaderInstaller = loader.PrepareInstaller
-	resolveInstallerJava   = func(string, string, string) (string, error) {
-		return "", errors.New("尚未配置安装器 Java 解析器")
-	}
 
 	// 以下注入点便于测试替换：安装编排涉及网络与子进程，
 	// 单元测试需要在不联网、不起 JVM 的前提下验证顺序与错误处理。
@@ -52,17 +49,17 @@ var (
 	}
 )
 
-// SetInstallJavaResolver injects the same Java priority used by launch:
-// instance runtime, instance path, global path, then selected runtime.
+// resolveInstallJava 解析加载器安装器使用的 Java 路径。
 //
-// 第三个参数是 MC 版本：没有显式配置时按该版本声明的 Java 要求自动匹配。
-// 安装器对 Java 版本同样敏感——用 Java 25 跑 1.7.10 的 Forge installer 会直接失败。
+// 与启动使用同一优先级（实例运行时 → 实例路径 → 全局路径 → 按 MC 版本自动匹配），
+// 解析器由组合根经 Deps.InstallJava 注入；未注入时返回明确错误。
 // Java 16 的安装器要求由 runtime.ResolveRuntimeExecutableForInstaller 允许
 // 使用更高的兼容 Java；游戏启动仍按版本声明严格匹配。
-func SetInstallJavaResolver(resolver func(customPath, customRuntimeID, mcVersion string) (string, error)) {
-	if resolver != nil {
-		resolveInstallerJava = resolver
+func (s *InstanceService) resolveInstallJava(customPath, customRuntimeID, mcVersion string) (string, error) {
+	if s.installJava == nil {
+		return "", errors.New("尚未配置安装器 Java 解析器")
 	}
+	return s.installJava(customPath, customRuntimeID, mcVersion)
 }
 
 func (s *InstanceService) installProfileLoader(ctx context.Context, item Instance, kind loader.Kind) error {
@@ -168,7 +165,7 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	// 格式才解析 Java。
 	javaPath := ""
 	if !plan.Legacy && len(plan.Processors) > 0 {
-		javaPath, err = resolveInstallerJava(item.CustomJavaPath, item.CustomJavaRuntimeID, item.MCVersion)
+		javaPath, err = s.resolveInstallJava(item.CustomJavaPath, item.CustomJavaRuntimeID, item.MCVersion)
 		if err != nil {
 			return fmt.Errorf("无法为 %s 安装器准备 Java：%w", strings.ToUpper(string(kind)), err)
 		}

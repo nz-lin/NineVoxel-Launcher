@@ -19,12 +19,21 @@ type Downloads interface {
 	CancelDownloadOperation(operationID string) error
 }
 
+// InstallJavaResolver 解析加载器安装器所需的 Java 路径。
+//
+// 语义与启动优先级一致：实例运行时 → 实例路径 → 全局路径 → 按 MC 版本声明自动匹配。
+// 第三个参数是 MC 版本：没有显式配置时按该版本声明的 Java 要求自动匹配。
+// 安装器对 Java 版本同样敏感——用 Java 25 跑 1.7.10 的 Forge installer 会直接失败。
+type InstallJavaResolver func(customPath, customRuntimeID, mcVersion string) (string, error)
+
 // Deps 是实例模块的外部依赖声明。
 //
 // 由组合根 internal/app 构造并经 New 注入；模块内不再保留包级 setter。
 type Deps struct {
 	// Downloads 是下载队列；安装/修复路径必需，nil 时这些路径返回明确错误。
 	Downloads Downloads
+	// InstallJava 解析加载器安装器使用的 Java；nil 时安装器安装路径返回明确错误。
+	InstallJava InstallJavaResolver
 }
 
 // cancelInstanceDownloads 取消该实例操作组下所有未结束的下载任务。

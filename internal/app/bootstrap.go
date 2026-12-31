@@ -195,9 +195,13 @@ func Options(in Bootstrap) application.Options {
 	})
 	in.Services = append(in.Services, application.NewService(contentService))
 	rootShutdowns = append(rootShutdowns, contentService.ServiceShutdown)
-	// 实例服务：安装/修复使用的下载队列由组合根注入（原 download 包级调用已移除），
-	// 实例服务不再依赖包级默认实例，关闭由组合根登记的钩子负责。
-	instanceService := instance.New(instance.Deps{Downloads: downloadModule})
+	// 实例服务：下载队列与安装器 Java 解析由组合根注入（原 download 包级函数与
+	// instance.SetInstallJavaResolver 已移除），实例服务不再依赖包级默认实例，
+	// 关闭由组合根登记的钩子负责。
+	instanceService := instance.New(instance.Deps{
+		Downloads:   downloadModule,
+		InstallJava: resolveInstallJava,
+	})
 	in.Services = append(in.Services, application.NewService(instanceService))
 	rootShutdowns = append(rootShutdowns, func() { _ = instanceService.ServiceShutdown() })
 
@@ -234,31 +238,6 @@ func Options(in Bootstrap) application.Options {
 			}
 		},
 	})
-	instance.SetInstallJavaResolver(func(customPath, customRuntimeID, mcVersion string) (string, error) {
-		if customRuntimeID != "" {
-			return runtime.ResolveRuntimeExecutable(customRuntimeID)
-		}
-		if customPath != "" {
-			return customPath, nil
-		}
-		if globalPath := settings.StringSetting(settings.KeyLaunchJavaPath, ""); globalPath != "" {
-			return globalPath, nil
-		}
-		// 没有显式配置时按版本要求自动匹配：安装器对 Java 版本同样敏感，
-		// Java 16 可由更高的兼容版本运行安装器，游戏启动仍单独严格匹配。
-		if major := launch.RequiredJavaMajorForVersion(mcVersion); major > 0 {
-			if path, majorErr := runtime.ResolveRuntimeExecutableForInstaller(major); majorErr == nil {
-				return path, nil
-			}
-			// 除 Java 16 会优先使用兼容的更高版本外，其它要求仍严格匹配；
-			// 不允许低于要求的大版本，以免掩盖 processor 的版本要求。
-			if major == 16 {
-				return "", fmt.Errorf("该版本需要 Java 16 或更高的兼容运行时，请先安装 Java 16 或 Java 17")
-			}
-			return "", fmt.Errorf("该版本需要 Java %d 才能运行加载器安装器，请先安装或指定 Java %d", major, major)
-		}
-		return runtime.ResolveSelectedRuntimeExecutable()
-	})
 
 	return application.Options{
 		// 应用名与描述沿用 P0 文案，不随阶段变化。
@@ -279,6 +258,36 @@ func Options(in Bootstrap) application.Options {
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 	}
+}
+
+// resolveInstallJava 解析加载器安装器使用的 Java 路径（由组合根注入给实例模块）。
+//
+// 与启动使用同一优先级：实例运行时 → 实例路径 → 全局路径 → 按 MC 版本要求自动匹配。
+// 安装器对 Java 版本同样敏感，Java 16 可由更高的兼容版本运行安装器；游戏启动仍
+// 由 launch 按版本声明单独严格匹配。
+func resolveInstallJava(customPath, customRuntimeID, mcVersion string) (string, error) {
+	if customRuntimeID != "" {
+		return runtime.ResolveRuntimeExecutable(customRuntimeID)
+	}
+	if customPath != "" {
+		return customPath, nil
+	}
+	if globalPath := settings.StringSetting(settings.KeyLaunchJavaPath, ""); globalPath != "" {
+		return globalPath, nil
+	}
+	// 没有显式配置时按版本要求自动匹配：安装器对 Java 版本同样敏感。
+	if major := launch.RequiredJavaMajorForVersion(mcVersion); major > 0 {
+		if path, majorErr := runtime.ResolveRuntimeExecutableForInstaller(major); majorErr == nil {
+			return path, nil
+		}
+		// 除 Java 16 会优先使用兼容的更高版本外，其它要求仍严格匹配；
+		// 不允许低于要求的大版本，以免掩盖 processor 的版本要求。
+		if major == 16 {
+			return "", fmt.Errorf("该版本需要 Java 16 或更高的兼容运行时，请先安装 Java 16 或 Java 17")
+		}
+		return "", fmt.Errorf("该版本需要 Java %d 才能运行加载器安装器，请先安装或指定 Java %d", major, major)
+	}
+	return runtime.ResolveSelectedRuntimeExecutable()
 }
 
 // instanceToLaunchConfig 是实例解析结果到启动器内部配置的唯一映射点。

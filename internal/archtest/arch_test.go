@@ -107,7 +107,6 @@ var injectionPoints = map[string]string{
 	"internal/runtime.SetLegacyJavaPathMigration":   "W2-4 runtime：改为构造注入",
 	"internal/source.SetDefaultSelector":            "W2-5 source：改为构造注入",
 	"internal/source.SetDefaultModeProvider":        "W2-5 source：改为构造注入",
-	"internal/instance.SetInstallJavaResolver":      "W2-6 instance：改为构造注入",
 	"internal/launch.Configure":                     "W2-7 launch：改为构造注入",
 	"internal/launch.SetAccountIdentityResolver":    "W2-7 launch：改为构造注入",
 	"internal/launch.SetInstanceLaunchResolver":     "W2-7 launch：改为构造注入",

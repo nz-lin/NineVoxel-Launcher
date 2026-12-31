@@ -123,7 +123,6 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 	originalPrepareInstaller := prepareLoaderInstaller
 	originalPrepareBase := prepareInstallerBaseVersion
 	originalRunBase := runInstallerBaseInstall
-	originalJava := resolveInstallerJava
 	originalRunProcessors := runForgeProcessors
 	originalRunPlan := runLoaderInstallPlan
 	originalPlanForgeInstall := planForgeInstall
@@ -131,7 +130,6 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 		prepareLoaderInstaller = originalPrepareInstaller
 		prepareInstallerBaseVersion = originalPrepareBase
 		runInstallerBaseInstall = originalRunBase
-		resolveInstallerJava = originalJava
 		runForgeProcessors = originalRunProcessors
 		runLoaderInstallPlan = originalRunPlan
 		planForgeInstall = originalPlanForgeInstall
@@ -157,7 +155,7 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 		return installArtifacts{}, nil
 	}
 	javaCalled := false
-	resolveInstallerJava = func(string, string, string) (string, error) {
+	s.installJava = func(string, string, string) (string, error) {
 		javaCalled = true
 		return "", errors.New("旧版安装不应要求 Java")
 	}
