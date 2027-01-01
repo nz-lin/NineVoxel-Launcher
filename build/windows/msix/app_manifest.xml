@@ -16,7 +16,7 @@
   <Properties>
     <DisplayName>NineVoxel Launcher</DisplayName>
     <PublisherDisplayName>NineVoxel</PublisherDisplayName>
-    <Description>跨平台 Minecraft Java Edition 桌面启动器工程基础</Description>
+    <Description>跨平台 Minecraft Java Edition 桌面启动器</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   
@@ -29,10 +29,10 @@
   </Resources>
   
   <Applications>
-    <Application Id="com.ninevoxel.launcher" Executable="ninevoxel_launcher.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="com.ninevoxel.launcher" Executable="ninevoxel-launcher.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
         DisplayName="NineVoxel Launcher"
-        Description="跨平台 Minecraft Java Edition 桌面启动器工程基础"
+        Description="跨平台 Minecraft Java Edition 桌面启动器"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
@@ -41,7 +41,7 @@
       </uap:VisualElements>
       
       <Extensions>
-        <desktop:Extension Category="windows.fullTrustProcess" Executable="ninevoxel_launcher.exe" />
+        <desktop:Extension Category="windows.fullTrustProcess" Executable="ninevoxel-launcher.exe" />
         
         
       </Extensions>

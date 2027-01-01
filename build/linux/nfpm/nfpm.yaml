@@ -3,26 +3,26 @@
 #
 # The lines below are called `modelines`. See `:help modeline`
 
-name: "ninevoxel_launcher.exe"
+name: "ninevoxel-launcher"
 arch: ${GOARCH}
 platform: "linux"
 version: "0.1.0"
 section: "default"
 priority: "extra"
-maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
-description: "跨平台 Minecraft Java Edition 桌面启动器工程基础"
+maintainer: "NineVoxel <admin@a64.xyz>"
+description: "跨平台 Minecraft Java Edition 桌面启动器"
 vendor: "NineVoxel"
-homepage: "https://wails.io"
+homepage: "https://github.com/nz-lin/NineVoxel-Launcher"
 license: "MIT"
 release: "1"
 
 contents:
-  - src: "./bin/ninevoxel_launcher.exe"
-    dst: "/usr/local/bin/ninevoxel_launcher.exe"
+  - src: "./bin/ninevoxel-launcher"
+    dst: "/usr/local/bin/ninevoxel-launcher"
   - src: "./build/appicon.png"
-    dst: "/usr/share/icons/hicolor/128x128/apps/ninevoxel_launcher.exe.png"
-  - src: "./build/linux/ninevoxel_launcher.exe.desktop"
-    dst: "/usr/share/applications/ninevoxel_launcher.exe.desktop"
+    dst: "/usr/share/icons/hicolor/128x128/apps/ninevoxel-launcher.png"
+  - src: "./build/linux/ninevoxel-launcher.desktop"
+    dst: "/usr/share/applications/ninevoxel-launcher.desktop"
 
 # Default dependencies for the GTK4 + WebKitGTK 6.0 stack (Ubuntu 24.04+ / Debian 13+)
 depends:

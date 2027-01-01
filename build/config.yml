@@ -10,7 +10,7 @@ info:
   productIdentifier: "com.ninevoxel.launcher" # The unique product identifier
   description: "跨平台 Minecraft Java Edition 桌面启动器" # The application description
   copyright: "Copyright (c) 2026 NineVoxel" # Copyright text
-  comments: "NineVoxel Launcher 工程基础" # Comments
+  comments: "NineVoxel Launcher 0.1.0" # Comments
   version: "0.1.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension
@@ -70,7 +70,3 @@ fileAssociations:
 #    iconName: jpegFileIcon
 #    role: Editor
 #    mimeType: image/jpeg  # (optional)
-
-# Other data
-other:
-  - name: NineVoxel Launcher 工程基础

@@ -5,7 +5,7 @@
 !include "FileFunc.nsh"
 
 !ifndef INFO_PROJECTNAME
-    !define INFO_PROJECTNAME "NineVoxel_Launcher"
+    !define INFO_PROJECTNAME "ninevoxel-launcher"
 !endif
 !ifndef INFO_COMPANYNAME
     !define INFO_COMPANYNAME "NineVoxel"

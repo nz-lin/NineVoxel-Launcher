@@ -1,13 +1,13 @@
 [Desktop Entry]
 Version=1.0
 Name=NineVoxel Launcher
-Comment=跨平台 Minecraft Java Edition 桌面启动器工程基础
+Comment=跨平台 Minecraft Java Edition 桌面启动器
 # The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/ninevoxel_launcher.exe %u
+Exec=/usr/local/bin/ninevoxel-launcher %u
 Terminal=false
 Type=Application
-Icon=ninevoxel_launcher.exe
+Icon=ninevoxel-launcher
 Categories=Utility;
-StartupWMClass=ninevoxel_launcher.exe
+StartupWMClass=ninevoxel-launcher
 
  
