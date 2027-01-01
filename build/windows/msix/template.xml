@@ -8,7 +8,7 @@
         AllowPromptForPassword="false">
     </Settings>
     <Installer
-        Path="ninevoxel_launcher.exe"
+        Path="ninevoxel-launcher.exe"
         Arguments=""
         InstallLocation="C:\Program Files\NineVoxel\NineVoxel Launcher">
     </Installer>
@@ -18,7 +18,7 @@
         PublisherName="CN=NineVoxel"
         PublisherDisplayName="NineVoxel"
         Version="0.1.0.0"
-        PackageDescription="跨平台 Minecraft Java Edition 桌面启动器工程基础">
+        PackageDescription="跨平台 Minecraft Java Edition 桌面启动器">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
@@ -26,9 +26,9 @@
         <Applications>
             <Application
                 Id="com.ninevoxel.launcher"
-                Description="跨平台 Minecraft Java Edition 桌面启动器工程基础"
+                Description="跨平台 Minecraft Java Edition 桌面启动器"
                 DisplayName="NineVoxel Launcher"
-                ExecutableName="ninevoxel_launcher.exe"
+                ExecutableName="ninevoxel-launcher.exe"
                 EntryPoint="Windows.FullTrustApplication">
                 
             </Application>
@@ -43,11 +43,11 @@
             <Framework>false</Framework>
             <DisplayName>NineVoxel Launcher</DisplayName>
             <PublisherDisplayName>NineVoxel</PublisherDisplayName>
-            <Description>跨平台 Minecraft Java Edition 桌面启动器工程基础</Description>
+            <Description>跨平台 Minecraft Java Edition 桌面启动器</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>
-    <SaveLocation PackagePath="ninevoxel_launcher.msix" />
+    <SaveLocation PackagePath="ninevoxel-launcher.msix" />
     <PackageIntegrity>
         <CertificatePath></CertificatePath>
     </PackageIntegrity>
