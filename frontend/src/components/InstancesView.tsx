@@ -24,7 +24,7 @@ import { GroupManagerModal } from './GroupManagerModal';
 import { AppSelect } from './AppSelect';
 import { resolveMemoryDisplay, formatMemoryDisplay } from '../services/memory';
 
-interface InstancesViewProps {
+export interface InstancesViewProps {
   instances: Instance[];
   currentInstanceId: string;
   /** 真正处于启动/运行/停止流程中的实例 ID；批量修改和删除必须避开它。 */

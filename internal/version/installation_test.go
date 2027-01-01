@@ -13,7 +13,7 @@ import (
 // prepared.Files 只保留需要额外处理（natives 解压）的条目。
 func TestPrepareInstallationMapsStandardMinecraftLayout(t *testing.T) {
 	setupPlanFixture(t)
-	prepared, err := PrepareInstallation("1.20.1")
+	prepared, err := svc.PrepareInstallation("1.20.1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestPrepareInstallationMapsStandardMinecraftLayout(t *testing.T) {
 			t.Errorf("missing %s", kind)
 		}
 	}
-	bridge, appErr := DownloadPlan(context.Background(), download.StartDownloadPlanRequest{VersionID: "1.20.1"})
+	bridge, appErr := svc.DownloadPlan(context.Background(), download.StartDownloadPlanRequest{VersionID: "1.20.1"})
 	if appErr != nil || bridge.PlanHash != prepared.Plan.PlanHash {
 		t.Fatalf("bridge mismatch: %+v %v", bridge, appErr)
 	}
@@ -67,7 +67,7 @@ func TestPrepareInstallationRejectsIncompleteAndUnsafeLibraries(t *testing.T) {
 	doc := minimalVersionDocument("incomplete")
 	delete(doc, "downloads")
 	writeVersionMetadata(t, root, "incomplete", doc)
-	if _, err := PrepareInstallation("incomplete"); err == nil {
+	if _, err := svc.PrepareInstallation("incomplete"); err == nil {
 		t.Fatal("accepted incomplete version")
 	}
 	doc = planFixtureDocument("unsafe")
@@ -75,7 +75,7 @@ func TestPrepareInstallationRejectsIncompleteAndUnsafeLibraries(t *testing.T) {
 	lib := libraries[0].(map[string]any)
 	lib["downloads"].(map[string]any)["artifact"].(map[string]any)["path"] = "../../outside.jar"
 	writeVersionMetadata(t, root, "unsafe", doc)
-	if _, err := PrepareInstallation("unsafe"); err == nil {
+	if _, err := svc.PrepareInstallation("unsafe"); err == nil {
 		t.Fatal("accepted traversing library path")
 	}
 }
@@ -102,7 +102,7 @@ func TestPrepareInstallationPistonDataClient(t *testing.T) {
 			client["sha1"] = "e877b6a07acd633fb3bb475002175cec036e7b87"
 			client["size"] = 41483720
 			writeVersionMetadata(t, root, "26.3", doc)
-			prepared, err := PrepareInstallation("26.3")
+			prepared, err := svc.PrepareInstallation("26.3")
 			if !tc.allowed {
 				if err == nil || !strings.Contains(err.Error(), "下载地址不在允许的来源列表中") {
 					t.Fatalf("expected source rejection, got %v", err)

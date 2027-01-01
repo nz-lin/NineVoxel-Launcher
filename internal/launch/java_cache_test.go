@@ -29,11 +29,11 @@ func TestValidateJavaPathReusesUnchangedExecutable(t *testing.T) {
 	}
 	t.Cleanup(func() { runJavaVersionForValidation = originalProbe })
 
-	first := validateJavaPath(javaPath)
+	first := testSvc.validateJavaPath(javaPath)
 	if !first.Valid || first.MajorVersion != 21 {
 		t.Fatalf("首次校验应通过并识别 Java 21：%+v", first)
 	}
-	second := validateJavaPath(javaPath)
+	second := testSvc.validateJavaPath(javaPath)
 	if !second.Valid || second.MajorVersion != 21 {
 		t.Fatalf("缓存命中结果异常：%+v", second)
 	}
@@ -46,7 +46,7 @@ func TestValidateJavaPathReusesUnchangedExecutable(t *testing.T) {
 	if err := os.WriteFile(javaPath, []byte("fake-updated"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	third := validateJavaPath(javaPath)
+	third := testSvc.validateJavaPath(javaPath)
 	if !third.Valid || third.MajorVersion != 21 {
 		t.Fatalf("更新后的文件应重新校验通过：%+v", third)
 	}

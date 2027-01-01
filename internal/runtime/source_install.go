@@ -21,18 +21,21 @@ import (
 // 流程：许可 → 取元数据 → 按目标平台选择产物 → 下载归档 → SHA-256 校验 →
 // 解压 → 剥顶层目录 → 校验可执行文件 → 原子改名 → 落库。任一步失败都会
 // 删除 staging 目录，绝不留下半装的运行时。
-func InstallRuntimeFromSource(req InstallRuntimeSourceRequest) (download.TaskAccepted, *AppError) {
+func (s *Service) InstallRuntimeFromSource(req InstallRuntimeSourceRequest) (download.TaskAccepted, *AppError) {
 	ctx, cancel := context.WithTimeout(context.Background(), runtimeSourceInstallTimeout)
 	defer cancel()
-	return installRuntimeFromSource(ctx, req)
+	return s.installRuntimeFromSource(ctx, req)
 }
 
 // installRuntimeFromSource 是 InstallRuntimeFromSource 的可注入实现。
-func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceRequest) (download.TaskAccepted, *AppError) {
+func (s *Service) installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceRequest) (download.TaskAccepted, *AppError) {
 	if !req.AcceptLicense {
 		return download.TaskAccepted{}, newInputError(ErrorCodeRuntimeInstall, messageRuntimeLicenseRequired)
 	}
-	release, fetchErr := fetchZuluRelease(ctx, zuluHTTPClientFactory(), req.MajorVersion, goruntime.GOOS, goruntime.GOARCH)
+	zulu := runtimeSourceOrFallback("zulu")
+	release, fetchErr := zulu.ResolveRelease(ctx, RuntimeSourceEnv{
+		Client: zuluHTTPClientFactory(), GOOS: goruntime.GOOS, GOARCH: goruntime.GOARCH,
+	}, req.MajorVersion)
 	if fetchErr != nil {
 		return download.TaskAccepted{}, fetchErr
 	}
@@ -49,10 +52,10 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 	finalDir := filepath.Join(root, artifact.DirRuntimes, runtimeID)
 	if appErr := ensureSourceRuntimeIntact(finalDir, release); appErr == nil {
 		// 目录已存在且可执行文件就位：不重复下载，直接把记录补上并返回 Duplicate。
-		if saveErr := saveSourceRuntimeRow(ctx, release, runtimeID); saveErr != nil {
+		if saveErr := s.saveSourceRuntimeRow(ctx, release, runtimeID); saveErr != nil {
 			return download.TaskAccepted{}, saveErr
 		}
-		runtimeProgressSink(taskID, runtimeEventStateCompleted, 1, "")
+		s.emitProgress(taskID, runtimeEventStateCompleted, 1, "")
 		return download.TaskAccepted{
 			TaskID:      taskID,
 			State:       runtimeEventStateCompleted,
@@ -65,7 +68,7 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 	// 取消函数。重复 taskID 的登记项各自独立，注销互不影响。
 	installCtx, cancelInstall := context.WithCancel(ctx)
 	defer cancelInstall()
-	cancelHandle := runtimeInstallCancels.register(taskID, cancelInstall)
+	cancelHandle := s.cancels.register(taskID, cancelInstall)
 	defer cancelHandle.release()
 	ctx = installCtx
 
@@ -76,7 +79,7 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 	if _, spaceErr := download.CheckDiskSpace(root, release.SizeBytes); spaceErr != nil {
 		return download.TaskAccepted{}, downloadErrToAppError(spaceErr)
 	}
-	progress := newInstallProgress(taskID, release.SizeBytes, 1)
+	progress := newInstallProgress(taskID, release.SizeBytes, 1, s.emitProgress)
 	progress.report(runtimeEventStateDownloading, "")
 
 	if appErr := os.RemoveAll(stagingRoot); appErr != nil {
@@ -86,7 +89,7 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 		return download.TaskAccepted{}, newSystemError(ErrorCodeRuntimeInstall, messageRuntimeStagingFailed, false)
 	}
 
-	candidates := zuluDownloadCandidates(release)
+	candidates := zulu.DownloadURLs(release)
 	if downloadErr := downloadSourceArchive(
 		ctx,
 		zuluHTTPClientFactory,
@@ -102,9 +105,9 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 		if isRuntimeInstallCancelled(ctx, downloadErr) {
 			// 取消是独立终态：不要误报超时/网络失败，也不要发送 failed。
 			downloadErr = runtimeInstallCancelledError()
-			runtimeProgressSink(taskID, runtimeEventStateCancelled, 0, downloadErr.Code)
+			s.emitProgress(taskID, runtimeEventStateCancelled, 0, downloadErr.Code)
 		} else {
-			runtimeProgressSink(taskID, runtimeEventStateFailed, 0, downloadErr.Code)
+			s.emitProgress(taskID, runtimeEventStateFailed, 0, downloadErr.Code)
 		}
 		return download.TaskAccepted{}, downloadErr
 	}
@@ -130,7 +133,7 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 			ErrorCode:  ErrorCodeRuntimeInstall,
 			Attributes: map[string]string{"runtimeId": runtimeID},
 		})
-		runtimeProgressSink(taskID, runtimeEventStateFailed, 0, ErrorCodeRuntimeInstall)
+		s.emitProgress(taskID, runtimeEventStateFailed, 0, ErrorCodeRuntimeInstall)
 		return download.TaskAccepted{}, newInputError(ErrorCodeRuntimeInstall, messageRuntimeArchiveChecksumMismatch)
 	}
 
@@ -140,21 +143,21 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 		},
 	}); unpackErr != nil {
 		cleanupRuntimeStaging(stagingRoot)
-		runtimeProgressSink(taskID, runtimeEventStateFailed, 0, unpackErr.Code)
+		s.emitProgress(taskID, runtimeEventStateFailed, 0, unpackErr.Code)
 		return download.TaskAccepted{}, unpackErr
 	}
 
 	innerRoot, flattenErr := flattenSingleTopDirectory(extractDir)
 	if flattenErr != nil {
 		cleanupRuntimeStaging(stagingRoot)
-		runtimeProgressSink(taskID, runtimeEventStateFailed, 0, flattenErr.Code)
+		s.emitProgress(taskID, runtimeEventStateFailed, 0, flattenErr.Code)
 		return download.TaskAccepted{}, flattenErr
 	}
 	innerRoot = runtimeHomeDirectory(innerRoot)
 	executablePath := filepath.Join(innerRoot, filepath.FromSlash(release.ExecutableRel))
 	if !isRegularFile(executablePath) {
 		cleanupRuntimeStaging(stagingRoot)
-		runtimeProgressSink(taskID, runtimeEventStateFailed, 0, ErrorCodeRuntimeUnpack)
+		s.emitProgress(taskID, runtimeEventStateFailed, 0, ErrorCodeRuntimeUnpack)
 		return download.TaskAccepted{}, newInputError(ErrorCodeRuntimeUnpack, messageRuntimeArchiveExecutableMissing)
 	}
 
@@ -173,11 +176,11 @@ func installRuntimeFromSource(ctx context.Context, req InstallRuntimeSourceReque
 	// 归档与解压残留都在 staging 里，安装完成后统一清掉。
 	cleanupRuntimeStaging(stagingRoot)
 
-	if saveErr := saveSourceRuntimeRow(ctx, release, runtimeID); saveErr != nil {
-		runtimeProgressSink(taskID, runtimeEventStateFailed, 0, saveErr.Code)
+	if saveErr := s.saveSourceRuntimeRow(ctx, release, runtimeID); saveErr != nil {
+		s.emitProgress(taskID, runtimeEventStateFailed, 0, saveErr.Code)
 		return download.TaskAccepted{}, saveErr
 	}
-	runtimeProgressSink(taskID, runtimeEventStateCompleted, 1, "")
+	s.emitProgress(taskID, runtimeEventStateCompleted, 1, "")
 	runtimeLog().Info("已安装 Zulu Java Runtime", logging.Fields{
 		Event:      "runtime.source.installed",
 		Attributes: map[string]string{"runtimeId": runtimeID, "source": sourceNameZulu},
@@ -231,7 +234,7 @@ func isRegularFile(path string) bool {
 }
 
 // saveSourceRuntimeRow 把第三方 Runtime 写入 `java_runtimes`。
-func saveSourceRuntimeRow(ctx context.Context, release *JavaRelease, runtimeID string) *AppError {
+func (s *Service) saveSourceRuntimeRow(ctx context.Context, release *JavaRelease, runtimeID string) *AppError {
 	nowMs := runtimeSelectionNowMs()
 	row := runtimeRow{
 		ID:                runtimeID,
@@ -252,7 +255,7 @@ func saveSourceRuntimeRow(ctx context.Context, release *JavaRelease, runtimeID s
 		LatestCheckedAtMs: nowMs,
 		LatestFullVersion: release.FullVersion,
 	}
-	return saveRuntime(ctx, row)
+	return s.saveRuntime(ctx, row)
 }
 
 // runtimeHomeDirectory 把 macOS 归档的 `Contents/Home` 提升为运行时根目录。

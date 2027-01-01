@@ -300,7 +300,7 @@ func (p *GameProcess) StdoutPipeCount() int {
 // 本函数不调用 `cmd.Wait()`：进程生命周期由 P2-06 管理。
 // 唯一的例外是「脚本写入失败」——此时进程尚未交给 supervisor，必须就地回收。
 // 引导器目录与参数文件由调用方在进程退出后通过 `CleanupTempFiles` 清理。
-func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) {
+func (s *Module) StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) {
 	if plan == nil {
 		return nil, newInputError(ErrorCodeLaunchArgs, messageProcessEmptyCommand)
 	}
@@ -328,7 +328,7 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 	// 设置里关闭覆盖层时完全不落地、不注入。
 	var overlayJarPath string
 	var cleanupOverlay func()
-	if inGameOverlayEnabled() {
+	if s.inGameOverlayEnabled() {
 		var overlayErr *Error
 		overlayJarPath, cleanupOverlay, overlayErr = prepareOverlayAgent()
 		if overlayErr != nil {
@@ -352,7 +352,7 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 		releasePart()
 		return nil, argsErr
 	}
-	args = injectOverlayAgentArguments(args, overlayJarPath, plan)
+	args = s.injectOverlayAgentArguments(args, overlayJarPath, plan)
 
 	script, scriptErr := buildPlanLaunchScript(plan)
 	if scriptErr != nil {
@@ -485,11 +485,11 @@ func StartGameProcess(plan *LaunchPlan, javaPath string) (*GameProcess, *Error) 
 
 	go func() {
 		defer readers.Done()
-		readProcessStream(stdoutPipe, processStreamStdout)
+		s.readProcessStream(stdoutPipe, processStreamStdout)
 	}()
 	go func() {
 		defer readers.Done()
-		readProcessStream(stderrPipe, processStreamStderr)
+		s.readProcessStream(stderrPipe, processStreamStderr)
 	}()
 
 	// 两个 goroutine 结束后关闭 readsDone，供 WaitReads 等待。
@@ -717,7 +717,7 @@ func processEnvKeysForDiagnostics() []string {
 //   - 超长行不会让 Scanner 报错停止，而是**截断并追加 `<truncated>`**；
 //   - 每行带 `stream` 与到达时间交给 P2-07 的接收函数；
 //   - 读取出错（管道被关闭等）时静默结束：这是进程退出的正常路径。
-func readProcessStream(reader io.Reader, stream string) {
+func (s *Module) readProcessStream(reader io.Reader, stream string) {
 	scanner := bufio.NewScanner(reader)
 	// 设置最大行长：缓冲需略大于上限，才能在「刚好到上限」时不报 ErrTooLong。
 	scanner.Buffer(make([]byte, 0, 64*1024), processMaxLineBytes)
@@ -732,7 +732,7 @@ func readProcessStream(reader io.Reader, stream string) {
 			line = truncateProcessLine(line)
 		}
 
-		dispatchGameOutput(stream, line, time.Now().UTC())
+		s.dispatchGameOutput(stream, line, time.Now().UTC())
 	}
 
 	// 读取结束（无论正常退出还是管道关闭）：不再分发。
@@ -778,13 +778,13 @@ func truncateProcessLine(line string) string {
 // 解耦设计（卡面遗留问题 2）：本卡不直接依赖日志落盘实现，
 // 只通过 P2-07 的通道接收点（`appendLine`）交付。若没有活动通道
 // （例如启动失败后通道被关闭），静默丢弃——不得因日志问题影响进程。
-func dispatchGameOutput(stream string, line string, at time.Time) {
+func (s *Module) dispatchGameOutput(stream string, line string, at time.Time) {
 	// 时间戳由通道在 appendLine 内部生成；这里传入的 at 仅用于将来
 	// 需要「采集时间优先于处理时间」的场景。当前实现中通道自带时间，
 	// 因此 at 只作为语义参数保留。
 	_ = at
 
-	channel := CurrentGameLogChannel()
+	channel := s.CurrentGameLogChannel()
 	if channel == nil {
 		// 无活动通道：说明日志子系统未启动或已关闭。
 		// 这不影响游戏进程——直接返回。

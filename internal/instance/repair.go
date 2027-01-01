@@ -50,7 +50,7 @@ type RepairReport struct {
 // repairInstance 修复某个实例依赖的核心版本。
 //
 // 参数 instanceID 为实例标识；progress 可选，用于上报阶段。
-func (s *InstanceService) repairInstance(ctx context.Context, instanceID string, progress func(string, float64)) (RepairReport, error) {
+func (s *instanceBackend) repairInstance(ctx context.Context, instanceID string, progress func(string, float64)) (RepairReport, error) {
 	// 修复是独立操作：只更新修复进度回调/任务表，绝不能改写安装状态里的
 	// installationProgress 与 installTaskId（否则完成后的 1 会回退成 0.7）。
 	return s.repairWithRunner(ctx, instanceID, progress, func(runCtx context.Context, runID string, plan download.TransferPlan, base, span float64) error {
@@ -58,7 +58,7 @@ func (s *InstanceService) repairInstance(ctx context.Context, instanceID string,
 	})
 }
 
-var repairDownloadRunner = func(s *InstanceService, ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
+var repairDownloadRunner = func(s *instanceBackend, ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
 	return s.runRepairPlan(ctx, id, plan, base, span)
 }
 
@@ -66,7 +66,7 @@ var repairDownloadRunner = func(s *InstanceService, ctx context.Context, id stri
 //
 // 参数 runPlan 为下载执行器：生产用 s.runPlan，测试注入假实现，
 // 这样可以在不联网的前提下验证「挑出哪些条目」与「结果如何判定」。
-func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID string, progress func(string, float64), runPlan func(context.Context, string, download.TransferPlan, float64, float64) error) (RepairReport, error) {
+func (s *instanceBackend) repairWithRunner(ctx context.Context, instanceID string, progress func(string, float64), runPlan func(context.Context, string, download.TransferPlan, float64, float64) error) (RepairReport, error) {
 	config, err := ResolveLaunchConfig(instanceID)
 	if err != nil {
 		return RepairReport{}, err
@@ -157,7 +157,7 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 	// 下载计划按**原版版本**构建：加载器版本的依赖库没有独立的官方安装计划，
 	// 但它们的原生库与资源都来自原版版本。加载器专有库缺失时会留在最终校验里，
 	// 如实报告需要重装。
-	prepared, prepErr := prepareForRepair(repairBaseVersion(manifest, versionID))
+	prepared, prepErr := s.prepareForRepair(repairBaseVersion(manifest, versionID))
 	if prepErr != nil {
 		return report, fmt.Errorf("无法解析该版本的下载信息：%w", prepErr)
 	}
@@ -347,7 +347,7 @@ func (s *InstanceService) repairWithRunner(ctx context.Context, instanceID strin
 //
 // 返回值依次为本次新增/复制的压缩包数量、清单是否变化、错误。只读取清单中缺失
 // 的压缩包，不触碰其它文件；没有下载来源时返回错误，由调用方转为 NeedsReinstall。
-func (s *InstanceService) ensureNativesArchives(
+func (s *instanceBackend) ensureNativesArchives(
 	ctx context.Context,
 	instanceID string,
 	coreRoot string,
@@ -511,5 +511,13 @@ func artifactsFromManifest(manifest core.Manifest) installArtifacts {
 	return artifacts
 }
 
-// prepareForRepair 提供版本安装信息；测试可替换以避免访问线上元数据。
-var prepareForRepair = version.PrepareInstallation
+// prepareForRepairHook 是测试替换点：不设置时走注入的版本服务解析安装信息。
+var prepareForRepairHook func(string) (version.Installation, error)
+
+// prepareForRepair 提供版本安装信息（版本服务经组合根注入）。
+func (s *instanceBackend) prepareForRepair(versionID string) (version.Installation, error) {
+	if prepareForRepairHook != nil {
+		return prepareForRepairHook(versionID)
+	}
+	return s.prepareInstallation(versionID)
+}

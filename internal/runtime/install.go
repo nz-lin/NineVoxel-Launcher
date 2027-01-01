@@ -27,7 +27,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	goruntime "runtime"
@@ -37,6 +36,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/logging"
 
+	"example.com/ninevoxel/launcher/internal/source"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
@@ -199,17 +199,16 @@ func (runtimeTransportLogger) Warn(message string, fields logging.Fields) {
 	runtimeLog().Warn(message, fields)
 }
 
-// runtimeSourceRegistry 返回官方来源白名单，并读取当前的镜像开关（D-57）。
+// runtimeSourceRegistry 按注入的来源选择器构造注册表（D-57）。
 //
-// 为什么是函数而不是包级变量：包级 var 只在 init 时求值一次，
-// 用户在设置里打开镜像后，已经构造好的注册表不会跟着变化——开关就等于失效。
-// 改为每次使用时构造，代价只是几次 map 查找，换来的是一致的行为。
-func runtimeSourceRegistry() *download.SourceRegistry {
-	return download.NewSourceRegistryFromProvider()
+// 每次使用时按选择器现查模式，用户切换镜像开关后立即生效（原 source 包级默认
+// 选择器已移除，改为组合根共享选择器经 Deps 注入）。
+func runtimeSourceRegistry(selector *source.Selector) *download.SourceRegistry {
+	return download.NewSourceRegistryFromSelector(selector)
 }
 
 // runtimeDocumentFetcherFunc 是「取元数据 JSON」的接缝，测试可替换。
-type runtimeDocumentFetcherFunc func(ctx context.Context, rawURL string, maxBytes int) ([]byte, *AppError)
+type runtimeDocumentFetcherFunc func(ctx context.Context, rawURL string, maxBytes int, selector *source.Selector) ([]byte, *AppError)
 
 // runtimeDocumentFetcher 取回一份 JSON 文档（默认实现见 fetchRuntimeDocument）。
 var runtimeDocumentFetcher runtimeDocumentFetcherFunc = fetchRuntimeDocument
@@ -220,7 +219,7 @@ var runtimeHTTPClientFactory = newRuntimeHTTPClient
 // newRuntimeHTTPClient 构造取元数据用的客户端。
 //
 // 不设 Proxy（与 D-30 一致：不复用系统代理）；重定向最多 3 跳且每跳都要过白名单。
-func newRuntimeHTTPClient() *http.Client {
+func newRuntimeHTTPClient(selector *source.Selector) *http.Client {
 	return &http.Client{
 		Timeout: runtimeDocumentTimeout,
 		CheckRedirect: func(request *http.Request, via []*http.Request) error {
@@ -230,7 +229,7 @@ func newRuntimeHTTPClient() *http.Client {
 			if request == nil || request.URL == nil {
 				return fmt.Errorf("runtime: empty redirect target")
 			}
-			if appErr := runtimeSourceRegistry().ValidateURL(request.URL.String()); appErr != nil {
+			if appErr := runtimeSourceRegistry(selector).ValidateURL(request.URL.String()); appErr != nil {
 				return appErr
 			}
 			return nil
@@ -241,12 +240,12 @@ func newRuntimeHTTPClient() *http.Client {
 // fetchRuntimeDocument 下载一份 JSON 文档并施加大小上限。
 //
 // 这是本卡唯一的「取元数据」网络点：只允许官方白名单 host、只读内存、不落盘。
-func fetchRuntimeDocument(ctx context.Context, rawURL string, maxBytes int) ([]byte, *AppError) {
+func fetchRuntimeDocument(ctx context.Context, rawURL string, maxBytes int, selector *source.Selector) ([]byte, *AppError) {
 	target := strings.TrimSpace(rawURL)
 	if target == "" {
 		return nil, newInputError(ErrorCodeRuntimeInstall, messageRuntimeSourceRejected)
 	}
-	if appErr := runtimeSourceRegistry().ValidateURL(target); appErr != nil {
+	if appErr := runtimeSourceRegistry(selector).ValidateURL(target); appErr != nil {
 		// 不把原始地址写进日志（可能带查询串），只记「被拒绝」。
 		runtimeLog().Warn("Runtime 元数据地址被拒绝", logging.Fields{
 			Event:     "runtime.manifest.rejected",
@@ -261,7 +260,7 @@ func fetchRuntimeDocument(ctx context.Context, rawURL string, maxBytes int) ([]b
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("Accept-Encoding", "identity")
 
-	client := runtimeHTTPClientFactory()
+	client := runtimeHTTPClientFactory(selector)
 	response, doErr := client.Do(request)
 	if doErr != nil {
 		return nil, newExternalError(ErrorCodeRuntimeInstall, messageRuntimeManifestUnreachable, true)
@@ -284,38 +283,30 @@ func fetchRuntimeDocument(ctx context.Context, rawURL string, maxBytes int) ([]b
 }
 
 // runtimeTransferFactory 构造传输函数，测试可替换。
-var runtimeTransferFactory = func(stagingRoot string) download.TransferFunc {
+var runtimeTransferFactory = func(stagingRoot string, selector *source.Selector) download.TransferFunc {
 	transport := download.NewHTTPTransport(download.HTTPTransportOptions{
 		Sink:       &runtimeStagingSink{stagingRoot: stagingRoot},
 		Logger:     runtimeTransportLogger{},
 		AppVersion: runtimeAppVersionForTransport,
+		Selector:   selector,
 	})
 	return transport.Transfer
 }
 
-// runtimeProgressSink 是进度事件的接缝，测试可替换。
-var runtimeProgressSink = emitRuntimeProgress
-
-// runtimeEmitterOnce 保证发射器只创建一次。
-var (
-	runtimeEmitterOnce sync.Once
-	runtimeEmitterInst *events.Emitter
-)
-
 // runtimeEmitter 返回事件发射器，并惰性绑定当前 Wails 应用。
-func runtimeEmitter() *events.Emitter {
-	runtimeEmitterOnce.Do(func() {
-		runtimeEmitterInst = events.NewEmitter()
+func (s *Service) runtimeEmitter() *events.Emitter {
+	s.emitterOnce.Do(func() {
+		s.emitter = events.NewEmitter()
 		if app := application.Get(); app != nil {
-			runtimeEmitterInst.BindApp(app)
+			s.emitter.BindApp(app)
 		}
 	})
-	return runtimeEmitterInst
+	return s.emitter
 }
 
 // emitRuntimeProgress 发射一次安装进度事件（复用下载任务事件，D-45）。
-func emitRuntimeProgress(taskID, state string, progress float64, errorCode string) {
-	emitter := runtimeEmitter()
+func (s *Service) emitRuntimeProgress(taskID, state string, progress float64, errorCode string) {
+	emitter := s.runtimeEmitter()
 	if emitter == nil {
 		return
 	}
@@ -354,13 +345,15 @@ type installProgress struct {
 	lastEmitMs int64
 	// now 为时钟。
 	now func() int64
+	// emit 为进度发射回调（通常是 Service.emitProgress），nil 时静默。
+	emit func(taskID, state string, progress float64, errorCode string)
 }
 
 // newInstallProgress 创建进度跟踪器。
 //
 // totalBytes 为待下载内容的总字节数；为 0（清单未声明大小）时回退到按文件数
 // 计算，避免出现「永远 0%」。
-func newInstallProgress(taskID string, totalBytes int64, totalFiles int) *installProgress {
+func newInstallProgress(taskID string, totalBytes int64, totalFiles int, emit func(taskID, state string, progress float64, errorCode string)) *installProgress {
 	return &installProgress{
 		taskID:     taskID,
 		totalBytes: totalBytes,
@@ -368,6 +361,7 @@ func newInstallProgress(taskID string, totalBytes int64, totalFiles int) *instal
 		now: func() int64 {
 			return time.Now().UnixMilli()
 		},
+		emit: emit,
 	}
 }
 
@@ -420,7 +414,9 @@ func (p *installProgress) report(state, errorCode string) {
 	if progress > 1 {
 		progress = 1
 	}
-	runtimeProgressSink(p.taskID, state, progress, errorCode)
+	if p.emit != nil {
+		p.emit(p.taskID, state, progress, errorCode)
+	}
 }
 
 // reportUnthrottled 在候选切换后立即同步回退后的真实进度。
@@ -433,14 +429,14 @@ func (p *installProgress) reportUnthrottled(state, errorCode string) {
 //
 // 流程：许可校验 → 平台映射 → 取 all.json → 取组件 manifest → 限额与磁盘预检 →
 // 幂等判定 → 逐文件下载并校验 → 清单校验 → 事务提交 → 写库 → 发完成事件。
-func InstallRuntime(req InstallRuntimeRequest) (download.TaskAccepted, *AppError) {
+func (s *Service) InstallRuntime(req InstallRuntimeRequest) (download.TaskAccepted, *AppError) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
-	return installRuntime(ctx, req)
+	return s.installRuntime(ctx, req)
 }
 
 // installRuntime 是 InstallRuntime 的内部实现（测试直接调用以便注入 ctx）。
-func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.TaskAccepted, *AppError) {
+func (s *Service) installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.TaskAccepted, *AppError) {
 	if !req.AcceptLicense {
 		return download.TaskAccepted{}, newInputError(ErrorCodeRuntimeInstall, messageRuntimeLicenseRequired)
 	}
@@ -457,7 +453,7 @@ func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.Ta
 		return download.TaskAccepted{}, rootErr
 	}
 
-	allPayload, allErr := runtimeDocumentFetcher(ctx, runtimeAllManifestURL, runtimeManifestMaxBytes)
+	allPayload, allErr := runtimeDocumentFetcher(ctx, runtimeAllManifestURL, runtimeManifestMaxBytes, s.selector)
 	if allErr != nil {
 		return download.TaskAccepted{}, allErr
 	}
@@ -470,7 +466,7 @@ func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.Ta
 		return download.TaskAccepted{}, newInputError(ErrorCodeRuntimeNotFound, messageRuntimeComponentUnsupported)
 	}
 
-	componentPayload, componentErr := runtimeDocumentFetcher(ctx, entry.Manifest.URL, runtimeComponentManifestMaxBytes)
+	componentPayload, componentErr := runtimeDocumentFetcher(ctx, entry.Manifest.URL, runtimeComponentManifestMaxBytes, s.selector)
 	if componentErr != nil {
 		return download.TaskAccepted{}, componentErr
 	}
@@ -526,10 +522,10 @@ func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.Ta
 			VerifiedAtMs: nowMs,
 			CreatedAtMs:  nowMs,
 		}
-		if saveErr := saveRuntime(ctx, row); saveErr != nil {
+		if saveErr := s.saveRuntime(ctx, row); saveErr != nil {
 			return download.TaskAccepted{}, saveErr
 		}
-		progress := newInstallProgress(taskID, 0, 0)
+		progress := newInstallProgress(taskID, 0, 0, s.emitProgress)
 		progress.report(runtimeEventStateCompleted, "")
 		runtimeLog().Info("Runtime 已存在且校验通过，跳过安装", logging.Fields{
 			Event:      "runtime.install.skipped",
@@ -571,10 +567,10 @@ func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.Ta
 		}
 		totalBytes += entry.Downloads.Raw.Size
 	}
-	progress := newInstallProgress(taskID, totalBytes, stats.fileCount)
+	progress := newInstallProgress(taskID, totalBytes, stats.fileCount, s.emitProgress)
 	progress.report(runtimeEventStateDownloading, "")
 
-	transfer := runtimeTransferFactory(stagingDir)
+	transfer := runtimeTransferFactory(stagingDir, s.selector)
 	if downloadErr := downloadManifestFiles(ctx, transfer, stagingDir, files, progress); downloadErr != nil {
 		_ = os.RemoveAll(stagingDir)
 		progress.report(runtimeEventStateFailed, downloadErr.Code)
@@ -609,7 +605,7 @@ func installRuntime(ctx context.Context, req InstallRuntimeRequest) (download.Ta
 		VerifiedAtMs: nowMs,
 		CreatedAtMs:  nowMs,
 	}
-	if saveErr := saveRuntime(ctx, row); saveErr != nil {
+	if saveErr := s.saveRuntime(ctx, row); saveErr != nil {
 		progress.report(runtimeEventStateFailed, saveErr.Code)
 		return download.TaskAccepted{}, saveErr
 	}

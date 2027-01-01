@@ -167,7 +167,7 @@ func (s *Service) reconcileScannedContent(paths instancePaths, index contentInde
 	}
 	// 如果整个类别扫描为空但索引有记录，上面循环已覆盖。
 	// 非运行状态下把修正后的索引落盘；运行中只返回问题，由后续空闲时再写。
-	if changed && CheckInstanceMutable(paths.Meta.ID) == nil {
+	if changed && s.checkInstanceMutable(paths.Meta.ID) == nil {
 		if writeErr := writeContentIndex(paths.IndexFile, index); writeErr != nil {
 			problems = append(problems, "索引对账结果无法保存")
 			changed = false
@@ -196,7 +196,7 @@ func (s *Service) IdentifyLocalContent(req InstanceRequest) (InstanceContent, er
 	if err != nil {
 		return InstanceContent{}, err
 	}
-	if err := CheckInstanceMutable(req.InstanceID); err != nil {
+	if err := s.checkInstanceMutable(req.InstanceID); err != nil {
 		return InstanceContent{}, err
 	}
 	s.mu.Lock()

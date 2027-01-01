@@ -11,7 +11,7 @@ import (
 // 不卸载实例、不删除文件，也不抹掉 failed 的 InstallationError：实例页仍能据此
 // 提供重试入口。仍在 installing 的任务保持运行，但记录清理时间，使它稍后结束
 // 时不再重新残留一条“已结束”阶段。返回实际收起的已结束记录数。
-func (s *InstanceService) ClearEndedInstallationTasks() (int, error) {
+func (s *instanceBackend) ClearEndedInstallationTasks() (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {

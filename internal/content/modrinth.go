@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -329,31 +328,14 @@ func (s *Service) SearchProjects(req SearchRequest) (SearchResult, error) {
 		}
 	}
 
-	facets := [][]string{
-		{"project_type:" + kind},
-		{"versions:" + paths.Ref.MCVersion},
-	}
-	if kind == KindMod && isModLoader(paths.Ref.Loader) {
-		loaderFacet := make([]string, 0, 2)
-		for _, candidate := range loaderCandidates(paths.Ref.Loader) {
-			loaderFacet = append(loaderFacet, "categories:"+candidate)
-		}
-		facets = append(facets, loaderFacet)
-	}
 	category := strings.ToLower(strings.TrimSpace(req.Category))
-	if category != "" && category != "all" {
-		if !validCategory(category) {
-			return SearchResult{}, errors.New("分类筛选无效")
-		}
-		facets = append(facets, []string{"categories:" + category})
+	if category != "" && category != "all" && !validCategory(category) {
+		return SearchResult{}, errors.New("分类筛选无效")
 	}
-
-	query := url.Values{}
-	query.Set("query", strings.TrimSpace(req.Query))
-	query.Set("facets", encodeJSONParam(facets))
-	query.Set("index", index)
-	query.Set("limit", fmt.Sprintf("%d", limit))
-	query.Set("offset", fmt.Sprintf("%d", offset))
+	searchReq := SourceSearchRequest{
+		Kind: kind, Query: strings.TrimSpace(req.Query), Category: category, Sort: index,
+		Limit: limit, Offset: offset, GameVersion: paths.Ref.MCVersion, Loader: paths.Ref.Loader,
+	}
 
 	// ===== 搜索缓存、旧请求取消与离线回退 =====
 	cacheKey := strings.Join([]string{
@@ -383,8 +365,7 @@ func (s *Service) SearchProjects(req SearchRequest) (SearchResult, error) {
 	s.searchCancel[req.InstanceID] = cancel
 	s.searchMu.Unlock()
 
-	var response modrinthSearchResponse
-	searchErr := s.apiGet(requestCtx, "/search", query, &response)
+	response, searchErr := s.contentSource().Search(requestCtx, SourceEnv{APIGet: s.apiGet}, searchReq)
 	s.searchMu.Lock()
 	if requestCtx.Err() == nil {
 		if current, ok := s.searchCancel[req.InstanceID]; ok {
@@ -478,33 +459,9 @@ func (s *Service) listCompatibleVersions(kind string, ref InstanceRef, projectID
 	if !validModrinthID(projectID) {
 		return nil, errors.New("Modrinth 项目标识无效")
 	}
-	query := url.Values{}
-	query.Set("game_versions", encodeJSONParam([]string{ref.MCVersion}))
-	if kind == KindMod {
-		query.Set("loaders", encodeJSONParam(loaderCandidates(ref.Loader)))
-	}
-	var versions []modrinthVersion
-	endpoint := "/project/" + url.PathEscape(projectID) + "/version"
-	if err := s.apiGet(context.Background(), endpoint, query, &versions); err != nil {
-		return nil, err
-	}
-	compatible := make([]modrinthVersion, 0, len(versions))
-	for _, version := range versions {
-		if len(version.Files) == 0 {
-			continue
-		}
-		if !containsString(version.GameVersions, ref.MCVersion) {
-			continue
-		}
-		if kind == KindMod && !intersectsStrings(version.Loaders, loaderCandidates(ref.Loader)) {
-			continue
-		}
-		compatible = append(compatible, version)
-	}
-	sort.SliceStable(compatible, func(i, j int) bool {
-		return compatible[i].DatePublished.After(compatible[j].DatePublished)
+	return s.contentSource().Versions(context.Background(), SourceEnv{APIGet: s.apiGet}, SourceVersionQuery{
+		ProjectID: projectID, Kind: kind, MCVersion: ref.MCVersion, Loader: ref.Loader,
 	})
-	return compatible, nil
 }
 
 func containsString(values []string, target string) bool {

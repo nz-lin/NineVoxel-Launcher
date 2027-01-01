@@ -37,11 +37,11 @@ func fakePlanRunner(t *testing.T, root, content string) (func(context.Context, s
 // stubPrepareForRepair 把版本安装信息替换为给定计划，避免访问线上元数据。
 func stubPrepareForRepair(t *testing.T, plan download.TransferPlan) {
 	t.Helper()
-	original := prepareForRepair
-	prepareForRepair = func(string) (version.Installation, error) {
+	original := prepareForRepairHook
+	prepareForRepairHook = func(string) (version.Installation, error) {
 		return version.Installation{Plan: plan}, nil
 	}
-	t.Cleanup(func() { prepareForRepair = original })
+	t.Cleanup(func() { prepareForRepairHook = original })
 }
 
 // planFor 构造只含指定目标路径的下载计划。

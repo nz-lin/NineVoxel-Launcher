@@ -31,10 +31,10 @@ func TestPlaySessionRecordRequiresRealProcessStartAndCapturesOutcome(t *testing.
 	}
 	// 回调发生在释放 record 锁之后（emit 只是调用注入函数）。
 	var captured PlaySessionRecord
-	original := playSessionRecorder
-	SetPlaySessionRecorder(func(value PlaySessionRecord) { captured = value })
-	t.Cleanup(func() { SetPlaySessionRecorder(original) })
-	emitPlaySessionRecord(record)
+	original := testSvc.playSessionRecorder
+	testSvc.playSessionRecorder = func(value PlaySessionRecord) { captured = value }
+	t.Cleanup(func() { testSvc.playSessionRecorder = original })
+	testSvc.emitPlaySessionRecord(record)
 	if captured.StartedAtMs != 1000 || captured.PlayTimeSeconds != 3 {
 		t.Fatalf("上报给实例服务的会话记录不符: %+v", captured)
 	}

@@ -49,7 +49,7 @@ type ReclaimReport struct {
 //
 // 只删「由启动器安装」（存在合法清单）且无人引用的版本；用户手动放入的目录、
 // 仍被实例引用的版本、正在运行使用的版本一律跳过。
-func (s *InstanceService) CleanupUnusedCore() (ReclaimReport, error) {
+func (s *instanceBackend) CleanupUnusedCore() (ReclaimReport, error) {
 	report := ReclaimReport{Removed: []string{}, Skipped: []ReclaimSkip{}}
 
 	referenced, err := s.collectReferencedVersions()

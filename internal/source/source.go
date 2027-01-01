@@ -108,35 +108,10 @@ var mirrorRules = []mirrorRule{
 // Locate 返回官方地址在指定模式下的候选位置。
 //
 // 次序只由模式决定：official 仅官方；bmclapi 镜像在前、官方在后；auto
-// 官方在前、镜像在后。自动模式的运行时健康状态由 Selector.Order 调整，
-// 不改变这里返回的候选集合。未知 host/路径、带查询串/片段、非 HTTPS 或
-// 含 userinfo 的地址不会生成镜像候选，只保留官方位置。
+// 官方在前、镜像在后。候选由 Resolver 注册表生成，运行时健康状态由
+// Selector.Order 调整，不改变这里返回的候选集合。
 func Locate(officialURL string, mode Mode) []Location {
-	trimmed := strings.TrimSpace(officialURL)
-	if trimmed == "" {
-		return nil
-	}
-	official := Location{URL: trimmed, Provider: ProviderOfficial}
-	if mode == ModeOfficial {
-		return []Location{official}
-	}
-	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed == nil || !strings.EqualFold(parsed.Scheme, "https") ||
-		parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-		return []Location{official}
-	}
-	mirrorPath, mapped := bmclapiPath(strings.ToLower(parsed.Hostname()), parsed.EscapedPath())
-	if !mapped {
-		return []Location{official}
-	}
-	mirror := buildMirrorURL(mirrorPath)
-	if mirror == "" {
-		return []Location{official}
-	}
-	if mode == ModeBMCLAPI {
-		return []Location{{URL: mirror, Provider: ProviderBMCLAPI}, official}
-	}
-	return []Location{official, {URL: mirror, Provider: ProviderBMCLAPI}}
+	return defaultRegistry.Resolve(officialURL, mode)
 }
 
 func buildMirrorURL(mirrorPath string) string {
@@ -281,35 +256,6 @@ func NewSelector(options SelectorOptions) *Selector {
 		interval:     interval,
 		slowUntil:    make(map[healthKey]time.Time),
 	}
-}
-
-var (
-	defaultSelectorMu sync.RWMutex
-	// 默认在未装配设置服务时保持最保守的仅官方行为；生产装配层会注入
-	// settings 中的 auto/official/bmclapi，新用户默认得到 auto。
-	defaultSelector = NewSelector(SelectorOptions{ModeProvider: func() Mode { return ModeOfficial }})
-)
-
-// DefaultSelector 返回进程共享的默认选择器。
-func DefaultSelector() *Selector {
-	defaultSelectorMu.RLock()
-	defer defaultSelectorMu.RUnlock()
-	return defaultSelector
-}
-
-// SetDefaultSelector 替换进程共享选择器（装配/测试使用）。
-func SetDefaultSelector(selector *Selector) {
-	if selector == nil {
-		return
-	}
-	defaultSelectorMu.Lock()
-	defaultSelector = selector
-	defaultSelectorMu.Unlock()
-}
-
-// SetDefaultModeProvider 注入读取当前模式的函数。
-func SetDefaultModeProvider(provider func() Mode) {
-	DefaultSelector().SetModeProvider(provider)
 }
 
 // SetModeProvider 更新选择器的模式读取函数。

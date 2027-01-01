@@ -72,7 +72,7 @@ func TestPlanForgeInstallRealForge47432(t *testing.T) {
 	}
 	installer := buildRealForgeInstaller(t)
 
-	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if planErr != nil {
 		t.Fatalf("规划真实 Forge 47.4.32 失败：%s", planErr.Message)
 	}

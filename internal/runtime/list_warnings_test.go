@@ -9,16 +9,16 @@ import (
 // TestRunProbeSessionDoesNotEmitAggregateEmptyWarning 验证本机探测不再输出
 // 「启动器尚未安装任何运行时」聚合告警：探测候选不含已下载运行时，在这里判断会误报。
 func TestRunProbeSessionDoesNotEmitAggregateEmptyWarning(t *testing.T) {
-	oldLocal := localJavaPathProvider
-	oldPreferred := preferredJavaPathProvider
+	oldLocal := svc.deps.LocalJavaPaths
+	oldPreferred := svc.deps.PreferredJavaPath
 	t.Cleanup(func() {
-		localJavaPathProvider = oldLocal
-		preferredJavaPathProvider = oldPreferred
+		svc.deps.LocalJavaPaths = oldLocal
+		svc.deps.PreferredJavaPath = oldPreferred
 	})
-	localJavaPathProvider = func() []string { return nil }
-	preferredJavaPathProvider = func() string { return "" }
+	svc.deps.LocalJavaPaths = func() []string { return nil }
+	svc.deps.PreferredJavaPath = func() string { return "" }
 
-	probe := runProbeSession(time.Now())
+	probe := svc.runProbeSession(time.Now())
 	if len(probe.Items) != 0 {
 		t.Fatalf("候选为空时探测结果应为空，实际 %d 条", len(probe.Items))
 	}
@@ -33,7 +33,7 @@ func TestRunProbeSessionDoesNotEmitAggregateEmptyWarning(t *testing.T) {
 func TestListRuntimesWarningsFollowMergedItems(t *testing.T) {
 	newRuntimeInstallFixture(t, defaultRuntimeFiles())
 
-	emptyList, appErr := listRuntimesWithInstalled()
+	emptyList, appErr := svc.listRuntimesWithInstalled()
 	if appErr != nil {
 		t.Fatalf("读取空列表失败：%v", appErr)
 	}
@@ -46,28 +46,28 @@ func TestListRuntimesWarningsFollowMergedItems(t *testing.T) {
 
 	// 只安装运行时、不绑定任何本机 Java（截图场景）：items 非空且告警清空。
 	ctx := context.Background()
-	if _, appErr := installRuntime(ctx, InstallRuntimeRequest{
+	if _, appErr := svc.installRuntime(ctx, InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	}); appErr != nil {
 		t.Fatalf("安装运行时失败：%v", appErr)
 	}
 
-	oldLocal := localJavaPathProvider
-	oldPreferred := preferredJavaPathProvider
+	oldLocal := svc.deps.LocalJavaPaths
+	oldPreferred := svc.deps.PreferredJavaPath
 	t.Cleanup(func() {
-		localJavaPathProvider = oldLocal
-		preferredJavaPathProvider = oldPreferred
+		svc.deps.LocalJavaPaths = oldLocal
+		svc.deps.PreferredJavaPath = oldPreferred
 	})
-	localJavaPathProvider = func() []string { return nil }
-	preferredJavaPathProvider = func() string { return "" }
+	svc.deps.LocalJavaPaths = func() []string { return nil }
+	svc.deps.PreferredJavaPath = func() string { return "" }
 
-	probe := runProbeSession(time.Now())
+	probe := svc.runProbeSession(time.Now())
 	if len(probe.Items) != 0 {
 		t.Fatalf("本机候选为空时 detect items 应为空，实际 %d", len(probe.Items))
 	}
 
-	list, appErr := listRuntimesWithInstalled()
+	list, appErr := svc.listRuntimesWithInstalled()
 	if appErr != nil {
 		t.Fatalf("读取合并列表失败：%v", appErr)
 	}

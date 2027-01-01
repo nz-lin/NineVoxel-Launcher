@@ -19,11 +19,11 @@ import (
 
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/database"
-	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/loader"
 	"example.com/ninevoxel/launcher/internal/platform"
-	"github.com/wailsapp/wails/v3/pkg/application"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // Config contains editable instance settings; file paths and state are backend-owned.
@@ -149,7 +149,7 @@ type ChangeLoaderRequest struct {
 	LoaderVersion string `json:"loaderVersion"`
 }
 
-type InstanceService struct {
+type instanceBackend struct {
 	// installLocks 按安装身份串行化安装：同一身份并发安装会互相破坏核心目录。
 	installLocks *installLockTable
 	mu           sync.Mutex
@@ -175,35 +175,37 @@ type InstanceService struct {
 	reconciledNames string
 	// verification 聚合核心完整性核验的缓存、代数与调度队列（见 verification.go）。
 	verification verificationState
+	// downloads 是安装/修复流程使用的下载队列；由组合根经 Deps 注入。
+	downloads Downloads
+	// installJava 解析加载器安装器使用的 Java；由组合根经 Deps 注入。
+	installJava InstallJavaResolver
+	// versions 是版本子系统能力（安装计划、元数据获取）；由组合根经 Deps 注入。
+	versions Versions
+	// selector 是共享来源选择器；由组合根经 Deps 注入，未注入时使用固定仅官方选择器。
+	selector *source.Selector
+	// launchActivity 查询实例启动生命周期状态；由组合根注入 launch 模块方法。
+	launchActivity func(instanceID string) (string, bool)
+	// javaReadiness 解析启动所需 Java 可用性；由组合根注入 launch 模块方法。
+	javaReadiness func(instanceID string) (launch.JavaReadiness, *launch.Error)
+	// rebuildEmitter 是核心重建进度事件的发射器；由组合根注入并绑定应用实例。
+	rebuildEmitter *events.Emitter
 }
 
 var openInstanceDirectory = func(target string) error { return platform.Current.Directory.OpenDirectory(target) }
 
-// defaultInstanceService 供应用退出钩子取消并等待所有安装 worker。
-var defaultInstanceService *InstanceService
-
-func NewWailsService() application.Service {
-	service := &InstanceService{dbProvider: database.Default}
-	defaultInstanceService = service
-	// 真实游玩统计：launch 在 Cmd.Wait() 返回并完成 finalize 后回调持久化。
-	// 由实例服务负责写入 instance.json 与 SQLite 索引，避免 launch 反向依赖。
-	launch.Configure(launch.Resolvers{PlaySession: func(record launch.PlaySessionRecord) {
-		if err := service.RecordPlaySession(record); err != nil {
-			// 统计写入失败不影响游戏退出与后续操作，仅记录告警由调用方日志系统处理。
-			_ = err
-		}
-	}})
-	return application.NewService(service)
-}
-
-// ShutdownDefaultInstanceService 取消安装/下载并等待实例服务工作协程退出。
-func ShutdownDefaultInstanceService() {
-	if service := defaultInstanceService; service != nil {
-		_ = service.ServiceShutdown()
+// New 按显式依赖构造实例服务实例（供组合根与测试使用）。
+//
+// 生产路径的数据库连接使用进程级共享池（database.Default），由组合根在打开
+// 共享池并完成迁移之后调用；测试可直接构造 &instanceBackend{root: ...} 隔离数据根。
+func newBackend(deps Deps) *instanceBackend {
+	rebuildEmitter := deps.RebuildEmitter
+	if rebuildEmitter == nil {
+		rebuildEmitter = events.NewEmitter()
 	}
+	return &instanceBackend{dbProvider: database.Default, downloads: deps.Downloads, installJava: deps.InstallJava, versions: deps.Versions, selector: deps.Selector, launchActivity: deps.LaunchActivity, javaReadiness: deps.JavaReadiness, rebuildEmitter: rebuildEmitter}
 }
 
-func (s *InstanceService) openLocked() error {
+func (s *instanceBackend) openLocked() error {
 	if s.closed {
 		return errors.New("实例服务已关闭")
 	}
@@ -298,7 +300,7 @@ func (s *InstanceService) openLocked() error {
 	return nil
 }
 
-func (s *InstanceService) ServiceShutdown() error {
+func (s *instanceBackend) ServiceShutdown() error {
 	s.mu.Lock()
 	s.closed = true
 	if s.cancel != nil {
@@ -377,7 +379,7 @@ func validateInstallConfigTarget(c Config) error {
 
 // listSnapshotLocked 读取索引并刷新核心可用状态，但不扫描各实例的模组/光影/资源包
 // 目录。公共 ListInstances 会把内容统计放到释放 s.mu 之后并发完成。
-func (s *InstanceService) listSnapshotLocked() (List, error) {
+func (s *instanceBackend) listSnapshotLocked() (List, error) {
 	result := List{Items: []Instance{}}
 	rows, err := s.db.Query(`SELECT config_json, selected FROM instances ORDER BY created_at_ms DESC, id`)
 	if err != nil {
@@ -421,7 +423,7 @@ func (s *InstanceService) listSnapshotLocked() (List, error) {
 
 // listLocked 供持有 s.mu 的内部流程使用，包含内容统计。公共列表路径使用
 // listSnapshotLocked 后在锁外补充统计，避免一次列表长时间阻塞安装与创建。
-func (s *InstanceService) listLocked() (List, error) {
+func (s *instanceBackend) listLocked() (List, error) {
 	result, err := s.listSnapshotLocked()
 	if err != nil {
 		return result, err
@@ -434,7 +436,7 @@ func (s *InstanceService) listLocked() (List, error) {
 
 // fillContentStatsConcurrently 在实例锁外并发扫描内容目录。它只读取磁盘和
 // s.root，不修改实例状态，因此可以与安装/清理的索引写入并行。
-func (s *InstanceService) fillContentStatsConcurrently(items []Instance) {
+func (s *instanceBackend) fillContentStatsConcurrently(items []Instance) {
 	if len(items) == 0 {
 		return
 	}
@@ -460,7 +462,7 @@ func (s *InstanceService) fillContentStatsConcurrently(items []Instance) {
 	wait.Wait()
 }
 
-func (s *InstanceService) getLocked(id string) (Instance, error) {
+func (s *instanceBackend) getLocked(id string) (Instance, error) {
 	if !validateInstanceID(id) {
 		return Instance{}, errInstanceNotFound
 	}
@@ -481,7 +483,7 @@ func (s *InstanceService) getLocked(id string) (Instance, error) {
 	return manifest.toInstance(activeGameRel(id)), nil
 }
 
-func (s *InstanceService) saveLocked(item Instance) error {
+func (s *instanceBackend) saveLocked(item Instance) error {
 	item.FolderPath = activeGameRel(item.ID)
 	if err := s.writeItemManifestLocked(item); err != nil {
 		return err
@@ -495,7 +497,7 @@ func (s *InstanceService) saveLocked(item Instance) error {
 // ensureGroupsLocked 初始化默认分组，并把旧实例的默认分区与已有分区回填为分组。
 //
 // 迁移是幂等的：每次打开服务都会执行，但只有在发现缺失分组或旧默认名时才写库。
-func (s *InstanceService) ensureGroupsLocked() error {
+func (s *instanceBackend) ensureGroupsLocked() error {
 	nowMs := time.Now().UnixMilli()
 	if _, err := s.db.Exec(
 		`INSERT OR IGNORE INTO instance_groups(name,is_default,created_at_ms,updated_at_ms) VALUES(?,1,?,?)`,
@@ -568,7 +570,7 @@ func (s *InstanceService) ensureGroupsLocked() error {
 }
 
 // groupExistsLocked 判断分组是否存在。
-func (s *InstanceService) groupExistsLocked(name string) (bool, error) {
+func (s *instanceBackend) groupExistsLocked(name string) (bool, error) {
 	var exists int
 	err := s.db.QueryRow(`SELECT 1 FROM instance_groups WHERE name=?`, name).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -581,7 +583,7 @@ func (s *InstanceService) groupExistsLocked(name string) (bool, error) {
 }
 
 // requireGroupLocked 要求分组已存在，避免写入悬空分组名。
-func (s *InstanceService) requireGroupLocked(name string) error {
+func (s *instanceBackend) requireGroupLocked(name string) error {
 	exists, err := s.groupExistsLocked(name)
 	if err != nil {
 		return err
@@ -593,7 +595,7 @@ func (s *InstanceService) requireGroupLocked(name string) error {
 }
 
 // groupCountsLocked 统计每个分组内的实例数量。
-func (s *InstanceService) groupCountsLocked() (map[string]int, error) {
+func (s *instanceBackend) groupCountsLocked() (map[string]int, error) {
 	rows, err := s.db.Query(`SELECT config_json FROM instances`)
 	if err != nil {
 		return nil, errors.New("读取实例分组失败")
@@ -622,7 +624,7 @@ func (s *InstanceService) groupCountsLocked() (map[string]int, error) {
 }
 
 // listGroupsLocked 返回分组列表与默认分组名。
-func (s *InstanceService) listGroupsLocked() (InstanceGroupList, error) {
+func (s *instanceBackend) listGroupsLocked() (InstanceGroupList, error) {
 	counts, err := s.groupCountsLocked()
 	if err != nil {
 		return InstanceGroupList{}, err
@@ -655,7 +657,7 @@ func (s *InstanceService) listGroupsLocked() (InstanceGroupList, error) {
 }
 
 // ListInstanceGroups 返回所有实例分组。
-func (s *InstanceService) ListInstanceGroups() (InstanceGroupList, error) {
+func (s *instanceBackend) ListInstanceGroups() (InstanceGroupList, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
@@ -671,7 +673,7 @@ func (s *InstanceService) ListInstanceGroups() (InstanceGroupList, error) {
 }
 
 // CreateInstanceGroup 创建一个新的实例分组。
-func (s *InstanceService) CreateInstanceGroup(req CreateInstanceGroupRequest) (InstanceGroupList, error) {
+func (s *instanceBackend) CreateInstanceGroup(req CreateInstanceGroupRequest) (InstanceGroupList, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" || len([]rune(name)) > 80 {
 		return InstanceGroupList{}, errors.New("分组名称需要为 1–80 个字符")
@@ -699,7 +701,7 @@ func (s *InstanceService) CreateInstanceGroup(req CreateInstanceGroupRequest) (I
 }
 
 // DeleteInstanceGroup 删除分组；非空分组必须把实例迁移到目标分组。
-func (s *InstanceService) DeleteInstanceGroup(req DeleteInstanceGroupRequest) (InstanceGroupList, error) {
+func (s *instanceBackend) DeleteInstanceGroup(req DeleteInstanceGroupRequest) (InstanceGroupList, error) {
 	name := strings.TrimSpace(req.Name)
 	moveTo := strings.TrimSpace(req.MoveTo)
 	if name == "" {
@@ -804,7 +806,7 @@ func (s *InstanceService) DeleteInstanceGroup(req DeleteInstanceGroupRequest) (I
 	return s.listGroupsLocked()
 }
 
-func (s *InstanceService) ListInstances() (List, error) {
+func (s *instanceBackend) ListInstances() (List, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()
@@ -858,7 +860,7 @@ func containsActiveName(names, target string) bool {
 }
 
 // activeInstanceNamesLocked 返回 instances 目录下形如实例目录的名字集合签名。
-func (s *InstanceService) activeInstanceNamesLocked() string {
+func (s *instanceBackend) activeInstanceNamesLocked() string {
 	entries, err := os.ReadDir(filepath.Join(s.root, instancesRootRel))
 	if err != nil {
 		return ""
@@ -874,7 +876,7 @@ func (s *InstanceService) activeInstanceNamesLocked() string {
 	return strings.Join(names, "\x00")
 }
 
-func (s *InstanceService) CreateInstance(c Config) (Instance, error) {
+func (s *instanceBackend) CreateInstance(c Config) (Instance, error) {
 	c, err := validConfig(c)
 	if err != nil {
 		return Instance{}, err
@@ -892,7 +894,7 @@ func (s *InstanceService) CreateInstance(c Config) (Instance, error) {
 
 // createInstanceLocked 在已持有 s.mu、已校验配置与分组后创建实例目录和索引。
 // 单个新建与批量新建共用同一落盘路径，保证标识、初始状态与回滚行为一致。
-func (s *InstanceService) createInstanceLocked(c Config) (Instance, error) {
+func (s *instanceBackend) createInstanceLocked(c Config) (Instance, error) {
 	if supportErr := validateInstallConfigTarget(c); supportErr != nil {
 		return Instance{}, supportErr
 	}
@@ -944,7 +946,7 @@ func (s *InstanceService) createInstanceLocked(c Config) (Instance, error) {
 	return item, nil
 }
 
-func (s *InstanceService) UpdateInstance(req UpdateRequest) (Instance, error) {
+func (s *instanceBackend) UpdateInstance(req UpdateRequest) (Instance, error) {
 	c, err := validConfig(req.Config)
 	if err != nil {
 		return Instance{}, err
@@ -974,7 +976,7 @@ func (s *InstanceService) UpdateInstance(req UpdateRequest) (Instance, error) {
 	return item, nil
 }
 
-func (s *InstanceService) SelectInstance(req IDRequest) (List, error) {
+func (s *instanceBackend) SelectInstance(req IDRequest) (List, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
@@ -1004,7 +1006,7 @@ func (s *InstanceService) SelectInstance(req IDRequest) (List, error) {
 //
 // 正在安装的实例会先取消下载并等待安装协程退出，再归档目录；
 // 这样用户不必等安装完成就能移除实例。
-func (s *InstanceService) DeleteInstance(req IDRequest) (List, error) {
+func (s *instanceBackend) DeleteInstance(req IDRequest) (List, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()
@@ -1037,7 +1039,7 @@ func (s *InstanceService) DeleteInstance(req IDRequest) (List, error) {
 	if item.InstallationState == "installing" || done != nil {
 		s.mu.Unlock()
 		// 先取消该实例的下载计划，再取消安装上下文，避免协程卡在轮询里。
-		_ = download.CancelDownloadOperation(item.ID)
+		s.cancelInstanceDownloads(item.ID)
 		if cancel != nil {
 			cancel()
 		}
@@ -1135,7 +1137,7 @@ func renameWithRetryUsing(rename func(string, string) error, wait func(time.Dura
 }
 
 // deleteInstanceLocked 执行实际的归档与删除；调用方必须持有 s.mu。
-func (s *InstanceService) deleteInstanceLocked(item Instance) (List, error) {
+func (s *instanceBackend) deleteInstanceLocked(item Instance) (List, error) {
 	if item.InstallationState == "installing" {
 		return List{}, errors.New("正在取消安装，请稍后重试")
 	}
@@ -1205,11 +1207,11 @@ func (s *InstanceService) deleteInstanceLocked(item Instance) (List, error) {
 	return s.listLocked()
 }
 
-func (s *InstanceService) InstallInstance(req IDRequest) (Instance, error) {
+func (s *instanceBackend) InstallInstance(req IDRequest) (Instance, error) {
 	return s.installInstance(req, true)
 }
 
-func (s *InstanceService) installInstance(req IDRequest, highPriority bool) (Instance, error) {
+func (s *instanceBackend) installInstance(req IDRequest, highPriority bool) (Instance, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
@@ -1224,7 +1226,7 @@ func (s *InstanceService) installInstance(req IDRequest, highPriority bool) (Ins
 
 // startInstallLocked marks an instance as installing and starts its worker.
 // The caller must hold s.mu and must have completed path validation.
-func (s *InstanceService) startInstallLocked(item Instance, highPriority bool) (Instance, error) {
+func (s *instanceBackend) startInstallLocked(item Instance, highPriority bool) (Instance, error) {
 	if item.InstallationState == "installing" {
 		return item, nil
 	}
@@ -1291,7 +1293,7 @@ func (s *InstanceService) startInstallLocked(item Instance, highPriority bool) (
 		// 安装失败或取消时，安装器可能已经排入了后续下载计划。必须在 worker
 		// 结束前取消整个操作组，否则父任务已失败、子任务却仍 queued，重试还会
 		// 叠加旧任务。CancelOperation 幂等，删除实例路径重复取消是安全的。
-		_ = download.CancelDownloadOperation(item.ID)
+		s.cancelInstanceDownloads(item.ID)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		latest, readErr := s.getLocked(item.ID)
@@ -1331,7 +1333,7 @@ func (s *InstanceService) startInstallLocked(item Instance, highPriority bool) (
 // CancelInstall 取消一个正在排队/下载/执行的实例安装任务。
 // 取消会同时终止该实例操作组下的下载队列任务；后台 worker 会在清理后
 // 将实例写为可重试的 failed，并通过独立安装阶段明确区分取消与失败。
-func (s *InstanceService) CancelInstall(req IDRequest) (Instance, error) {
+func (s *instanceBackend) CancelInstall(req IDRequest) (Instance, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()
@@ -1359,11 +1361,11 @@ func (s *InstanceService) CancelInstall(req IDRequest) (Instance, error) {
 	// 持锁取消，避免 worker 在「正在取消」保存后、收到上下文信号前记为成功。
 	cancel()
 	s.mu.Unlock()
-	_ = download.CancelDownloadOperation(item.ID)
+	s.cancelInstanceDownloads(item.ID)
 	return item, nil
 }
 
-func (s *InstanceService) gameDir(item Instance) (string, error) {
+func (s *instanceBackend) gameDir(item Instance) (string, error) {
 	if len(item.ID) != 37 || !strings.HasPrefix(item.ID, "inst-") {
 		return "", errors.New("实例目录无效")
 	}
@@ -1398,7 +1400,7 @@ func managedPath(root, relative string) (string, error) {
 }
 
 // OpenInstanceFolder resolves the backend-owned game directory before opening it.
-func (s *InstanceService) OpenInstanceFolder(req IDRequest) error {
+func (s *instanceBackend) OpenInstanceFolder(req IDRequest) error {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()

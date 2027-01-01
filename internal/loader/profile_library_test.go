@@ -42,7 +42,7 @@ func TestNormalizeProfileLibrariesAddsMavenDownloads(t *testing.T) {
     {"name":"net.fabricmc:fabric-loader:0.20.1","url":"https://maven.fabricmc.net/"}
   ]
 }`)
-	normalized, err := normalizeProfileLibraries(context.Background(), "", KindFabric, "26.3", body)
+	normalized, err := normalizeProfileLibraries(context.Background(), "", KindFabric, "26.3", body, testSelector)
 	if err != nil {
 		t.Fatal(err)
 	}

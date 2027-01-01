@@ -12,7 +12,7 @@ import (
 
 var errInstanceNotFound = errors.New("实例不存在")
 
-func (s *InstanceService) indexedItemLocked(id string) (Instance, error) {
+func (s *instanceBackend) indexedItemLocked(id string) (Instance, error) {
 	var raw string
 	err := s.db.QueryRow(`SELECT config_json FROM instances WHERE id=?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -37,7 +37,7 @@ func (s *InstanceService) indexedItemLocked(id string) (Instance, error) {
 	return item, nil
 }
 
-func (s *InstanceService) upsertIndexLocked(item Instance) error {
+func (s *instanceBackend) upsertIndexLocked(item Instance) error {
 	raw, err := json.Marshal(item)
 	if err != nil {
 		return errors.New("实例配置无法保存")
@@ -59,14 +59,14 @@ func (s *InstanceService) upsertIndexLocked(item Instance) error {
 	return nil
 }
 
-func (s *InstanceService) removeIndexLocked(id string) error {
+func (s *instanceBackend) removeIndexLocked(id string) error {
 	if _, err := s.db.Exec(`DELETE FROM instances WHERE id=?`, id); err != nil {
 		return errors.New("删除实例索引失败")
 	}
 	return nil
 }
 
-func (s *InstanceService) ensureSelectionLocked() error {
+func (s *instanceBackend) ensureSelectionLocked() error {
 	_, err := s.db.Exec(
 		`UPDATE instances SET selected=1
 		 WHERE id=(SELECT id FROM instances ORDER BY created_at_ms DESC,id LIMIT 1)
@@ -78,11 +78,11 @@ func (s *InstanceService) ensureSelectionLocked() error {
 	return nil
 }
 
-func (s *InstanceService) writeItemManifestLocked(item Instance) error {
+func (s *instanceBackend) writeItemManifestLocked(item Instance) error {
 	return s.writeItemManifestStateLocked(item, 0)
 }
 
-func (s *InstanceService) writeItemManifestStateLocked(item Instance, trashedAtMS int64) error {
+func (s *instanceBackend) writeItemManifestStateLocked(item Instance, trashedAtMS int64) error {
 	if !validateInstanceID(item.ID) {
 		return errors.New("实例目录无效")
 	}
@@ -97,7 +97,7 @@ func (s *InstanceService) writeItemManifestStateLocked(item Instance, trashedAtM
 // reconcileLocked treats instance.json as the source of truth and rebuilds the
 // SQLite index from it. Existing database rows only bootstrap manifests during
 // the one-time migration from older launcher versions.
-func (s *InstanceService) reconcileLocked() error {
+func (s *instanceBackend) reconcileLocked() error {
 	root, err := managedPath(s.root, instancesRootRel)
 	if os.IsNotExist(err) {
 		if mkdirErr := os.MkdirAll(root, 0755); mkdirErr != nil {
@@ -167,7 +167,7 @@ func (s *InstanceService) reconcileLocked() error {
 	return s.removeMissingIndexesLocked(present)
 }
 
-func (s *InstanceService) removeMissingIndexesLocked(present map[string]bool) error {
+func (s *instanceBackend) removeMissingIndexesLocked(present map[string]bool) error {
 	rows, err := s.db.Query(`SELECT id FROM instances`)
 	if err != nil {
 		return errors.New("读取实例索引失败")

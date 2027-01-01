@@ -23,7 +23,7 @@ import (
 //   - 启动前严格校验不读取列表缓存。
 
 // setupLargeCoreInstance 创建一个带真实 manifest 的大核心实例。
-func setupLargeCoreInstance(t *testing.T, s *InstanceService, name string, fileCount int) (Instance, string, string) {
+func setupLargeCoreInstance(t *testing.T, s *instanceBackend, name string, fileCount int) (Instance, string, string) {
 	t.Helper()
 	item, err := s.CreateInstance(testConfig(name))
 	if err != nil {
@@ -95,7 +95,7 @@ func setupLargeCoreInstance(t *testing.T, s *InstanceService, name string, fileC
 }
 
 // waitForVerification 轮询列表直到实例后台核验完成并满足断言条件。
-func waitForVerification(t *testing.T, s *InstanceService, instanceID string, timeout time.Duration, condition func(Instance) bool) Instance {
+func waitForVerification(t *testing.T, s *instanceBackend, instanceID string, timeout time.Duration, condition func(Instance) bool) Instance {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	var last Instance
@@ -120,7 +120,7 @@ func waitForVerification(t *testing.T, s *InstanceService, instanceID string, ti
 }
 
 // cacheEntryOf 读取内存中的核验缓存条目。
-func cacheEntryOf(t *testing.T, s *InstanceService, instanceID string) (CoreVerificationCache, bool) {
+func cacheEntryOf(t *testing.T, s *instanceBackend, instanceID string) (CoreVerificationCache, bool) {
 	t.Helper()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -272,7 +272,7 @@ func TestListInstancesCacheHitSkipsFileTraversal(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	reopened := &InstanceService{root: s.root}
+	reopened := &instanceBackend{root: s.root}
 	t.Cleanup(func() { _ = reopened.ServiceShutdown() })
 	list, err := reopened.ListInstances()
 	if err != nil {
@@ -351,7 +351,7 @@ func TestDebouncedCacheFlushHandlesFiredCallbackRestart(t *testing.T) {
 
 // triggerStaleVerification 显式让已有核验缓存失效，使下一次列表重新登记
 // 后台核验。列表刷新本身不再按时间窗口自动重扫。
-func triggerStaleVerification(t *testing.T, s *InstanceService) {
+func triggerStaleVerification(t *testing.T, s *instanceBackend) {
 	t.Helper()
 	list, err := s.ListInstances()
 	if err != nil {

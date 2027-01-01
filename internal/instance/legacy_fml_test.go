@@ -44,7 +44,7 @@ func manifestContainsPath(manifest core.Manifest, path string) bool {
 
 // newLegacyFMLTestInstance 创建一个带完整旧 FML 核心清单的已安装测试实例。
 // 状态写回走正式索引保存路径，确保实例目录的 instance.json 与数据库一致。
-func newLegacyFMLTestInstance(t *testing.T, s *InstanceService, name string, spec loader.LegacyFMLFile, body string) (Instance, string) {
+func newLegacyFMLTestInstance(t *testing.T, s *instanceBackend, name string, spec loader.LegacyFMLFile, body string) (Instance, string) {
 	t.Helper()
 	config := testConfig(name)
 	config.MCVersion = "1.5.2"
@@ -227,7 +227,7 @@ func TestLegacyFMLRepairRestoresCoreAndGameDir(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := &InstanceService{root: root}
+	s := &instanceBackend{root: root}
 	planned := false
 	runPlan := func(_ context.Context, _ string, plan download.TransferPlan, _, _ float64) error {
 		planned = true
@@ -348,9 +348,6 @@ func TestLegacyFMLDeleteOnlyRemovesOwnedInstanceFiles(t *testing.T) {
 func TestLegacyFMLFormalLaunchRestoresCorruptGameLibrary(t *testing.T) {
 	s := testService(t)
 	redirectLaunchDataRoot(t, s)
-	previousService := defaultInstanceService
-	defaultInstanceService = s
-	t.Cleanup(func() { defaultInstanceService = previousService })
 	body := "legacy-fml-launch-fixture"
 	spec := fakeLegacyFMLSpec(t, body)
 	item, _ := newLegacyFMLTestInstance(t, s, "启动边界", spec, body)
@@ -360,7 +357,7 @@ func TestLegacyFMLFormalLaunchRestoresCorruptGameLibrary(t *testing.T) {
 	}
 	// 游戏目录中的旧 FML 库缺失或被替换时，正式启动前应从已核验的实例核心补回。
 	fixtureWrite(t, gamePath, []byte("tampered"))
-	config, err := ResolveLaunchConfigForStart(item.ID)
+	config, err := s.ResolveLaunchConfigForStart(item.ID)
 	if err != nil {
 		t.Fatalf("Forge 1.5.2 正式启动前校验失败：%v", err)
 	}
@@ -375,7 +372,7 @@ func TestLegacyFMLFormalLaunchRestoresCorruptGameLibrary(t *testing.T) {
 	if _, err := s.DeleteInstance(IDRequest{InstanceID: item.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ResolveLaunchConfigForStart(item.ID); err == nil {
+	if _, err := s.ResolveLaunchConfigForStart(item.ID); err == nil {
 		t.Fatal("已删除实例不应再通过启动校验")
 	}
 }

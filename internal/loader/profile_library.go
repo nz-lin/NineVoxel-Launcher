@@ -39,7 +39,7 @@ type profileArtifactDocument struct {
 // normalizeProfileLibraries converts the top-level Maven fields used by
 // Fabric and Quilt profiles into the standard downloads.artifact shape used by
 // the installer. Other profile fields are preserved verbatim.
-func normalizeProfileLibraries(ctx context.Context, root string, kind Kind, minecraftVersion string, body []byte) ([]byte, error) {
+func normalizeProfileLibraries(ctx context.Context, root string, kind Kind, minecraftVersion string, body []byte, selector *source.Selector) ([]byte, error) {
 	var document map[string]json.RawMessage
 	if err := json.Unmarshal(body, &document); err != nil {
 		return nil, errors.New("加载器安装配置格式不正确。")
@@ -53,7 +53,7 @@ func normalizeProfileLibraries(ctx context.Context, root string, kind Kind, mine
 		return nil, errors.New("加载器安装配置的依赖库列表无效。")
 	}
 	for index, raw := range libraries {
-		normalized, err := normalizeProfileLibrary(ctx, root, kind, minecraftVersion, raw)
+		normalized, err := normalizeProfileLibrary(ctx, root, kind, minecraftVersion, raw, selector)
 		if err != nil {
 			var library profileLibraryDocument
 			_ = json.Unmarshal(raw, &library)
@@ -77,7 +77,7 @@ func normalizeProfileLibraries(ctx context.Context, root string, kind Kind, mine
 	return encoded, nil
 }
 
-func normalizeProfileLibrary(ctx context.Context, root string, kind Kind, minecraftVersion string, raw json.RawMessage) (json.RawMessage, error) {
+func normalizeProfileLibrary(ctx context.Context, root string, kind Kind, minecraftVersion string, raw json.RawMessage, selector *source.Selector) (json.RawMessage, error) {
 	var library profileLibraryDocument
 	if err := json.Unmarshal(raw, &library); err != nil {
 		return nil, errors.New("的元数据格式不正确。")
@@ -107,7 +107,7 @@ func normalizeProfileLibrary(ctx context.Context, root string, kind Kind, minecr
 
 	sha1 := firstNonEmpty(current.SHA1, library.SHA1)
 	if !validProfileSHA1(sha1) {
-		sha1, err = fetchProfileLibrarySHA1(ctx, root, kind, minecraftVersion, artifactURL)
+		sha1, err = fetchProfileLibrarySHA1(ctx, root, kind, minecraftVersion, artifactURL, selector)
 		if err != nil {
 			return nil, err
 		}
@@ -117,7 +117,7 @@ func normalizeProfileLibrary(ctx context.Context, root string, kind Kind, minecr
 		size = library.Size
 	}
 	if size <= 0 {
-		size, err = probeMetadataFileSize(ctx, artifactURL)
+		size, err = probeMetadataFileSize(ctx, artifactURL, selector)
 		if err != nil {
 			return nil, errors.New("无法获取文件大小，请检查网络后重试。")
 		}
@@ -241,10 +241,11 @@ func resolveMavenArtifactURL(base, relative string) (string, error) {
 	return resolved.String(), nil
 }
 
-func fetchProfileLibrarySHA1(ctx context.Context, root string, kind Kind, minecraftVersion, artifactURL string) (string, error) {
+func fetchProfileLibrarySHA1(ctx context.Context, root string, kind Kind, minecraftVersion, artifactURL string, selector *source.Selector) (string, error) {
 	body, _, _, err := fetchRuntimeMetadataDocument(
 		ctx, root, kind, minecraftVersion, "profile-library-sha1",
 		artifactURL+".sha1", profileLibrarySHA1MaxBytes, source.CategoryChecksum, acceptSHA1Body,
+		selector,
 	)
 	if err != nil {
 		return "", errors.New("缺少 SHA-1 且无法从官方 Maven 获取。")

@@ -16,6 +16,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/core"
 	"example.com/ninevoxel/launcher/internal/download"
 	"example.com/ninevoxel/launcher/internal/loader"
+	"example.com/ninevoxel/launcher/internal/source"
 	"example.com/ninevoxel/launcher/internal/version"
 )
 
@@ -121,24 +122,22 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 	fixtureWrite(t, filepath.Join(vanillaDir, "1.7.10.json"), []byte(`{"id":"1.7.10","libraries":[]}`))
 
 	originalPrepareInstaller := prepareLoaderInstaller
-	originalPrepareBase := prepareInstallerBaseVersion
+	originalPrepareBase := prepareInstallerBaseVersionHook
 	originalRunBase := runInstallerBaseInstall
-	originalJava := resolveInstallerJava
 	originalRunProcessors := runForgeProcessors
 	originalRunPlan := runLoaderInstallPlan
 	originalPlanForgeInstall := planForgeInstall
 	t.Cleanup(func() {
 		prepareLoaderInstaller = originalPrepareInstaller
-		prepareInstallerBaseVersion = originalPrepareBase
+		prepareInstallerBaseVersionHook = originalPrepareBase
 		runInstallerBaseInstall = originalRunBase
-		resolveInstallerJava = originalJava
 		runForgeProcessors = originalRunProcessors
 		runLoaderInstallPlan = originalRunPlan
 		planForgeInstall = originalPlanForgeInstall
 	})
 
 	var requestedLoaderVersion string
-	prepareLoaderInstaller = func(_ context.Context, kind loader.Kind, mc, loaderVersion string) (loader.Installer, *loader.Error) {
+	prepareLoaderInstaller = func(_ context.Context, kind loader.Kind, mc, loaderVersion string, _ *source.Selector) (loader.Installer, *loader.Error) {
 		if kind != loader.KindForge || mc != "1.7.10" {
 			t.Fatalf("unexpected installer request: %s %s %s", kind, mc, loaderVersion)
 		}
@@ -150,14 +149,14 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 			LoaderVersion: canonicalLoader,
 		}, nil
 	}
-	prepareInstallerBaseVersion = func(string) (version.Installation, error) {
+	prepareInstallerBaseVersionHook = func(string) (version.Installation, error) {
 		return version.Installation{}, nil
 	}
-	runInstallerBaseInstall = func(*InstanceService, context.Context, Instance, version.Installation, float64) (installArtifacts, error) {
+	runInstallerBaseInstall = func(*instanceBackend, context.Context, Instance, version.Installation, float64) (installArtifacts, error) {
 		return installArtifacts{}, nil
 	}
 	javaCalled := false
-	resolveInstallerJava = func(string, string, string) (string, error) {
+	s.installJava = func(string, string, string) (string, error) {
 		javaCalled = true
 		return "", errors.New("旧版安装不应要求 Java")
 	}
@@ -167,13 +166,13 @@ func TestInstallLegacyForgeWithoutJavaOrProcessorsRecordsManifestAndMaterializes
 		return errors.New("旧版安装不应执行 processor")
 	}
 	var planSeen loader.ForgeInstallPlan
-	planForgeInstall = func(ctx context.Context, kind loader.Kind, root, installerPath, minecraftJar string) (loader.ForgeInstallPlan, *loader.Error) {
-		plan, planErr := originalPlanForgeInstall(ctx, kind, root, installerPath, minecraftJar)
+	planForgeInstall = func(ctx context.Context, kind loader.Kind, root, installerPath, minecraftJar string, selector *source.Selector) (loader.ForgeInstallPlan, *loader.Error) {
+		plan, planErr := originalPlanForgeInstall(ctx, kind, root, installerPath, minecraftJar, selector)
 		planSeen = plan
 		return plan, planErr
 	}
 	var libraryPlan download.TransferPlan
-	runLoaderInstallPlan = func(s *InstanceService, _ context.Context, _ string, plan download.TransferPlan, _, _ float64) error {
+	runLoaderInstallPlan = func(s *instanceBackend, _ context.Context, _ string, plan download.TransferPlan, _, _ float64) error {
 		if len(plan.Items) == 0 {
 			return nil
 		}

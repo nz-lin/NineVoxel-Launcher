@@ -165,11 +165,8 @@ func main() {
 	// 窗口立即显示；底色按用户设置的主题选择，避免浅色主题下先闪深色底。
 	mainWindow := app.NewMainWindow(wailsApp, initialTheme)
 	// 「游戏启动后最小化启动器」：仅在启动真正进入 running 后执行，且实时读取设置。
-	launch.Configure(launch.Resolvers{PostLaunch: func() {
-		if settings.BoolSetting(settings.KeyLaunchCloseOnLaunch, false) && mainWindow != nil {
-			mainWindow.Minimise()
-		}
-	}})
+	// 窗口行为由组合根接线（原 launch.Configure(PostLaunch) 已上移 internal/app）。
+	app.AttachLaunchWindow(mainWindow)
 
 	if err := wailsApp.Run(); err != nil {
 		// 启动失败必须留下可查记录并以非零状态退出；

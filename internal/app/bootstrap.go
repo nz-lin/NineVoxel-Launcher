@@ -18,6 +18,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/content"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/events"
 	"example.com/ninevoxel/launcher/internal/instance"
 	"example.com/ninevoxel/launcher/internal/launch"
 	"example.com/ninevoxel/launcher/internal/loader"
@@ -28,137 +29,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	wailsEvents "github.com/wailsapp/wails/v3/pkg/events"
 )
-
-// RegisterLaunchService 把启动服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P2-01 在共享装配文件中的**唯一**改动点：卡面授权在 bootstrap.go
-// 追加一次 RegisterLaunchService，不得改动已有注册顺序与已有字段。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加启动服务后的副本。
-func RegisterLaunchService(in Bootstrap) Bootstrap {
-	// 追加而不是替换：AppService、LogService、SettingsService 的注册顺序保持不变
-	// （Wails 按注册顺序调用 ServiceStartup，顺序变化会影响启动语义）。
-	in.Services = append(in.Services, launch.NewWailsService())
-	return in
-}
-
-// RegisterSettingsService 把设置服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P1-04 在共享装配文件中的**唯一**改动点：卡面明确要求在 bootstrap.go
-// 追加一行 SettingsService 注册。由于本卡禁止修改 main.go，而服务列表由
-// main.go 构造后传入，这里采用「在装配输入上追加」而不是「改 main.go」的做法：
-// main() 传给 Options 的 Bootstrap 会先在 Options 内部被补齐设置服务。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加设置服务后的副本。
-func RegisterSettingsService(in Bootstrap) Bootstrap {
-	// 追加而不是替换：保证 AppService、LogService 的注册顺序不变
-	// （Wails 按注册顺序调用 ServiceStartup，顺序变化会影响启动语义）。
-	in.Services = append(in.Services, settings.NewWailsService())
-	return in
-}
-
-// RegisterVersionService 把版本清单服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P3-01 在共享装配文件中的**唯一**改动点：卡面（决策记录 D-40）要求
-// `internal/version/wails.go` 归 P3-01 独占，服务注册由装配层在这里追加。
-//
-// 为什么数据根也要在这里注入：
-// P3-01 与 P3-03 是并行开发的两张卡，`internal/version` 在编译期**不依赖**
-// `internal/artifact`（否则两张卡会互相等编译）。`internal/artifact` 才是数据根
-// 的唯一权威（便携版 `data` 优先、回退用户数据目录，见其 `DataRoot`），所以
-// 由装配层把两者接上，避免在 version 包里复制一份目录优先级逻辑。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加版本服务后的副本。
-func RegisterVersionService(in Bootstrap) Bootstrap {
-	// 只在装配阶段注入一次数据根解析：SetDataRootProvider 是包级状态，
-	// 重复注入会覆盖前一次，而 Options 在进程生命周期内只调用一次。
-	download.SetPlanSource(version.DownloadPlan)
-	version.SetDataRootProvider(func() (string, error) {
-		root, err := artifact.DataRoot()
-		// 必须显式判空后返回 nil：artifact.DataRoot 返回的是 *artifact.Error，
-		// 直接 `return "", err` 会把「typed nil」装进 error 接口变成非 nil，
-		// 让调用方误以为数据根解析失败。
-		if err != nil {
-			return "", err
-		}
-		return root, nil
-	})
-
-	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService
-	// 的注册顺序保持不变（Wails 按注册顺序调用 ServiceStartup）。
-	in.Services = append(in.Services, version.NewWailsService())
-	return in
-}
-
-// RegisterDownloadService 把下载队列服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P3-04 在共享装配文件中的**唯一**改动点：卡面只授权追加一行注册，
-// 因此下载模块的数据根解析与事件发射都在包内自行惰性完成（见
-// internal/download/store.go 与 wails.go），不在这里再接线。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加下载服务后的副本。
-func RegisterDownloadService(in Bootstrap) Bootstrap {
-	// 把单一三态下载源模式注入共享 source 选择器，文件与元数据共用。
-	//
-	// 为什么用 Provider 而不是让 internal/download import internal/settings：
-	// 下载是能力层，依赖设置服务会把「业务配置」的依赖方向倒置。这里注入的
-	// 是一个闭包，读的是设置服务的内存快照（不做磁盘 IO），因此下载在每次
-	// 选择候选地址前调用它都能拿到用户最新的开关值。
-	//
-	source.SetDefaultModeProvider(func() source.Mode {
-		mode, ok := source.ParseMode(settings.StringSetting(settings.KeyDownloadSourceMode, string(source.ModeAuto)))
-		if !ok {
-			return source.ModeAuto
-		}
-		return mode
-	})
-
-	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService、
-	// VersionService 的注册顺序保持不变（Wails 按注册顺序调用 ServiceStartup）。
-	in.Services = append(in.Services, download.NewWailsService())
-	return in
-}
-
-// RegisterRuntimeService 把运行时探测服务追加到装配输入并返回扩充后的输入。
-//
-// 这是 P3-08 在共享装配文件中的**唯一**改动点：卡面只授权追加一行注册。
-// 探测与需求映射都是只读能力（探测缓存留在进程内存、需求直接读版本元数据），
-// 因此不需要像版本服务那样在这里注入数据根 Provider。
-//
-// 参数 in 为 package main 构造的装配输入；返回值为追加运行时服务后的副本。
-func RegisterRuntimeService(in Bootstrap) Bootstrap {
-	// 用户显式指定的 Java 路径：注入给运行时探测，作为**唯一**候选来源。
-	//
-	// 注入必须早于服务注册：探测在第一次调用 DetectRuntimes 时读取它。
-	// 空串表示「未指定」——此时启动器不探测本机任何 Java（不读 JAVA_HOME、
-	// 不扫 PATH、不遍历常见安装根），只使用自己下载安装的运行时。
-	//
-	// 与 D-57 的镜像开关同一模式：读的是设置服务的内存快照，不做磁盘 IO，
-	// 因此用户改完设置后下一次探测就能看到新值。
-	runtime.SetPreferredJavaPathProvider(func() string {
-		return settings.StringSetting(settings.KeyLaunchJavaPath, "")
-	})
-	// 已绑定的本机 Java 可以有多个；探测只读取这些明确绑定过的路径，
-	// 仍不读取 JAVA_HOME 或扫描 PATH。迁移由 RuntimeService.ServiceStartup 完成。
-	runtime.SetLocalJavaPathProvider(runtime.RegisteredLocalJavaPaths)
-	runtime.SetLegacyJavaPathMigration(
-		func() string { return settings.StringSetting(settings.KeyLaunchJavaPath, "") },
-		func() error {
-			if svc := settings.Svc(); svc != nil {
-				_, err := svc.Update(settings.UpdateRequest{Changes: map[string]any{
-					settings.KeyLaunchJavaPath: "",
-				}})
-				return err
-			}
-			return nil
-		},
-	)
-	// 追加而不是替换：AppService、LogService、SettingsService、LaunchService、
-	// VersionService、DownloadService 的注册顺序保持不变
-	// （Wails 按注册顺序调用 ServiceStartup）。
-	in.Services = append(in.Services, runtime.NewWailsService())
-	return in
-}
 
 // RegisterAccountService 把账号服务追加到装配输入并返回扩充后的输入。
 //
@@ -190,32 +60,79 @@ func RegisterAccountService(in Bootstrap) Bootstrap {
 //
 // 参数 in 为已构造好的装配输入；返回值为可直接传给 application.New 的选项。
 func Options(in Bootstrap) application.Options {
-	// P1-04：在既有服务之后追加设置服务，不改变已有注册顺序。
-	in = RegisterSettingsService(in)
-	// P2-01：在设置服务之后追加启动服务，同样不改变已有顺序。
-	in = RegisterLaunchService(in)
-	// P3-01：在启动服务之后追加版本清单服务，并注入数据根解析。
-	in = RegisterVersionService(in)
-	// P3-04：在版本服务之后追加下载队列服务（只追加注册，不改变已有顺序）。
-	in = RegisterDownloadService(in)
-	// P3-08：在下载服务之后追加运行时探测服务（只追加注册，不改变已有顺序）。
-	in = RegisterRuntimeService(in)
-	// 账号 SPI 首期：在运行时服务之后追加账号服务（只追加注册，不改变已有顺序）。
-	in = RegisterAccountService(in)
-	in.Services = append(in.Services, loader.NewWailsService())
-	in.Services = append(in.Services, content.NewWailsService())
-	in.Services = append(in.Services, instance.NewWailsService())
-	// 内容子系统的实例可写检查由装配层注入启动子系统的活跃查询，
-	// 避免 internal/content 直接依赖 internal/launch。
-	content.SetInstanceActivity(content.ActivityFunc(launch.InstanceActiveState))
+	// 组合根按依赖顺序构造全部模块实例，再按既有的服务注册顺序追加到 in.Services：
+	// 注册顺序与改造前保持一致（Wails 按注册顺序调用 ServiceStartup）。
+	//
+	// 下载源模式由共享 source 选择器承载：版本元数据、加载器元数据、下载传输共用同一份
+	// 健康度与模式，闭包只读设置服务内存快照（不做磁盘 IO），每次选择候选地址前取最新开关。
+	// 原 source.SetDefaultModeProvider 包级 setter 已移除（W2-5）。
+	// 1) P1-04/W3：设置模块在组合根最先构造，后续模块的设置读取函数依赖其内存快照。
+	settingsModule := settings.New()
+	rootSettingsModule = settingsModule
+	// 核心重建进度发射器：由组合根创建并绑定应用实例。
+	instanceEmitter := events.NewEmitter()
+	rootInstanceEmitter = instanceEmitter
 
-	// 账号子系统与启动链路的唯一衔接点：集中注入 launch 的全部外部解析器。
-	// 解析器本身只读，凭证只在本进程内流转，不经过前端；绝对游戏目录与
-	// Java 路径只在后端闭包内流转。
-	launch.Configure(launch.Resolvers{
+	sourceSelector := source.NewSelector(source.SelectorOptions{
+		ModeProvider: func() source.Mode {
+			mode, ok := source.ParseMode(settings.StringSetting(settings.KeyDownloadSourceMode, string(source.ModeAuto)))
+			if !ok {
+				return source.ModeAuto
+			}
+			return mode
+		},
+	})
+	// P3-01/W2-3：版本清单模块；数据根解析在组合根显式注入（原 version.SetDataRootProvider 已移除）。
+	versionService := version.New(version.Deps{DataRoot: artifactDataRoot, Selector: sourceSelector})
+	// P3-04/W2-2：下载模块经构造注入（计划生成器由版本子系统提供，共享同一来源选择器）。
+	downloadModule := download.New(download.Deps{PlanSource: versionService.DownloadPlan, Selector: sourceSelector})
+	rootShutdowns = append(rootShutdowns, downloadModule.Shutdown)
+	// P3-08/W2-4：运行时模块经 Deps 显式注入（原三个包级 setter 已移除）：
+	//   - 全局 Java 路径与旧设置迁移读设置服务的内存快照，不做磁盘 IO；
+	//   - 本机绑定路径来自运行时自身的记录（由注入的 runtimeService 提供）；
+	//   - 解析 Java 需求时通过版本模块按需补齐版本元数据。
+	var runtimeService *runtime.Service
+	runtimeService = runtime.New(runtime.Deps{
+		PreferredJavaPath: func() string {
+			return settings.StringSetting(settings.KeyLaunchJavaPath, "")
+		},
+		LocalJavaPaths: func() []string { return runtimeService.RegisteredLocalJavaPaths() },
+		LegacyJavaPath: func() string {
+			return settings.StringSetting(settings.KeyLaunchJavaPath, "")
+		},
+		ClearLegacyJavaPath: func() error {
+			if svc := settings.Svc(); svc != nil {
+				_, err := svc.Update(settings.UpdateRequest{Changes: map[string]any{
+					settings.KeyLaunchJavaPath: "",
+				}})
+				return err
+			}
+			return nil
+		},
+		Versions: versionService,
+		Selector: sourceSelector,
+	})
+	// 内容服务：依赖由组合根显式构造（内容模块不再有包级 setter），
+	// 实例活跃查询由启动模块提供，避免 internal/content 直接依赖 internal/launch。
+	// 启动模块在下方构造后回填（contentService 的 InstanceActivity 为函数字段）。
+	var contentService *content.Service
+	// 实例服务：下载队列、安装器 Java 解析、来源选择器由组合根注入（原包级 setter 已移除），
+	// 关闭由组合根登记的钩子负责；启动状态与 Java 预检由 launch 模块实例提供。
+	instanceService := instance.New(instance.Deps{
+		Downloads:   downloadModule,
+		InstallJava: resolveInstallJava(runtimeService),
+		Versions:    versionService,
+		Selector:    sourceSelector,
+		// 核心重建进度发射器由组合根创建并绑定。
+		RebuildEmitter: instanceEmitter,
+	})
+	// W2-7：启动模块经 New(Resolvers) 构造（原 launch.Configure 与包级 setter 已移除）。
+	// 账号子系统与启动链路的唯一衔接点：解析器本身只读，凭证只在本进程内流转，不经过前端；
+	// 绝对游戏目录与 Java 路径只在后端闭包内流转。
+	launchModule := launch.New(launch.Resolvers{
 		Identity: accountIdentityResolver{},
 		InstanceLaunch: func(instanceID string) (launch.InstanceLaunchConfig, error) {
-			config, err := instance.ResolveLaunchConfigForStart(instanceID)
+			config, err := instanceService.ResolveLaunchConfigForStart(instanceID)
 			if err != nil {
 				return launch.InstanceLaunchConfig{}, err
 			}
@@ -229,36 +146,46 @@ func Options(in Bootstrap) application.Options {
 			}
 			return instanceToLaunchConfig(config), nil
 		},
-		JavaRuntimeByID:     runtime.ResolveRuntimeExecutable,
-		SelectedJavaRuntime: runtime.ResolveSelectedRuntimeExecutable,
+		JavaRuntimeByID:     runtimeService.ResolveRuntimeExecutable,
+		SelectedJavaRuntime: runtimeService.ResolveSelectedRuntimeExecutable,
 		// 严格按版本要求的大版本自动匹配：缺失时如实报错并触发下载流程，不静默用更高版本替代。
-		JavaForMajor: runtime.ResolveRuntimeExecutableExactMajor,
-	})
-	instance.SetInstallJavaResolver(func(customPath, customRuntimeID, mcVersion string) (string, error) {
-		if customRuntimeID != "" {
-			return runtime.ResolveRuntimeExecutable(customRuntimeID)
-		}
-		if customPath != "" {
-			return customPath, nil
-		}
-		if globalPath := settings.StringSetting(settings.KeyLaunchJavaPath, ""); globalPath != "" {
-			return globalPath, nil
-		}
-		// 没有显式配置时按版本要求自动匹配：安装器对 Java 版本同样敏感，
-		// Java 16 可由更高的兼容版本运行安装器，游戏启动仍单独严格匹配。
-		if major := launch.RequiredJavaMajorForVersion(mcVersion); major > 0 {
-			if path, majorErr := runtime.ResolveRuntimeExecutableForInstaller(major); majorErr == nil {
-				return path, nil
+		JavaForMajor: runtimeService.ResolveRuntimeExecutableExactMajor,
+		// 真实游玩统计：launch 在 Cmd.Wait() 返回并完成 finalize 后回调持久化。
+		// 由实例服务负责写入 instance.json 与 SQLite 索引，避免 launch 反向依赖。
+		PlaySession: func(record launch.PlaySessionRecord) {
+			if err := instanceService.RecordPlaySession(record); err != nil {
+				// 统计写入失败不影响游戏退出与后续操作，仅忽略由调用方日志系统处理。
+				_ = err
 			}
-			// 除 Java 16 会优先使用兼容的更高版本外，其它要求仍严格匹配；
-			// 不允许低于要求的大版本，以免掩盖 processor 的版本要求。
-			if major == 16 {
-				return "", fmt.Errorf("该版本需要 Java 16 或更高的兼容运行时，请先安装 Java 16 或 Java 17")
-			}
-			return "", fmt.Errorf("该版本需要 Java %d 才能运行加载器安装器，请先安装或指定 Java %d", major, major)
-		}
-		return runtime.ResolveSelectedRuntimeExecutable()
+		},
 	})
+	rootLaunchModule = launchModule
+	rootShutdowns = append(rootShutdowns, launchModule.ShutdownActiveLaunch)
+	contentService = content.New(content.Deps{
+		InstanceActivity: content.ActivityFunc(launchModule.InstanceActiveState),
+	})
+	rootShutdowns = append(rootShutdowns, contentService.ServiceShutdown)
+
+	// ===== 按改造前的注册顺序追加服务 =====
+	// 1) P1-04：设置服务
+	in.Services = append(in.Services, settingsModule.WailsService())
+	// 2) P2-01：启动服务（模块实例已装配完成）
+	in.Services = append(in.Services, launch.NewWailsService(launchModule))
+	// 3) 版本服务
+	in.Services = append(in.Services, version.NewWailsService(versionService))
+	// 4) 下载服务
+	in.Services = append(in.Services, downloadModule.WailsService())
+	// 5) 运行时服务
+	in.Services = append(in.Services, runtime.NewWailsService(runtimeService))
+	// 6) 账号 SPI 首期服务
+	in = RegisterAccountService(in)
+	// 7) 加载器服务
+	in.Services = append(in.Services, loader.NewWailsService(sourceSelector))
+	// 8) 内容服务
+	in.Services = append(in.Services, application.NewService(contentService))
+	// 9) 实例服务
+	in.Services = append(in.Services, application.NewService(instanceService))
+	rootShutdowns = append(rootShutdowns, func() { _ = instanceService.ServiceShutdown() })
 
 	return application.Options{
 		// 应用名与描述沿用 P0 文案，不随阶段变化。
@@ -278,6 +205,51 @@ func Options(in Bootstrap) application.Options {
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
+	}
+}
+
+// artifactDataRoot 把 artifact.DataRoot 适配成版本模块的数据根解析函数。
+//
+// 必须显式判空后返回 nil：artifact.DataRoot 返回的是 *artifact.Error，
+// 直接 `return "", err` 会把「typed nil」装进 error 接口变成非 nil，
+// 让调用方误以为数据根解析失败。
+func artifactDataRoot() (string, error) {
+	root, err := artifact.DataRoot()
+	if err != nil {
+		return "", err
+	}
+	return root, nil
+}
+
+// resolveInstallJava 解析加载器安装器使用的 Java 路径（由组合根注入给实例模块）。
+//
+// 与启动使用同一优先级：实例运行时 → 实例路径 → 全局路径 → 按 MC 版本要求自动匹配。
+// 安装器对 Java 版本同样敏感，Java 16 可由更高的兼容版本运行安装器；游戏启动仍
+// 由 launch 按版本声明单独严格匹配。
+func resolveInstallJava(runtimes *runtime.Service) instance.InstallJavaResolver {
+	return func(customPath, customRuntimeID, mcVersion string) (string, error) {
+		if customRuntimeID != "" {
+			return runtimes.ResolveRuntimeExecutable(customRuntimeID)
+		}
+		if customPath != "" {
+			return customPath, nil
+		}
+		if globalPath := settings.StringSetting(settings.KeyLaunchJavaPath, ""); globalPath != "" {
+			return globalPath, nil
+		}
+		// 没有显式配置时按版本要求自动匹配：安装器对 Java 版本同样敏感。
+		if major := launch.RequiredJavaMajorForVersion(mcVersion); major > 0 {
+			if path, majorErr := runtimes.ResolveRuntimeExecutableForInstaller(major); majorErr == nil {
+				return path, nil
+			}
+			// 除 Java 16 会优先使用兼容的更高版本外，其它要求仍严格匹配；
+			// 不允许低于要求的大版本，以免掩盖 processor 的版本要求。
+			if major == 16 {
+				return "", fmt.Errorf("该版本需要 Java 16 或更高的兼容运行时，请先安装 Java 16 或 Java 17")
+			}
+			return "", fmt.Errorf("该版本需要 Java %d 才能运行加载器安装器，请先安装或指定 Java %d", major, major)
+		}
+		return runtimes.ResolveSelectedRuntimeExecutable()
 	}
 }
 
@@ -324,21 +296,23 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 		return
 	}
 
-	// P2-01：先绑定 launch 服务的应用实例，供 `PickJavaExecutable` 使用对话框。
-	// 该绑定必须在应用创建之后完成；放在本函数内可以复用既有的启动时机，
-	// 无需改动 main.go 的装配顺序。
-	launch.BindAppToLaunchService(wailsApp)
-
-	// P2-06：把事件发射器绑定给启动管理器，使状态变更能推送到前端。
-	// 使用 launch 包自己的发射器：生命周期的关联 ID 语义与日志/设置各自独立。
-	launch.BindSupervisorEmitter(launch.NewSupervisorEmitter(wailsApp))
+	// P2-01/W2-7：绑定启动模块到应用实例（原 launch.BindAppToLaunchService /
+	// launch.BindSupervisorEmitter 包级注入已移除，绑定动作统一由组合根执行）。
+	if rootLaunchModule != nil {
+		rootLaunchModule.BindApp(wailsApp)
+		// P2-06：把事件发射器绑定给启动管理器，使状态变更能推送到前端。
+		// 使用 launch 包自己的发射器：生命周期的关联 ID 语义与日志/设置各自独立。
+		rootLaunchModule.BindEmitter(launch.NewSupervisorEmitter(wailsApp))
+	}
 
 	// 清理上次运行遗留的运行时租约。
 	//
 	// 启动器崩溃或系统重启后，磁盘上的租约不会被主动清除；残留的租约会让
 	// 对应版本永远呈现「正在使用」，阻止删除与重建。必须在允许用户操作之前
 	// 完成一次恢复。
-	launch.RecoverRunLeases()
+	if rootLaunchModule != nil {
+		rootLaunchModule.RecoverRunLeases()
+	}
 
 	// 处理上次未完成的核心重建事务。
 	//
@@ -355,7 +329,9 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	//
 	// 重建耗时以分钟计，没有进度事件前端只能显示一个不动的「重建中」。
 	// 绑定失败不影响重建本身，只是界面拿不到中间进度。
-	instance.BindCoreRebuildEmitterToApp(wailsApp)
+	if rootInstanceEmitter != nil {
+		rootInstanceEmitter.BindApp(wailsApp)
+	}
 
 	// 设置服务的发射器：`settings.changed.v1` 必须绑定应用实例才能推送。
 	//
@@ -363,7 +339,9 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	// 「发射器尚未绑定应用实例，事件 "settings.changed.v1" 未发送」：
 	// 落盘本身是成功的，只是变更通知送不到前端，界面要靠保存后的手动
 	// refreshSnapshot 兜底，事件通道形同虚设。
-	settings.BindEmitterToApp(wailsApp)
+	if rootSettingsModule != nil {
+		rootSettingsModule.BindApp(wailsApp)
+	}
 
 	// P2-06：注册应用退出钩子，确保关闭应用时不会留下孤儿游戏进程。
 	//
@@ -392,16 +370,46 @@ func RegisterStartupEvents(wailsApp *application.App, onReady func()) {
 	})
 }
 
+// rootLaunchModule 是组合根构造的启动模块实例（供启动钩子绑定应用与窗口行为）。
+//
+// 与 rootShutdowns 一样只在进程装配阶段写入一次。
+var rootLaunchModule *launch.Module
+
+// AttachLaunchWindow 把主窗口交给启动模块：游戏进入 running 后按设置决定是否最小化启动器。
+//
+// 主窗口在 application.New 之后才创建，因此启动后的窗口行为由本函数在组合根接线
+// （原 main.go 中的 launch.Configure(PostLaunch) 已上移）。
+func AttachLaunchWindow(window *application.WebviewWindow) {
+	if rootLaunchModule == nil {
+		return
+	}
+	rootLaunchModule.AttachPostLaunch(func() {
+		if settings.BoolSetting(settings.KeyLaunchCloseOnLaunch, false) && window != nil {
+			window.Minimise()
+		}
+	})
+}
+
+// rootSettingsModule 与 rootInstanceEmitter 是组合根构造、待应用实例就绪后绑定的部件。
+var (
+	rootSettingsModule  *settings.Module
+	rootInstanceEmitter *events.Emitter
+)
+
+// rootShutdowns 是组合根在装配时登记的模块实例关闭钩子。
+//
+// 组合根在进程内只装配一次：Options 写入、应用退出时读取，因此不需要加锁。
+// 这里登记的是具体模块实例的方法（如 content 模块的 *Service.ServiceShutdown），
+// 而不是包级单例的关闭函数。
+var rootShutdowns []func()
+
 // shutdownApplicationServices 并行停止启动器持有的后台工作并等待退出：
 // 游戏进程、实例安装 worker、内容任务、下载队列全部取消，避免关窗后残留
 // 进程/连接/文件句柄。等待有硬上限，防止异常 goroutine 永久阻塞退出。
 func shutdownApplicationServices(timeout time.Duration) {
-	shutdowns := []func(){
-		launch.ShutdownActiveLaunch,
-		instance.ShutdownDefaultInstanceService,
-		content.ShutdownDefaultContentService,
-		download.ShutdownDownloadQueue,
-	}
+	// 模块实例（content/download/instance/launch 等）的关闭钩子由 Options 装配时登记到
+	// rootShutdowns，这里不再保留包级关闭函数。
+	shutdowns := append([]func(){}, rootShutdowns...)
 	done := make(chan struct{})
 	go func() {
 		var wg sync.WaitGroup

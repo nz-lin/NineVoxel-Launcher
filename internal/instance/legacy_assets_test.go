@@ -15,7 +15,7 @@ import (
 )
 
 type legacyAssetFixture struct {
-	service      *InstanceService
+	service      *instanceBackend
 	item         Instance
 	indexID      string
 	logicalPaths []string

@@ -30,12 +30,12 @@ func patchesRel(instanceID string) string {
 }
 
 // nativesDir 返回实例 natives 目录的绝对路径。
-func (s *InstanceService) nativesDir(instanceID string) (string, error) {
+func (s *instanceBackend) nativesDir(instanceID string) (string, error) {
 	return managedPath(s.root, nativesRel(instanceID))
 }
 
 // patchDir 返回实例补丁目录的绝对路径。
-func (s *InstanceService) patchDir(instanceID string) (string, error) {
+func (s *instanceBackend) patchDir(instanceID string) (string, error) {
 	return managedPath(s.root, patchesRel(instanceID))
 }
 
@@ -43,7 +43,7 @@ func (s *InstanceService) patchDir(instanceID string) (string, error) {
 //
 // 只做目录列举：natives 不在核心清单里，单个文件是否完整由重新解压保证，
 // 不做逐文件哈希。
-func (s *InstanceService) nativesReady(instanceID string) bool {
+func (s *instanceBackend) nativesReady(instanceID string) bool {
 	absolute, err := s.nativesDir(instanceID)
 	if err != nil {
 		return false
@@ -60,7 +60,7 @@ func (s *InstanceService) nativesReady(instanceID string) bool {
 // 读取版本 JSON（含继承链）而不是核心清单：natives 自 schema v2 起不在清单里，
 // 清单无法回答这个问题。元数据不可读时返回 false——修复会退化为只看清单，
 // 不会因此误报「需要重装」。
-func (s *InstanceService) versionDeclaresNatives(versionID string) bool {
+func (s *instanceBackend) versionDeclaresNatives(versionID string) bool {
 	if strings.TrimSpace(versionID) == "" || s.root == "" {
 		return false
 	}

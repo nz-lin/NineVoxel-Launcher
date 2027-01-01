@@ -38,23 +38,23 @@ func TestRequiredJavaMajorOldVersionUsesBaseVersion(t *testing.T) {
 	restore := replaceLaunchResolvers(t)
 	defer restore()
 
-	requiredJavaMajorFor = func(string) int { return 0 }
+	testSvc.requiredJavaMajorFor = func(string) int { return 0 }
 
-	if got := requiredJavaMajorForConfig(InstanceLaunchConfig{
+	if got := testSvc.requiredJavaMajorForConfig(InstanceLaunchConfig{
 		MCVersion:     "1.7.10-forge-10.13.4.1614-1.7.10",
 		BaseMCVersion: "1.7.10",
 	}, "1.7.10-forge-10.13.4.1614-1.7.10"); got != 8 {
 		t.Fatalf("1.7.10 加载器实例应回退到 Java 8，实际 %d", got)
 	}
-	if got := requiredJavaMajorForConfig(InstanceLaunchConfig{
+	if got := testSvc.requiredJavaMajorForConfig(InstanceLaunchConfig{
 		MCVersion:     "1.20.1-fabric-0.15.0",
 		BaseMCVersion: "1.20.1",
 	}, "1.20.1-fabric-0.15.0"); got != 0 {
 		t.Fatalf("1.20.1 没有元数据声明时不应猜测 Java 基线，实际 %d", got)
 	}
 
-	requiredJavaMajorFor = func(string) int { return 17 }
-	if got := requiredJavaMajorForConfig(InstanceLaunchConfig{
+	testSvc.requiredJavaMajorFor = func(string) int { return 17 }
+	if got := testSvc.requiredJavaMajorForConfig(InstanceLaunchConfig{
 		MCVersion:     "1.16.5-forge-36.2.39",
 		BaseMCVersion: "1.16.5",
 	}, "1.16.5-forge-36.2.39"); got != 17 {
@@ -76,18 +76,18 @@ func TestOldForgeReadinessRequestsJava8(t *testing.T) {
 		Installed:     true,
 	})
 	stubGlobalJava("")
-	requiredJavaMajorFor = func(string) int { return 0 }
+	testSvc.requiredJavaMajorFor = func(string) int { return 0 }
 	var asked int
-	resolveJavaForMajor = func(major int) (string, error) {
+	testSvc.resolveJavaForMajor = func(major int) (string, error) {
 		asked = major
 		return "", errors.New("未安装 Java 8")
 	}
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		t.Fatal("旧版要求 Java 8 时不应回退到已选的 Java 25")
 		return "/runtimes/java-25/bin/java", nil
 	}
 
-	readiness, appErr := ResolveInstanceJavaReadiness("inst-test")
+	readiness, appErr := testSvc.ResolveInstanceJavaReadiness("inst-test")
 	if appErr != nil {
 		t.Fatalf("就绪检查失败：%v", appErr)
 	}
@@ -102,7 +102,7 @@ func TestOldForgeReadinessRequestsJava8(t *testing.T) {
 	}
 
 	// 真实启动解析必须与预检一致：无 Java 8 时也应以 Java 8 为要求阻止启动。
-	if _, startErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"}); startErr == nil {
+	if _, startErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"}); startErr == nil {
 		t.Fatal("缺少 Java 8 时应阻止启动")
 	} else if !strings.Contains(startErr.Message, "Java 8") {
 		t.Fatalf("启动错误应说明缺少 Java 8，实际 %q", startErr.Message)
@@ -123,19 +123,19 @@ func TestOldForgeAutoMatchesInstalledJava8(t *testing.T) {
 		Installed:     true,
 	})
 	stubGlobalJava("")
-	requiredJavaMajorFor = func(string) int { return 0 }
-	resolveJavaForMajor = func(major int) (string, error) {
+	testSvc.requiredJavaMajorFor = func(string) int { return 0 }
+	testSvc.resolveJavaForMajor = func(major int) (string, error) {
 		if major != 8 {
 			return "", errors.New("只安装了 Java 8")
 		}
 		return "/runtimes/java-8/bin/java", nil
 	}
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		t.Fatal("自动匹配 Java 8 成功后不应回退到已选运行时")
 		return "", nil
 	}
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr != nil {
 		t.Fatalf("解析启动请求失败：%v", appErr)
 	}

@@ -26,7 +26,7 @@ type JavaReadinessRequest struct {
 // 返回 Ready=false 时界面应弹出「安装或指定 Java」的对话框，并用
 // RequiredJavaMajor 预选要下载的大版本。它不是错误：缺 Java 是可预期的、
 // 用户可自行解决的状态。
-func (s *InstanceService) CheckLaunchJava(req JavaReadinessRequest) (launch.JavaReadiness, error) {
+func (s *instanceBackend) CheckLaunchJava(req JavaReadinessRequest) (launch.JavaReadiness, error) {
 	s.mu.Lock()
 	closed := s.closed
 	s.mu.Unlock()
@@ -34,7 +34,10 @@ func (s *InstanceService) CheckLaunchJava(req JavaReadinessRequest) (launch.Java
 		return launch.JavaReadiness{}, errors.New("实例服务已关闭")
 	}
 	// 只读解析器直接检查实例清单，避免为 Java 预检初始化 SQLite 或触发列表核验。
-	readiness, launchErr := launch.ResolveInstanceJavaReadiness(req.InstanceID)
+	if s.javaReadiness == nil {
+		return launch.JavaReadiness{}, errors.New("启动模块尚未接入，无法检查 Java 可用性")
+	}
+	readiness, launchErr := s.javaReadiness(req.InstanceID)
 	if launchErr != nil {
 		return launch.JavaReadiness{}, launchErr
 	}

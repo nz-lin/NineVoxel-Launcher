@@ -136,10 +136,10 @@ type HTTPTransportOptions struct {
 	// RoundTripper 为可替换的传输层，通常用于测试注入假实现（不联网）。
 	RoundTripper http.RoundTripper
 
-	// Registry 为来源注册表；nil 时动态读取共享选择器。
+	// Registry 为来源注册表；nil 时按 Selector 构造。
 	Registry *SourceRegistry
 
-	// Selector 为共享选择器；nil 时使用 Registry 携带的选择器或默认选择器。
+	// Selector 为共享选择器（组合根注入）；nil 时使用 Registry 携带的选择器。
 	Selector *source.Selector
 
 	// Sink 为 staging 写入接缝；nil 时传输直接返回「暂存尚未接入」的明确失败。
@@ -192,13 +192,19 @@ type HTTPTransport struct {
 
 // NewHTTPTransport 构造传输层实现。
 func NewHTTPTransport(opts HTTPTransportOptions) *HTTPTransport {
+	selector := opts.Selector
+	if selector == nil && opts.Registry != nil {
+		selector = opts.Registry.Selector()
+	}
+	if selector == nil {
+		// 未注入选择器时（仅单测直接构造传输层）使用固定仅官方选择器，行为确定。
+		selector = source.NewSelector(source.SelectorOptions{
+			ModeProvider: func() source.Mode { return source.ModeOfficial },
+		})
+	}
 	registry := opts.Registry
 	if registry == nil {
-		registry = NewSourceRegistryFromProvider()
-	}
-	selector := opts.Selector
-	if selector == nil {
-		selector = registry.Selector()
+		registry = NewSourceRegistryFromSelector(selector)
 	}
 	autoHeaderTimeout := opts.AutoHeaderTimeout
 	if autoHeaderTimeout == 0 {

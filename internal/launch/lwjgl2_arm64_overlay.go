@@ -6,18 +6,14 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
+	"example.com/ninevoxel/launcher/internal/lwjgl2arm64"
+	"example.com/ninevoxel/launcher/internal/settings"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"time"
-
-	"example.com/ninevoxel/launcher/internal/httpclient"
-	"example.com/ninevoxel/launcher/internal/lwjgl2arm64"
-	"example.com/ninevoxel/launcher/internal/settings"
 )
 
 const (
@@ -35,19 +31,8 @@ type lwjgl2Arm64OverlayContext struct {
 	NativesDir string
 }
 
-var (
-	// overlayPrepareMu 串行化叠加层准备，避免连续点击启动或多个实例并发首次启动时重复下载/解压。
-	overlayPrepareMu sync.Mutex
-
-	overlayHTTPClient = httpclient.New(httpclient.Options{Timeout: 180 * time.Second})
-
-	// fetchOverlayArtifact 是可测试接缝：测试替换为本地构造字节流，无需真实外网。
-	fetchOverlayArtifact  = downloadOverlayArtifactHTTP
-	lwjgl2OverlayDataRoot = resolveResourceRoot
-)
-
 // resolveLWJGL2Arm64Mode 解析实例模式与全局模式，返回归一化后的 auto / on / off。
-func resolveLWJGL2Arm64Mode(instanceMode string) string {
+func (s *Module) resolveLWJGL2Arm64Mode(instanceMode string) string {
 	switch instanceMode {
 	case string(LWJGL2Arm64ForceOn):
 		return string(LWJGL2Arm64ForceOn)
@@ -56,7 +41,7 @@ func resolveLWJGL2Arm64Mode(instanceMode string) string {
 	case string(LWJGL2Arm64Auto):
 		return string(LWJGL2Arm64Auto)
 	}
-	switch strings.TrimSpace(launchSettingString(settings.KeyLaunchLWJGL2Arm64Mode, string(LWJGL2Arm64Auto))) {
+	switch strings.TrimSpace(s.launchSettingString(settings.KeyLaunchLWJGL2Arm64Mode, string(LWJGL2Arm64Auto))) {
 	case string(LWJGL2Arm64Off):
 		return string(LWJGL2Arm64Off)
 	case string(LWJGL2Arm64ForceOn):
@@ -70,12 +55,12 @@ func resolveLWJGL2Arm64Mode(instanceMode string) string {
 //
 // 返回 nil 表示本次启动不启用叠加层（off、非 macOS、非 LWJGL2、auto 且目标 Java 非 arm64）。
 // 不修改实例 core、官方清单或 .minecraft/natives；返回 nil 时不写任何文件、不发起网络请求。
-func prepareLWJGL2Arm64Overlay(
+func (s *Module) prepareLWJGL2Arm64Overlay(
 	ctx context.Context,
 	instanceMode, javaPath string,
 	libraries []libraryJSON,
 ) (*lwjgl2Arm64OverlayContext, *Error) {
-	mode := resolveLWJGL2Arm64Mode(instanceMode)
+	mode := s.resolveLWJGL2Arm64Mode(instanceMode)
 	if mode == string(LWJGL2Arm64Off) || !lwjgl2arm64.Enabled() {
 		return nil, nil
 	}
@@ -111,18 +96,18 @@ func prepareLWJGL2Arm64Overlay(
 		return nil, nil
 	}
 
-	dataRoot, rootErr := lwjgl2OverlayDataRoot()
+	dataRoot, rootErr := s.lwjgl2OverlayDataRoot()
 	if rootErr != nil {
 		return nil, rootErr
 	}
 	rootDir := filepath.Join(dataRoot, lwjgl2Arm64OverlayDirName, lwjgl2Arm64OverlayRevision)
 	nativesDir := filepath.Join(rootDir, "natives")
 
-	overlayPrepareMu.Lock()
-	defer overlayPrepareMu.Unlock()
+	s.overlayPrepareMu.Lock()
+	defer s.overlayPrepareMu.Unlock()
 
 	if !lwjgl2Arm64OverlayReady(rootDir, nativesDir) {
-		if err := ensureLWJGL2Arm64OverlayFiles(ctx, rootDir, nativesDir); err != nil {
+		if err := s.ensureLWJGL2Arm64OverlayFiles(ctx, rootDir, nativesDir); err != nil {
 			return nil, newInputError(ErrorCodeLaunchRequest, "准备旧版 LWJGL2 ARM 适配库失败："+err.Error())
 		}
 	}
@@ -181,7 +166,7 @@ func lwjgl2Arm64ExpectedFiles() []string {
 	return out
 }
 
-func ensureLWJGL2Arm64OverlayFiles(ctx context.Context, rootDir, nativesDir string) error {
+func (s *Module) ensureLWJGL2Arm64OverlayFiles(ctx context.Context, rootDir, nativesDir string) error {
 	specs := lwjgl2arm64.Specs()
 	archivePaths := make(map[string]string, 2)
 
@@ -192,13 +177,13 @@ func ensureLWJGL2Arm64OverlayFiles(ctx context.Context, rootDir, nativesDir stri
 		}
 		if spec.Artifact != nil {
 			target := filepath.Join(rootDir, "libraries", filepath.FromSlash(spec.Artifact.Path))
-			if err := ensureOverlayArtifactFile(ctx, spec.Artifact, target); err != nil {
+			if err := s.ensureOverlayArtifactFile(ctx, spec.Artifact, target); err != nil {
 				return err
 			}
 		}
 		if spec.NativeDownload != nil {
 			target := filepath.Join(rootDir, "archives", filepath.Base(filepath.FromSlash(spec.NativeDownload.Path)))
-			if err := ensureOverlayArtifactFile(ctx, spec.NativeDownload, target); err != nil {
+			if err := s.ensureOverlayArtifactFile(ctx, spec.NativeDownload, target); err != nil {
 				return err
 			}
 			archivePaths[spec.ClassifierKey] = target
@@ -249,19 +234,19 @@ func ensureLWJGL2Arm64OverlayFiles(ctx context.Context, rootDir, nativesDir stri
 	return writeOverlayFileAtomic(filepath.Join(rootDir, lwjgl2Arm64OverlayReadyFile), []byte(lwjgl2Arm64SpecDigest()))
 }
 
-func ensureOverlayArtifactFile(ctx context.Context, item *lwjgl2arm64.Download, target string) error {
+func (s *Module) ensureOverlayArtifactFile(ctx context.Context, item *lwjgl2arm64.Download, target string) error {
 	if nonEmptyRegularFile(target) && fileSHA1Matches(target, item.SHA1, item.Size) {
 		return nil
 	}
-	return fetchOverlayArtifact(ctx, item, target)
+	return s.fetchOverlayArtifact(ctx, item, target)
 }
 
-func downloadOverlayArtifactHTTP(ctx context.Context, item *lwjgl2arm64.Download, target string) error {
+func (s *Module) downloadOverlayArtifactHTTP(ctx context.Context, item *lwjgl2arm64.Download, target string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, item.URL, nil)
 	if err != nil {
 		return err
 	}
-	resp, err := overlayHTTPClient.Do(req)
+	resp, err := s.overlayHTTPClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("下载失败：%w", err)
 	}

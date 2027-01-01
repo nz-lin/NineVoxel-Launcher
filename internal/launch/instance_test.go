@@ -33,7 +33,7 @@ func TestResolveStartLaunchRequestUsesInstanceConfiguration(t *testing.T) {
 	restore := replaceLaunchResolvers(t)
 	defer restore()
 
-	resolveInstanceLaunchConfig = func(id string) (InstanceLaunchConfig, error) {
+	testSvc.resolveInstanceLaunchConfig = func(id string) (InstanceLaunchConfig, error) {
 		if id != "inst-test" {
 			t.Fatalf("实例 id = %q", id)
 		}
@@ -49,14 +49,14 @@ func TestResolveStartLaunchRequestUsesInstanceConfiguration(t *testing.T) {
 			Installed:           true,
 		}, nil
 	}
-	resolveJavaRuntimeByID = func(id string) (string, error) {
+	testSvc.resolveJavaRuntimeByID = func(id string) (string, error) {
 		if id != "runtime-test" {
 			t.Fatalf("runtime id = %q", id)
 		}
 		return `C:\runtimes\test\bin\java.exe`, nil
 	}
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{
 		InstanceID:        "inst-test",
 		JavaPath:          `C:\ignored\java.exe`,
 		GameDirectory:     `C:\ignored`,
@@ -91,7 +91,7 @@ func TestResolveStartLaunchRequestFallsBackToGlobalJava(t *testing.T) {
 	restore := replaceLaunchResolvers(t)
 	defer restore()
 
-	launchSettingString = func(key, fallback string) string {
+	testSvc.launchSettingString = func(key, fallback string) string {
 		switch key {
 		case "launch.javaPath":
 			return `C:\global\bin\java.exe`
@@ -99,9 +99,9 @@ func TestResolveStartLaunchRequestFallsBackToGlobalJava(t *testing.T) {
 			return fallback
 		}
 	}
-	launchSettingInt = func(key string, fallback int) int { return 8192 }
+	testSvc.launchSettingInt = func(key string, fallback int) int { return 8192 }
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{
 		GameDirectory: `C:\game`,
 		VersionID:     "1.20.1",
 	})
@@ -117,11 +117,11 @@ func TestResolveStartLaunchRequestRejectsUninstalledInstance(t *testing.T) {
 	restore := replaceLaunchResolvers(t)
 	defer restore()
 
-	resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) {
+	testSvc.resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) {
 		return InstanceLaunchConfig{Installed: false}, nil
 	}
 
-	_, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	_, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr == nil || appErr.Code != ErrorCodeLaunchRequest {
 		t.Fatalf("期望 LAUNCH_REQUEST_001，实际 %#v", appErr)
 	}
@@ -131,12 +131,12 @@ func TestResolveStartLaunchRequestReportsMissingJava(t *testing.T) {
 	restore := replaceLaunchResolvers(t)
 	defer restore()
 
-	launchSettingString = func(string, string) string { return "" }
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.launchSettingString = func(string, string) string { return "" }
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		return "", errors.New("没有 Java")
 	}
 
-	_, appErr := resolveStartLaunchRequest(StartLaunchRequest{
+	_, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{
 		GameDirectory: `C:\game`,
 		VersionID:     "1.20.1",
 	})
@@ -147,25 +147,25 @@ func TestResolveStartLaunchRequestReportsMissingJava(t *testing.T) {
 
 func replaceLaunchResolvers(t *testing.T) func() {
 	t.Helper()
-	oldInstance := resolveInstanceLaunchConfig
-	oldSelected := resolveSelectedJavaRuntime
-	oldRuntime := resolveJavaRuntimeByID
-	oldMajor := resolveJavaForMajor
-	oldRequired := requiredJavaMajorFor
-	oldRequiredCore := requiredJavaMajorForCore
-	oldString := launchSettingString
-	oldInt := launchSettingInt
-	oldBool := launchSettingBool
+	oldInstance := testSvc.resolveInstanceLaunchConfig
+	oldSelected := testSvc.resolveSelectedJavaRuntime
+	oldRuntime := testSvc.resolveJavaRuntimeByID
+	oldMajor := testSvc.resolveJavaForMajor
+	oldRequired := testSvc.requiredJavaMajorFor
+	oldRequiredCore := testSvc.requiredJavaMajorForCore
+	oldString := testSvc.launchSettingString
+	oldInt := testSvc.launchSettingInt
+	oldBool := testSvc.launchSettingBool
 	return func() {
-		resolveInstanceLaunchConfig = oldInstance
-		resolveSelectedJavaRuntime = oldSelected
-		resolveJavaRuntimeByID = oldRuntime
-		resolveJavaForMajor = oldMajor
-		requiredJavaMajorFor = oldRequired
-		requiredJavaMajorForCore = oldRequiredCore
-		launchSettingString = oldString
-		launchSettingInt = oldInt
-		launchSettingBool = oldBool
+		testSvc.resolveInstanceLaunchConfig = oldInstance
+		testSvc.resolveSelectedJavaRuntime = oldSelected
+		testSvc.resolveJavaRuntimeByID = oldRuntime
+		testSvc.resolveJavaForMajor = oldMajor
+		testSvc.requiredJavaMajorFor = oldRequired
+		testSvc.requiredJavaMajorForCore = oldRequiredCore
+		testSvc.launchSettingString = oldString
+		testSvc.launchSettingInt = oldInt
+		testSvc.launchSettingBool = oldBool
 	}
 }
 
@@ -174,7 +174,7 @@ func replaceLaunchResolvers(t *testing.T) func() {
 func TestResolveStartLaunchRequestAppliesPersistedLaunchSettings(t *testing.T) {
 	restore := replaceLaunchResolvers(t)
 	defer restore()
-	launchSettingString = func(key, fallback string) string {
+	testSvc.launchSettingString = func(key, fallback string) string {
 		switch key {
 		case settings.KeyLaunchJVMPreset:
 			return "aikar"
@@ -184,7 +184,7 @@ func TestResolveStartLaunchRequestAppliesPersistedLaunchSettings(t *testing.T) {
 			return fallback
 		}
 	}
-	launchSettingInt = func(key string, fallback int) int {
+	testSvc.launchSettingInt = func(key string, fallback int) int {
 		switch key {
 		case settings.KeyLaunchMinMemoryMb:
 			return 4096
@@ -196,13 +196,13 @@ func TestResolveStartLaunchRequestAppliesPersistedLaunchSettings(t *testing.T) {
 			return fallback
 		}
 	}
-	launchSettingBool = func(key string, fallback bool) bool {
+	testSvc.launchSettingBool = func(key string, fallback bool) bool {
 		if key == settings.KeyLaunchFullscreen {
 			return true
 		}
 		return fallback
 	}
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{
 		GameDirectory: `C:\game`,
 		VersionID:     "1.20.1",
 		MemoryMB:      1024,

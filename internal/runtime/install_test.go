@@ -5,9 +5,9 @@ package runtime
 // 测试约束（卡面第 11 条 + 派单硬约束）：
 //   - 不访问任何真实网络：`runtimeDocumentFetcher` 与 `runtimeTransferFactory` 全部替换为
 //     本地实现，manifest 与归档内容都由测试构造；
-//   - 不启动任何真实 Java 进程：`runtimeLocalProbeList` 替换为空实现；
+//   - 不启动任何真实 Java 进程：`svc.localProbeList` 替换为空实现；
 //   - 不写用户目录：数据根与数据库路径都指向 `t.TempDir()`；
-//   - 不产生真实事件：`runtimeProgressSink` 替换为记录器。
+//   - 不产生真实事件：`svc.progressSink` 替换为记录器。
 
 import (
 	"archive/tar"
@@ -28,6 +28,7 @@ import (
 	"example.com/ninevoxel/launcher/internal/artifact"
 	"example.com/ninevoxel/launcher/internal/database"
 	"example.com/ninevoxel/launcher/internal/download"
+	"example.com/ninevoxel/launcher/internal/source"
 )
 
 // runtimeTestComponent 是测试使用的官方组件名。
@@ -72,7 +73,7 @@ type runtimeInstallFixture struct {
 	oldDataRoot     func() (string, *AppError)
 	oldDBProvider   func(context.Context) (*sql.DB, error)
 	oldFetcher      runtimeDocumentFetcherFunc
-	oldTransfer     func(stagingRoot string) download.TransferFunc
+	oldTransfer     func(stagingRoot string, selector *source.Selector) download.TransferFunc
 	oldProgressSink func(taskID, state string, progress float64, errorCode string)
 	oldProbeList    func() (RuntimeList, *AppError)
 }
@@ -109,8 +110,8 @@ func newRuntimeInstallFixture(t *testing.T, files map[string]fakeRuntimeFile) *r
 		oldDBProvider:   runtimeDatabaseProvider,
 		oldFetcher:      runtimeDocumentFetcher,
 		oldTransfer:     runtimeTransferFactory,
-		oldProgressSink: runtimeProgressSink,
-		oldProbeList:    runtimeLocalProbeList,
+		oldProgressSink: svc.progressSink,
+		oldProbeList:    svc.localProbeList,
 	}
 
 	fixture.docPayload = buildComponentManifestPayload(t, files)
@@ -128,7 +129,7 @@ func newRuntimeInstallFixture(t *testing.T, files map[string]fakeRuntimeFile) *r
 		}
 		return db, nil
 	}
-	runtimeDocumentFetcher = func(_ context.Context, rawURL string, _ int) ([]byte, *AppError) {
+	runtimeDocumentFetcher = func(_ context.Context, rawURL string, _ int, _ *source.Selector) ([]byte, *AppError) {
 		switch rawURL {
 		case runtimeAllManifestURL:
 			return fixture.allPayload, nil
@@ -138,10 +139,10 @@ func newRuntimeInstallFixture(t *testing.T, files map[string]fakeRuntimeFile) *r
 			return nil, newInputError(ErrorCodeRuntimeInstall, "测试未准备该地址："+rawURL)
 		}
 	}
-	runtimeTransferFactory = func(stagingRoot string) download.TransferFunc {
+	runtimeTransferFactory = func(stagingRoot string, _ *source.Selector) download.TransferFunc {
 		return fixture.transfer(stagingRoot)
 	}
-	runtimeProgressSink = func(taskID, state string, progress float64, errorCode string) {
+	svc.progressSink = func(taskID, state string, progress float64, errorCode string) {
 		fixture.events = append(fixture.events, recordedRuntimeEvent{
 			TaskID:    taskID,
 			State:     state,
@@ -149,7 +150,7 @@ func newRuntimeInstallFixture(t *testing.T, files map[string]fakeRuntimeFile) *r
 			ErrorCode: errorCode,
 		})
 	}
-	runtimeLocalProbeList = func() (RuntimeList, *AppError) {
+	svc.localProbeList = func() (RuntimeList, *AppError) {
 		return RuntimeList{Items: []RuntimeSummary{}}, nil
 	}
 
@@ -160,14 +161,14 @@ func newRuntimeInstallFixture(t *testing.T, files map[string]fakeRuntimeFile) *r
 		runtimeDatabaseProvider = fixture.oldDBProvider
 		runtimeDocumentFetcher = fixture.oldFetcher
 		runtimeTransferFactory = fixture.oldTransfer
-		runtimeProgressSink = fixture.oldProgressSink
-		runtimeLocalProbeList = fixture.oldProbeList
-		if runtimeDB != nil {
-			_ = runtimeDB.Close()
+		svc.progressSink = fixture.oldProgressSink
+		svc.localProbeList = fixture.oldProbeList
+		if svc.db != nil {
+			_ = svc.db.Close()
 		}
-		runtimeDBOnce = sync.Once{}
-		runtimeDB = nil
-		runtimeDBErr = nil
+		svc.dbOnce = sync.Once{}
+		svc.db = nil
+		svc.dbErr = nil
 	})
 
 	return fixture
@@ -221,12 +222,12 @@ func (f *runtimeInstallFixture) eventStates() []string {
 // resetRuntimeDatabaseForTest 丢弃进程内缓存的数据库句柄，让下一个测试重新打开。
 func resetRuntimeDatabaseForTest(t *testing.T) {
 	t.Helper()
-	if runtimeDB != nil {
-		_ = runtimeDB.Close()
+	if svc.db != nil {
+		_ = svc.db.Close()
 	}
-	runtimeDBOnce = sync.Once{}
-	runtimeDB = nil
-	runtimeDBErr = nil
+	svc.dbOnce = sync.Once{}
+	svc.db = nil
+	svc.dbErr = nil
 }
 
 // runtimeComponentManifestURLForTest 返回 all.json 中声明的组件 manifest 地址。
@@ -584,7 +585,7 @@ func formatIndex(value int) string {
 // TestInstallRuntimeRejectsMissingLicense 验证未接受许可时直接拒绝。
 func TestInstallRuntimeRejectsMissingLicense(t *testing.T) {
 	fixture := newRuntimeInstallFixture(t, defaultRuntimeFiles())
-	_, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	_, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: false,
 	})
@@ -605,7 +606,7 @@ func TestInstallRuntimeRejectsMissingLicense(t *testing.T) {
 // TestInstallRuntimeRejectsMissingComponent 验证缺少组件名时拒绝。
 func TestInstallRuntimeRejectsMissingComponent(t *testing.T) {
 	newRuntimeInstallFixture(t, defaultRuntimeFiles())
-	_, appErr := installRuntime(context.Background(), InstallRuntimeRequest{AcceptLicense: true})
+	_, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{AcceptLicense: true})
 	if appErr == nil {
 		t.Fatal("缺少组件名时应失败")
 	}
@@ -618,7 +619,7 @@ func TestInstallRuntimeRejectsMissingComponent(t *testing.T) {
 func TestInstallRuntimeRejectsUnknownComponent(t *testing.T) {
 	fixture := newRuntimeInstallFixture(t, defaultRuntimeFiles())
 	fixture.allPayload = buildAllManifestPayload(t, []byte(`{"files":{}}`), "java-runtime-alpha", runtimeTestVersionName)
-	_, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	_, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	})
@@ -633,7 +634,7 @@ func TestInstallRuntimeRejectsUnknownComponent(t *testing.T) {
 // TestInstallRuntimeSucceeds 验证完整安装流程。
 func TestInstallRuntimeSucceeds(t *testing.T) {
 	fixture := newRuntimeInstallFixture(t, defaultRuntimeFiles())
-	accepted, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	accepted, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	})
@@ -669,7 +670,7 @@ func TestInstallRuntimeSucceeds(t *testing.T) {
 		t.Fatalf("文件内容 = %q", string(content))
 	}
 
-	rows, listErr := installedRuntimeRows(context.Background())
+	rows, listErr := svc.installedRuntimeRows(context.Background())
 	if listErr != nil {
 		t.Fatalf("读取记录失败：%v", listErr)
 	}
@@ -724,7 +725,7 @@ func TestInstallRuntimeSucceeds(t *testing.T) {
 // TestInstallRuntimeIsIdempotent 验证已安装且校验通过时不重装。
 func TestInstallRuntimeIsIdempotent(t *testing.T) {
 	fixture := newRuntimeInstallFixture(t, defaultRuntimeFiles())
-	first, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	first, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	})
@@ -737,7 +738,7 @@ func TestInstallRuntimeIsIdempotent(t *testing.T) {
 	}
 	fixture.events = nil
 
-	second, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	second, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	})
@@ -762,7 +763,7 @@ func TestInstallRuntimeIsIdempotent(t *testing.T) {
 // TestInstallRuntimeQuarantinesCorruptDirectory 验证损坏目录被隔离后重装。
 func TestInstallRuntimeQuarantinesCorruptDirectory(t *testing.T) {
 	fixture := newRuntimeInstallFixture(t, defaultRuntimeFiles())
-	if _, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	if _, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	}); appErr != nil {
@@ -775,7 +776,7 @@ func TestInstallRuntimeQuarantinesCorruptDirectory(t *testing.T) {
 		t.Fatalf("破坏安装目录失败：%v", writeErr)
 	}
 
-	accepted, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	accepted, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	})
@@ -813,7 +814,7 @@ func TestInstallRuntimeCleansStagingOnFailure(t *testing.T) {
 	fixture := newRuntimeInstallFixture(t, defaultRuntimeFiles())
 	fixture.failOnPath = "lib/modules"
 
-	_, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	_, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	})
@@ -828,7 +829,7 @@ func TestInstallRuntimeCleansStagingOnFailure(t *testing.T) {
 	if _, statErr := os.Stat(fixture.finalDir(runtimeID)); statErr == nil {
 		t.Fatal("失败后不应存在安装目录")
 	}
-	rows, listErr := installedRuntimeRows(context.Background())
+	rows, listErr := svc.installedRuntimeRows(context.Background())
 	if listErr != nil {
 		t.Fatalf("读取记录失败：%v", listErr)
 	}
@@ -846,7 +847,7 @@ func TestInstallRuntimeRejectsManifestChecksumMismatch(t *testing.T) {
 	fixture := newRuntimeInstallFixture(t, defaultRuntimeFiles())
 	fixture.allPayload = buildAllManifestPayload(t, []byte(`{"files":{"bin/java":{"type":"file"}}}`), runtimeTestComponent, runtimeTestVersionName)
 
-	_, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	_, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	})
@@ -886,7 +887,7 @@ func TestInstallRuntimeRejectsFileTooLarge(t *testing.T) {
 	fixture.docPayload = payload
 	fixture.allPayload = buildAllManifestPayload(t, payload, runtimeTestComponent, runtimeTestVersionName)
 
-	_, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	_, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	})
@@ -923,7 +924,7 @@ func TestInstallRuntimeRejectsTotalTooLarge(t *testing.T) {
 	fixture.docPayload = payload
 	fixture.allPayload = buildAllManifestPayload(t, payload, runtimeTestComponent, runtimeTestVersionName)
 
-	_, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	_, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	})
@@ -938,14 +939,14 @@ func TestInstallRuntimeRejectsTotalTooLarge(t *testing.T) {
 // TestListRuntimesMergesInstalled 验证列表合并且不触发真实探测。
 func TestListRuntimesMergesInstalled(t *testing.T) {
 	fixture := newRuntimeInstallFixture(t, defaultRuntimeFiles())
-	if _, appErr := installRuntime(context.Background(), InstallRuntimeRequest{
+	if _, appErr := svc.installRuntime(context.Background(), InstallRuntimeRequest{
 		Component:     runtimeTestComponent,
 		AcceptLicense: true,
 	}); appErr != nil {
 		t.Fatalf("安装失败：%v", appErr)
 	}
 
-	list, appErr := listRuntimesWithInstalled()
+	list, appErr := svc.listRuntimesWithInstalled()
 	if appErr != nil {
 		t.Fatalf("列表失败：%v", appErr)
 	}
@@ -976,12 +977,12 @@ func TestSelectRuntimeKeepsSingleSelected(t *testing.T) {
 		{ID: secondID, Kind: SourceDownloaded, Component: "", MajorVersion: 21, FullVersion: "21.0.5", Platform: currentPlatformName(), Arch: currentArch(), Bitness: bitnessValue(currentBitness()), Vendor: VendorOpenJDK, CreatedAtMs: nowMs},
 	} {
 		createRuntimeInstallDir(t, fixture, row.ID)
-		if saveErr := saveRuntime(ctx, row); saveErr != nil {
+		if saveErr := svc.saveRuntime(ctx, row); saveErr != nil {
 			t.Fatalf("写入记录失败：%v", saveErr)
 		}
 	}
 
-	list, appErr := SelectRuntime(SelectRuntimeRequest{RuntimeID: firstID})
+	list, appErr := svc.SelectRuntime(SelectRuntimeRequest{RuntimeID: firstID})
 	if appErr != nil {
 		t.Fatalf("选中失败：%v", appErr)
 	}
@@ -989,10 +990,10 @@ func TestSelectRuntimeKeepsSingleSelected(t *testing.T) {
 		t.Fatalf("选中标识 = %q，期望 %q", list.SelectedRuntimeID, firstID)
 	}
 
-	if _, appErr := SelectRuntime(SelectRuntimeRequest{RuntimeID: secondID}); appErr != nil {
+	if _, appErr := svc.SelectRuntime(SelectRuntimeRequest{RuntimeID: secondID}); appErr != nil {
 		t.Fatalf("二次选中失败：%v", appErr)
 	}
-	rows, listErr := installedRuntimeRows(ctx)
+	rows, listErr := svc.installedRuntimeRows(ctx)
 	if listErr != nil {
 		t.Fatalf("读取记录失败：%v", listErr)
 	}
@@ -1014,12 +1015,12 @@ func TestSelectRuntimeKeepsSingleSelected(t *testing.T) {
 // TestSelectRuntimeRejectsInvalidRequests 验证选择请求的拒绝路径。
 func TestSelectRuntimeRejectsInvalidRequests(t *testing.T) {
 	newRuntimeInstallFixture(t, defaultRuntimeFiles())
-	if _, appErr := SelectRuntime(SelectRuntimeRequest{}); appErr == nil {
+	if _, appErr := svc.SelectRuntime(SelectRuntimeRequest{}); appErr == nil {
 		t.Fatal("空标识应失败")
 	} else if appErr.Code != ErrorCodeRuntimeRequirement {
 		t.Fatalf("错误码 = %s", appErr.Code)
 	}
-	if _, appErr := SelectRuntime(SelectRuntimeRequest{RuntimeID: "missing-runtime"}); appErr == nil {
+	if _, appErr := svc.SelectRuntime(SelectRuntimeRequest{RuntimeID: "missing-runtime"}); appErr == nil {
 		t.Fatal("不存在的标识应失败")
 	} else if appErr.Code != ErrorCodeRuntimeNotFound {
 		t.Fatalf("错误码 = %s", appErr.Code)
@@ -1035,7 +1036,7 @@ func TestSelectRuntimeRejectsIncompatibleUnlessForced(t *testing.T) {
 		incompatibleArch = ArchX64
 	}
 	createRuntimeInstallDir(t, fixture, "local-other-arch-21.0.5")
-	if saveErr := saveRuntime(ctx, runtimeRow{
+	if saveErr := svc.saveRuntime(ctx, runtimeRow{
 		ID:           "local-other-arch-21.0.5",
 		Kind:         SourceDownloaded,
 		MajorVersion: 21,
@@ -1049,12 +1050,12 @@ func TestSelectRuntimeRejectsIncompatibleUnlessForced(t *testing.T) {
 		t.Fatalf("写入记录失败：%v", saveErr)
 	}
 
-	if _, appErr := SelectRuntime(SelectRuntimeRequest{RuntimeID: "local-other-arch-21.0.5"}); appErr == nil {
+	if _, appErr := svc.SelectRuntime(SelectRuntimeRequest{RuntimeID: "local-other-arch-21.0.5"}); appErr == nil {
 		t.Fatal("不兼容且未强制时应失败")
 	} else if appErr.Code != ErrorCodeRuntimeRequirement {
 		t.Fatalf("错误码 = %s", appErr.Code)
 	}
-	list, appErr := SelectRuntime(SelectRuntimeRequest{RuntimeID: "local-other-arch-21.0.5", Force: true})
+	list, appErr := svc.SelectRuntime(SelectRuntimeRequest{RuntimeID: "local-other-arch-21.0.5", Force: true})
 	if appErr != nil {
 		t.Fatalf("强制选中失败：%v", appErr)
 	}

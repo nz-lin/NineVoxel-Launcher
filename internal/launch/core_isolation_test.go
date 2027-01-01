@@ -14,7 +14,7 @@ func TestResolveStartLaunchRequestPropagatesCoreDirectory(t *testing.T) {
 	defer restore()
 
 	const coreDir = `C:\data\instances\inst-test\core`
-	resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) {
+	testSvc.resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) {
 		return InstanceLaunchConfig{
 			GameDirectory:  `C:\data\instances\inst-test\.minecraft`,
 			CoreDirectory:  coreDir,
@@ -26,9 +26,9 @@ func TestResolveStartLaunchRequestPropagatesCoreDirectory(t *testing.T) {
 			Installed:      true,
 		}, nil
 	}
-	resolveSelectedJavaRuntime = func() (string, error) { return `C:\java\bin\java.exe`, nil }
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) { return `C:\java\bin\java.exe`, nil }
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr != nil {
 		t.Fatalf("解析失败：%s", appErr.Message)
 	}
@@ -40,35 +40,35 @@ func TestResolveStartLaunchRequestPropagatesCoreDirectory(t *testing.T) {
 // TestInstanceActiveStateBlocksWritesForNonTerminalStates 验证活动启动的
 // preparing / starting_process / running / stopping 都视为不可写，终态放行。
 func TestInstanceActiveStateBlocksWritesForNonTerminalStates(t *testing.T) {
-	original := globalSupervisor.active
+	original := testSvc.supervisor.active
 	t.Cleanup(func() {
-		globalSupervisor.mu.Lock()
-		globalSupervisor.active = original
-		globalSupervisor.mu.Unlock()
+		testSvc.supervisor.mu.Lock()
+		testSvc.supervisor.active = original
+		testSvc.supervisor.mu.Unlock()
 	})
 	record := &launchRecord{instanceID: "inst-00112233445566778899aabbccddeeff", state: StateRunning}
-	globalSupervisor.mu.Lock()
-	globalSupervisor.active = record
-	globalSupervisor.mu.Unlock()
+	testSvc.supervisor.mu.Lock()
+	testSvc.supervisor.active = record
+	testSvc.supervisor.mu.Unlock()
 
 	for _, state := range []string{StatePreparing, StateBuildingArguments, StateStartingProcess, StateRunning, StateStopping} {
 		record.state = state
-		gotState, active := InstanceActiveState(record.instanceID)
+		gotState, active := testSvc.InstanceActiveState(record.instanceID)
 		if !active || gotState != state {
 			t.Fatalf("状态 %s 应判定活动，实际 (%q,%v)", state, gotState, active)
 		}
 	}
 	for _, state := range []string{StateExited, StateFailed, StateCancelled} {
 		record.state = state
-		if _, active := InstanceActiveState(record.instanceID); active {
+		if _, active := testSvc.InstanceActiveState(record.instanceID); active {
 			t.Fatalf("终态 %s 不应继续阻止写入", state)
 		}
 	}
-	if _, active := InstanceActiveState("inst-ffffffffffffffffffffffffffffffff"); active {
+	if _, active := testSvc.InstanceActiveState("inst-ffffffffffffffffffffffffffffffff"); active {
 		t.Fatal("其他实例不受影响")
 	}
 	record.state = StateRunning
-	if _, active := InstanceActiveState("inst-ffffffffffffffffffffffffffffffff"); active {
+	if _, active := testSvc.InstanceActiveState("inst-ffffffffffffffffffffffffffffffff"); active {
 		t.Fatal("其他实例不应被判定为运行中")
 	}
 }
@@ -77,11 +77,11 @@ func TestInstanceActiveStateBlocksWritesForNonTerminalStates(t *testing.T) {
 // （classpath、assets、版本 JSON、资源索引）都来自实例 core，而不是数据根
 // 下的共享核心目录。
 func TestBuildPlanForLaunchReadsOnlyInstanceCore(t *testing.T) {
-	restore := validateJavaPathForLaunch
-	validateJavaPathForLaunch = func(path string) JavaValidationResult {
+	restore := testSvc.validateJavaPathForLaunch
+	testSvc.validateJavaPathForLaunch = func(path string) JavaValidationResult {
 		return JavaValidationResult{Valid: true, MajorVersion: 21}
 	}
-	t.Cleanup(func() { validateJavaPathForLaunch = restore })
+	t.Cleanup(func() { testSvc.validateJavaPathForLaunch = restore })
 
 	root := t.TempDir()
 	gameDir := filepath.Join(root, "instances", "inst-a", ".minecraft")
@@ -93,7 +93,7 @@ func TestBuildPlanForLaunchReadsOnlyInstanceCore(t *testing.T) {
 	writeLaunchFixture(t, root, "t", "shared-cache-client")
 	writeLaunchFixture(t, coreDir, "t", "instance-core-client")
 
-	plan, appErr := buildPlanForLaunch(StartLaunchRequest{
+	plan, appErr := testSvc.buildPlanForLaunch(StartLaunchRequest{
 		GameDirectory: gameDir,
 		CoreDirectory: coreDir,
 		VersionID:     "t",

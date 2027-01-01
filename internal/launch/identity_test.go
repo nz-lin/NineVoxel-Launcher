@@ -44,10 +44,10 @@ func (f *fakeAccountIdentityResolver) ResolveIdentity(_ context.Context, account
 func setIdentityResolverForTest(t *testing.T, resolver AccountIdentityResolver) {
 	t.Helper()
 
-	previous := currentAccountIdentityResolver()
-	SetAccountIdentityResolver(resolver)
+	previous := testSvc.identityResolver
+	testSvc.identityResolver = resolver
 	t.Cleanup(func() {
-		SetAccountIdentityResolver(previous)
+		testSvc.identityResolver = previous
 	})
 }
 
@@ -105,7 +105,7 @@ func TestIdentityResolveEmptyIDKeepsOfflinePlaceholder(t *testing.T) {
 	resolver := &fakeAccountIdentityResolver{err: errors.New("不应被调用")}
 	setIdentityResolverForTest(t, resolver)
 
-	identity, resolveErr := resolveAccountIdentity(context.Background(), "")
+	identity, resolveErr := testSvc.resolveAccountIdentity(context.Background(), "")
 	if resolveErr != nil {
 		t.Fatalf("空 accountID 不应报错，实际 %v", resolveErr)
 	}
@@ -117,14 +117,14 @@ func TestIdentityResolveEmptyIDKeepsOfflinePlaceholder(t *testing.T) {
 	}
 
 	// 纯空白同样视为「未选择账号」。
-	identity, resolveErr = resolveAccountIdentity(context.Background(), "   ")
+	identity, resolveErr = testSvc.resolveAccountIdentity(context.Background(), "   ")
 	if resolveErr != nil || identity != (AccountIdentity{}) {
 		t.Fatalf("空白 accountID 应返回零值且无错误，实际 identity=%+v err=%v", identity, resolveErr)
 	}
 
 	// 未注入解析器时，空 accountID 依然不报错（装配缺失只影响选了账号的调用）。
-	SetAccountIdentityResolver(nil)
-	if _, resolveErr := resolveAccountIdentity(context.Background(), ""); resolveErr != nil {
+	testSvc.identityResolver = nil
+	if _, resolveErr := testSvc.resolveAccountIdentity(context.Background(), ""); resolveErr != nil {
 		t.Fatalf("未注入解析器时空 accountID 不应报错，实际 %v", resolveErr)
 	}
 }
@@ -141,7 +141,7 @@ func TestIdentityResolvePassesThroughFields(t *testing.T) {
 	resolver := &fakeAccountIdentityResolver{identity: want}
 	setIdentityResolverForTest(t, resolver)
 
-	identity, resolveErr := resolveAccountIdentity(context.Background(), "account-1")
+	identity, resolveErr := testSvc.resolveAccountIdentity(context.Background(), "account-1")
 	if resolveErr != nil {
 		t.Fatalf("解析身份不应报错，实际 %v", resolveErr)
 	}
@@ -157,7 +157,7 @@ func TestIdentityResolvePassesThroughFields(t *testing.T) {
 func TestIdentityResolveWithoutResolver(t *testing.T) {
 	setIdentityResolverForTest(t, nil)
 
-	identity, resolveErr := resolveAccountIdentity(context.Background(), "account-1")
+	identity, resolveErr := testSvc.resolveAccountIdentity(context.Background(), "account-1")
 	if resolveErr == nil {
 		t.Fatal("缺少解析器时应返回错误")
 	}
@@ -180,7 +180,7 @@ func TestIdentityResolveErrorIsSanitized(t *testing.T) {
 	resolver := &fakeAccountIdentityResolver{err: errors.New("refresh failed: " + secret)}
 	setIdentityResolverForTest(t, resolver)
 
-	identity, resolveErr := resolveAccountIdentity(context.Background(), "account-secret-id")
+	identity, resolveErr := testSvc.resolveAccountIdentity(context.Background(), "account-secret-id")
 	if resolveErr == nil {
 		t.Fatal("解析器返回错误时应返回错误")
 	}
@@ -217,7 +217,7 @@ func TestIdentityResolveRejectsIncompleteIdentity(t *testing.T) {
 			resolver := &fakeAccountIdentityResolver{identity: testCase.identity}
 			setIdentityResolverForTest(t, resolver)
 
-			identity, resolveErr := resolveAccountIdentity(context.Background(), "account-1")
+			identity, resolveErr := testSvc.resolveAccountIdentity(context.Background(), "account-1")
 			if resolveErr == nil {
 				t.Fatal("身份字段不完整时应返回错误")
 			}

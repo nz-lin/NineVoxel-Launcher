@@ -1,16 +1,12 @@
 import { errorMessage, toAppError } from './services/errors'
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { TitleBar } from './components/TitleBar';
-import { Sidebar, NavTab } from './components/Sidebar';
-import { LaunchView } from './components/LaunchView';
-import { InstancesView } from './components/InstancesView';
-import { ModsHubView } from './components/ModsHubView';
-import { ConsoleView } from './components/ConsoleView';
-import { SettingsView } from './components/SettingsView';
+import { Sidebar } from './components/Sidebar';
+import { AppOverlays } from './components/AppOverlays';
+import { findView, type NavTab, type ViewRenderProps } from './views/registry';
 import { CreateInstanceModal } from './components/CreateInstanceModal';
 import { BatchCreateInstancesModal } from './components/BatchCreateInstancesModal';
 import { InstanceDetailModal, type InstanceDetailTab } from './components/InstanceDetailModal';
-import { AccountsView } from './components/AccountsView';
 import { JavaRuntimeManagerModal } from './components/JavaRuntimeManagerModal';
 import type { JavaRuntimePanelProps } from './components/JavaRuntimePanel';
 import { JavaRequiredDialog } from './components/JavaRequiredDialog';
@@ -817,6 +813,96 @@ export default function App() {
     onCancelInstall: handleCancelRuntimeInstall,
   };
 
+  /** 当前激活视图由注册表解析；未登记页签不渲染任何内容。 */
+  const activeView = findView(currentTab);
+
+  /** 视图渲染上下文：按注册表组件所需 props 分组，新增页签无需修改这里以外的渲染分支。 */
+  const launchViewProps: ViewRenderProps['launch'] = currentInstance
+    ? {
+        currentInstance,
+        allInstances: instances,
+        currentAccount,
+        globalMemoryMb: settings.maxMemoryMb,
+        onSelectInstance: handleSelectInstance,
+        onLaunchGame: handleLaunchGame,
+        onRetryInstall: handleRetryInstall,
+        locallyPreparing: locallyPreparingInstanceId === currentInstance.id,
+        onStopGame: handleStopGame,
+        onForceStopGame: () => setPendingForceStop(true),
+        launchState: launchProcess.status?.state ?? '',
+        launchInstanceId: launchProcess.status?.instanceId ?? '',
+        launchError:
+          launchProcess.errorInstanceId && launchProcess.errorInstanceId !== currentInstance.id
+            ? null
+            : launchProcess.error,
+        onDismissLaunchError: launchProcess.dismissError,
+        onRepairInstance: openRepairInstance,
+        onNavigateTab: (tab) => {
+          if (tab === 'console') setCurrentTab('console');
+          if (tab === 'instances') setCurrentTab('instances');
+          if (tab === 'settings') setCurrentTab('settings');
+        },
+        onOpenFolder: handleOpenFolder,
+      }
+    : undefined;
+
+  const viewRenderProps: ViewRenderProps = {
+    hasCurrentInstance: !!currentInstance,
+    launch: launchViewProps,
+    instances: {
+      instances,
+      currentInstanceId,
+      activeLaunchInstanceId: launchActive ? (launchProcess.status?.instanceId ?? '') : '',
+      globalMemoryMb: settings.maxMemoryMb,
+      onSelectCurrent: handleSelectInstance,
+      onLaunchInstance: (inst) => {
+        void handleLaunchFromInstanceMenu(inst);
+      },
+      launchingInstanceId: locallyPreparingInstanceId,
+      onOpenManageInstance: openManageInstance,
+      onOpenCreateModal: () => setCreateModalOpen(true),
+      onOpenBatchCreateModal: () => setBatchCreateOpen(true),
+      onOpenTrash: () => setTrashOpen(true),
+      onDeleteInstance: handleDeleteInstance,
+      onDuplicateInstance: requestDuplicateInstance,
+      onRetryInstall: handleRetryInstall,
+      onRepairCore: handleRepairCore,
+      onCancelInstall: handleCancelInstall,
+      onBatchUpdate: handleBatchUpdateInstances,
+      onBatchDelete: requestBatchDeleteInstances,
+      onOpenFolder: handleOpenFolder,
+      groups: groupsState.groups,
+      defaultGroup: groupsState.defaultGroup,
+      onCreateGroup: handleCreateGroup,
+      onDeleteGroup: handleDeleteGroup,
+    },
+    mods: modsInstance ? { currentInstance: modsInstance, instances, initialKind: hubKind } : undefined,
+    console: currentInstance
+      ? {
+          currentInstance: launchInstance ?? currentInstance,
+          launchId: launchProcess.status?.launchId ?? '',
+          isRunning: launchActive,
+          onOpenLogFolder: () => handleOpenFolder('Ninevoxel/logs'),
+        }
+      : undefined,
+    accounts: { controller: accountsState },
+    settings: {
+      settings,
+      onUpdateSettings: launcherSettings.updateSettings,
+      saving: launcherSettings.saving,
+      saveError: launcherSettings.saveError,
+      lastSavedAt: launcherSettings.lastSavedAt,
+      unsupportedFields: launcherSettings.unsupportedFields,
+      javaRuntimes,
+      javaManager: javaPanelProps,
+      onOpenJavaManager: () => openJavaManager(),
+      onOpenFolder: handleOpenFolder,
+      totalMemoryMb: appRuntime.appInfo?.totalMemoryMb,
+      selectedInstanceId: currentInstanceId,
+      selectedInstanceName: currentInstance?.name,
+    },
+  };
+
   return (
     <div className="w-screen h-screen bg-slate-100 dark:bg-neutral-950 text-slate-900 dark:text-neutral-100 flex flex-col overflow-hidden font-sans transition-colors duration-200">
       {/* Desktop Window Frame TitleBar */}
@@ -851,7 +937,7 @@ export default function App() {
         {/* Dynamic Main View */}
         <main className="flex-1 flex flex-col overflow-hidden relative bg-slate-100 dark:bg-neutral-950">
           {instancesState.error && <div role="alert" className="px-6 py-3 text-xs text-rose-600 dark:text-rose-400 bg-rose-500/10">实例服务：{instancesState.error}<button onClick={() => { void instancesState.reload(); }} className="ml-3 underline">重试</button></div>}
-          {!currentInstance && ['launch', 'mods', 'console'].includes(currentTab) && (
+          {!currentInstance && activeView?.requiresInstance && (
             <div className="flex-1 flex flex-col items-center justify-center gap-4 p-8 text-center">
               <h2 className="font-bold text-lg">{instancesState.loading ? '正在读取实例…' : '创建你的第一个 Minecraft 实例'}</h2>
               <p className="text-sm text-slate-500 dark:text-neutral-400">原版游戏资源会安装到独立目录，实例配置会自动保存。</p>
@@ -859,258 +945,169 @@ export default function App() {
             </div>
           )}
 
-          {currentTab === 'launch' && currentInstance && (
-            <LaunchView
-              currentInstance={currentInstance}
-              allInstances={instances}
-              currentAccount={currentAccount}
-              globalMemoryMb={settings.maxMemoryMb}
-              onSelectInstance={handleSelectInstance}
-              onLaunchGame={handleLaunchGame}
-              onRetryInstall={handleRetryInstall}
-              locallyPreparing={locallyPreparingInstanceId === currentInstance.id}
-              onStopGame={handleStopGame}
-              onForceStopGame={() => setPendingForceStop(true)}
-              launchState={launchProcess.status?.state ?? ''}
-              launchInstanceId={launchProcess.status?.instanceId ?? ''}
-              launchError={
-                launchProcess.errorInstanceId && launchProcess.errorInstanceId !== currentInstance.id
-                  ? null
-                  : launchProcess.error
-              }
-              onDismissLaunchError={launchProcess.dismissError}
-              onRepairInstance={openRepairInstance}
-              onNavigateTab={(tab) => {
-                if (tab === 'console') setCurrentTab('console');
-                if (tab === 'instances') setCurrentTab('instances');
-                if (tab === 'settings') setCurrentTab('settings');
-              }}
-              onOpenFolder={handleOpenFolder}
-            />
-          )}
-
-          {currentTab === 'instances' && (
-            <InstancesView
-              instances={instances}
-              currentInstanceId={currentInstanceId}
-              activeLaunchInstanceId={launchActive ? (launchProcess.status?.instanceId ?? '') : ''}
-              globalMemoryMb={settings.maxMemoryMb}
-              onSelectCurrent={handleSelectInstance}
-              onLaunchInstance={(inst) => {
-                void handleLaunchFromInstanceMenu(inst);
-              }}
-              launchingInstanceId={locallyPreparingInstanceId}
-              onOpenManageInstance={openManageInstance}
-              onOpenCreateModal={() => setCreateModalOpen(true)}
-              onOpenBatchCreateModal={() => setBatchCreateOpen(true)}
-              onOpenTrash={() => setTrashOpen(true)}
-              onDeleteInstance={handleDeleteInstance}
-              onDuplicateInstance={requestDuplicateInstance}
-              onRetryInstall={handleRetryInstall}
-              onRepairCore={handleRepairCore}
-              onCancelInstall={handleCancelInstall}
-              onBatchUpdate={handleBatchUpdateInstances}
-              onBatchDelete={requestBatchDeleteInstances}
-              onOpenFolder={handleOpenFolder}
-              groups={groupsState.groups}
-              defaultGroup={groupsState.defaultGroup}
-              onCreateGroup={handleCreateGroup}
-              onDeleteGroup={handleDeleteGroup}
-            />
-          )}
-
-          {currentTab === 'mods' && modsInstance && (
-            <ModsHubView
-              key={modsInstance.id}
-              currentInstance={modsInstance}
-              instances={instances}
-              initialKind={hubKind}
-            />
-          )}
-
-          {currentTab === 'console' && currentInstance && (
-            <ConsoleView
-              currentInstance={launchInstance ?? currentInstance}
-              launchId={launchProcess.status?.launchId ?? ''}
-              isRunning={launchActive}
-              onOpenLogFolder={() => handleOpenFolder('Ninevoxel/logs')}
-            />
-          )}
-
-          {currentTab === 'accounts' && (
-            <AccountsView controller={accountsState} />
-          )}
-
-          {currentTab === 'settings' && (
-            <SettingsView
-              settings={settings}
-              onUpdateSettings={launcherSettings.updateSettings}
-          saving={launcherSettings.saving}
-          saveError={launcherSettings.saveError}
-          lastSavedAt={launcherSettings.lastSavedAt}
-          unsupportedFields={launcherSettings.unsupportedFields}
-              javaRuntimes={javaRuntimes}
-              javaManager={javaPanelProps}
-              onOpenJavaManager={() => openJavaManager()}
-              onOpenFolder={handleOpenFolder}
-              totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
-              selectedInstanceId={currentInstanceId}
-              selectedInstanceName={currentInstance?.name}
-            />
-          )}
+          {activeView && <activeView.component {...viewRenderProps} />}
         </main>
       </div>
 
-      {/* Modals & Slide-over Drawers */}
-      {/* 弹窗按需挂载：关闭即卸载，避免 hooks 调用数量变化导致白屏，
-          同时保证每次打开都用当前实例重新初始化状态（不串数据）。 */}
-      {batchCreateOpen && (
-        <BatchCreateInstancesModal
-          onClose={() => setBatchCreateOpen(false)}
-          onBatchCreate={handleBatchCreateInstances}
-          existingInstances={instances}
-          groups={groupsState.groups}
-          defaultGroup={groupsState.defaultGroup}
-          globalMemoryMb={settings.maxMemoryMb}
-        />
-      )}
-
-      {createModalOpen && (
-        <CreateInstanceModal
-          onClose={() => setCreateModalOpen(false)}
-          onCreate={handleCreateInstance}
-          groups={groupsState.groups}
-          defaultGroup={groupsState.defaultGroup}
-          globalMemoryMb={settings.maxMemoryMb}
-          onOpenJavaManager={(major) => openJavaManager(major)}
-        />
-      )}
-
-      {detailInstance && (
-        <InstanceDetailModal
-          // key 保证切换到另一个实例时组件重新挂载，state 不会沿用上一个实例。
-          key={`${detailInstance.id}:${detailInitialTab}`}
-          instance={detailInstance}
-          initialTab={detailInitialTab}
-          onClose={() => setDetailInstance(null)}
-          onUpdateInstance={handleUpdateInstance}
-          onInstanceChanged={handleDetailInstanceChanged}
-          onOpenFolder={handleOpenFolder}
-          onReinstallInstance={handleRetryInstall}
-          javaRuntimes={javaRuntimes}
-          groups={groupsState.groups}
-          defaultGroup={groupsState.defaultGroup}
-          onOpenContentHub={handleOpenContentHub}
-          running={launchActive && launchProcess.status?.instanceId === detailInstance.id}
-          totalMemoryMb={appRuntime.appInfo?.totalMemoryMb}
-        />
-      )}
-
-      {pendingDuplicateInstance && (
-        <ConfirmDialog
-          title="复制实例配置"
-          message={`将以「${pendingDuplicateInstance.name}」的配置创建副本「${pendingDuplicateInstance.name.slice(0, 70)} (副本)」并开始下载安装游戏资源（不复制存档与模组文件）。当前选用的实例不会被切换。是否继续？`}
-          confirmLabel="创建并安装副本"
-          onConfirm={() => {
-            const target = pendingDuplicateInstance;
-            setPendingDuplicateInstance(null);
-            void confirmDuplicateInstance(target).catch(reportError);
-          }}
-          onCancel={() => setPendingDuplicateInstance(null)}
-        />
-      )}
-
-      <JavaRuntimeManagerModal
-        isOpen={javaManagerOpen}
-        onClose={closeJavaManager}
-        initialDownloadMajor={javaManagerDownloadMajor}
-        {...javaPanelProps}
-      />
-
-      {javaRequired && (
-        <JavaRequiredDialog
-          isOpen
-          instanceName={javaRequired.instance.name}
-          requiredMajor={javaRequired.requiredMajor}
-          reason={javaRequired.reason}
-          installProgress={javaRuntimesState.installProgress}
-          onDownload={handleDownloadRuntime}
-          onChooseLocal={handleChooseJavaForLaunch}
-          onOpenManager={() => {
-            // 大版本未知时无法预选下载项，只能把用户带到管理器里自己判断。
-            dismissJavaRequired();
-            openJavaManager();
-          }}
-          onCancelDownload={handleCancelRuntimeInstall}
-          onClose={dismissJavaRequired}
-        />
-      )}
-
-      {trashOpen && (
-        <InstanceTrashModal
-          isOpen={trashOpen}
-          onClose={() => setTrashOpen(false)}
-          onChanged={handleTrashChanged}
-        />
-      )}
-
-      {pendingDeleteInstance && (
-        <ConfirmDialog
-          title="移入实例回收站"
-          message={`确认把「${pendingDeleteInstance.name}」移入回收站？游戏存档会保留，可随时还原或永久删除。`}
-          confirmLabel="移入回收站"
-          danger
-          onConfirm={confirmDeleteInstance}
-          onCancel={() => setPendingDeleteInstance(null)}
-        />
-      )}
-
-      {pendingBatchDeleteIds.length > 0 && (
-        <ConfirmDialog
-          title="批量移入实例回收站"
-          message={`确认把选中的 ${pendingBatchDeleteIds.length} 个实例移入回收站？游戏存档会保留，可随时还原或永久删除；正在运行的实例会被跳过。`}
-          confirmLabel="移入回收站"
-          danger
-          onConfirm={confirmBatchDeleteInstances}
-          onCancel={() => setPendingBatchDeleteIds([])}
-        />
-      )}
-
-      {pendingForceStop && (
-        <ConfirmDialog
-          title="强制结束游戏"
-          message="强制结束会直接关闭游戏进程，游戏可能来不及保存世界数据或配置。仅在普通停止无响应时使用，确认继续？"
-          confirmLabel="强制结束"
-          danger
-          onConfirm={confirmForceStop}
-          onCancel={() => setPendingForceStop(false)}
-        />
-      )}
-
-      {pendingGracefulStop && (
-        <ConfirmDialog
-          title="请求停止游戏"
-          message="Minecraft 客户端通常不会响应启动器发出的停止请求。继续后启动器最多等待 10 秒；若游戏未自行退出，将强制关闭并可能丢失未保存的世界数据。要安全退出，请在游戏内使用“保存并退出到标题画面”。"
-          confirmLabel="继续请求（超时后强制关闭）"
-          danger
-          onConfirm={confirmGracefulStop}
-          onCancel={() => setPendingGracefulStop(false)}
-        />
-      )}
-
-      <DownloadsDrawer
-        isOpen={downloadsOpen}
-        onClose={() => setDownloadsOpen(false)}
-        tasks={downloadTasks}
-        instances={instances}
-        runtimeInstallProgress={javaRuntimesState.installProgress}
-        onClearCompleted={handleClearEndedTasks}
-        onPauseTask={handlePauseDownloadTask}
-        onResumeTask={handleResumeDownloadTask}
-        onCancelTask={handleCancelDownloadTask}
-        onCancelInstall={handleCancelInstall}
-        onCancelRuntimeInstall={handleCancelRuntimeInstall}
-        operationError={downloadTasksState.error}
+      {/* 弹窗编排下沉到 AppOverlays，App 只负责按当前状态组装各项 props。 */}
+      <AppOverlays
+        batchCreate={
+          batchCreateOpen
+            ? {
+                onClose: () => setBatchCreateOpen(false),
+                onBatchCreate: handleBatchCreateInstances,
+                existingInstances: instances,
+                groups: groupsState.groups,
+                defaultGroup: groupsState.defaultGroup,
+                globalMemoryMb: settings.maxMemoryMb,
+              }
+            : null
+        }
+        createInstance={
+          createModalOpen
+            ? {
+                onClose: () => setCreateModalOpen(false),
+                onCreate: handleCreateInstance,
+                groups: groupsState.groups,
+                defaultGroup: groupsState.defaultGroup,
+                globalMemoryMb: settings.maxMemoryMb,
+                onOpenJavaManager: (major) => openJavaManager(major),
+              }
+            : null
+        }
+        detail={
+          detailInstance
+            ? {
+                // key 保证切换到另一个实例时组件重新挂载，state 不会沿用上一个实例。
+                key: `${detailInstance.id}:${detailInitialTab}`,
+                instance: detailInstance,
+                initialTab: detailInitialTab,
+                onClose: () => setDetailInstance(null),
+                onUpdateInstance: handleUpdateInstance,
+                onInstanceChanged: handleDetailInstanceChanged,
+                onOpenFolder: handleOpenFolder,
+                onReinstallInstance: handleRetryInstall,
+                javaRuntimes,
+                groups: groupsState.groups,
+                defaultGroup: groupsState.defaultGroup,
+                onOpenContentHub: handleOpenContentHub,
+                running: launchActive && launchProcess.status?.instanceId === detailInstance.id,
+                totalMemoryMb: appRuntime.appInfo?.totalMemoryMb,
+              }
+            : null
+        }
+        duplicateConfirm={
+          pendingDuplicateInstance
+            ? {
+                title: '复制实例配置',
+                message: `将以「${pendingDuplicateInstance.name}」的配置创建副本「${pendingDuplicateInstance.name.slice(0, 70)} (副本)」并开始下载安装游戏资源（不复制存档与模组文件）。当前选用的实例不会被切换。是否继续？`,
+                confirmLabel: '创建并安装副本',
+                onConfirm: () => {
+                  const target = pendingDuplicateInstance;
+                  setPendingDuplicateInstance(null);
+                  void confirmDuplicateInstance(target).catch(reportError);
+                },
+                onCancel: () => setPendingDuplicateInstance(null),
+              }
+            : null
+        }
+        javaManager={{
+          isOpen: javaManagerOpen,
+          onClose: closeJavaManager,
+          initialDownloadMajor: javaManagerDownloadMajor,
+          ...javaPanelProps,
+        }}
+        javaRequired={
+          javaRequired
+            ? {
+                isOpen: true,
+                instanceName: javaRequired.instance.name,
+                requiredMajor: javaRequired.requiredMajor,
+                reason: javaRequired.reason,
+                installProgress: javaRuntimesState.installProgress,
+                onDownload: handleDownloadRuntime,
+                onChooseLocal: handleChooseJavaForLaunch,
+                onOpenManager: () => {
+                  // 大版本未知时无法预选下载项，只能把用户带到管理器里自己判断。
+                  dismissJavaRequired();
+                  openJavaManager();
+                },
+                onCancelDownload: handleCancelRuntimeInstall,
+                onClose: dismissJavaRequired,
+              }
+            : null
+        }
+        trash={
+          trashOpen
+            ? {
+                isOpen: trashOpen,
+                onClose: () => setTrashOpen(false),
+                onChanged: handleTrashChanged,
+              }
+            : null
+        }
+        deleteConfirm={
+          pendingDeleteInstance
+            ? {
+                title: '移入实例回收站',
+                message: `确认把「${pendingDeleteInstance.name}」移入回收站？游戏存档会保留，可随时还原或永久删除。`,
+                confirmLabel: '移入回收站',
+                danger: true,
+                onConfirm: confirmDeleteInstance,
+                onCancel: () => setPendingDeleteInstance(null),
+              }
+            : null
+        }
+        batchDeleteConfirm={
+          pendingBatchDeleteIds.length > 0
+            ? {
+                title: '批量移入实例回收站',
+                message: `确认把选中的 ${pendingBatchDeleteIds.length} 个实例移入回收站？游戏存档会保留，可随时还原或永久删除；正在运行的实例会被跳过。`,
+                confirmLabel: '移入回收站',
+                danger: true,
+                onConfirm: confirmBatchDeleteInstances,
+                onCancel: () => setPendingBatchDeleteIds([]),
+              }
+            : null
+        }
+        forceStopConfirm={
+          pendingForceStop
+            ? {
+                title: '强制结束游戏',
+                message: '强制结束会直接关闭游戏进程，游戏可能来不及保存世界数据或配置。仅在普通停止无响应时使用，确认继续？',
+                confirmLabel: '强制结束',
+                danger: true,
+                onConfirm: confirmForceStop,
+                onCancel: () => setPendingForceStop(false),
+              }
+            : null
+        }
+        gracefulStopConfirm={
+          pendingGracefulStop
+            ? {
+                title: '请求停止游戏',
+                message: 'Minecraft 客户端通常不会响应启动器发出的停止请求。继续后启动器最多等待 10 秒；若游戏未自行退出，将强制关闭并可能丢失未保存的世界数据。要安全退出，请在游戏内使用“保存并退出到标题画面”。',
+                confirmLabel: '继续请求（超时后强制关闭）',
+                danger: true,
+                onConfirm: confirmGracefulStop,
+                onCancel: () => setPendingGracefulStop(false),
+              }
+            : null
+        }
+        downloads={{
+          isOpen: downloadsOpen,
+          onClose: () => setDownloadsOpen(false),
+          tasks: downloadTasks,
+          instances,
+          runtimeInstallProgress: javaRuntimesState.installProgress,
+          onClearCompleted: handleClearEndedTasks,
+          onPauseTask: handlePauseDownloadTask,
+          onResumeTask: handleResumeDownloadTask,
+          onCancelTask: handleCancelDownloadTask,
+          onCancelInstall: handleCancelInstall,
+          onCancelRuntimeInstall: handleCancelRuntimeInstall,
+          operationError: downloadTasksState.error,
+        }}
       />
 
       {/* Floating Toast Notification */}

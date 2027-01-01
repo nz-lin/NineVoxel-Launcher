@@ -27,7 +27,7 @@ func TestFetchQuiltClientProfileNotFoundEverywhereIsReportedAsUnavailableCombina
 	}
 	t.Cleanup(func() { metadataHTTPClientFactory = original })
 
-	_, appErr := fetchClientProfile(context.Background(), "", KindQuilt, "26.4.1", "0.30.2")
+	_, appErr := fetchClientProfile(context.Background(), "", KindQuilt, "26.4.1", "0.30.2", testSelector)
 	if appErr == nil {
 		t.Fatal("expected the missing official client profile to fail")
 	}
@@ -73,7 +73,7 @@ func TestFetchQuiltClientProfileAssemblesFromOfficialLoaderMetadata(t *testing.T
 	// profile/json 缺失（map 里没有），加载器元数据 200。
 	metadataTestClient(t, map[string]string{metadataEndpoint: metadataBody})
 
-	body, appErr := fetchClientProfile(context.Background(), "", KindQuilt, "26.4.1", "0.30.2")
+	body, appErr := fetchClientProfile(context.Background(), "", KindQuilt, "26.4.1", "0.30.2", testSelector)
 	if appErr != nil {
 		t.Fatalf("fetchClientProfile 应使用官方 launcherMeta 兜底：%v", appErr)
 	}
@@ -161,7 +161,7 @@ func TestFetchQuiltClientProfileKeepsNetworkFailuresRetryable(t *testing.T) {
 	}
 	t.Cleanup(func() { metadataHTTPClientFactory = original })
 
-	_, appErr := fetchClientProfile(context.Background(), "", KindQuilt, "26.4.1", "0.30.2")
+	_, appErr := fetchClientProfile(context.Background(), "", KindQuilt, "26.4.1", "0.30.2", testSelector)
 	if appErr == nil || appErr.Code != ErrorCodeProfile || !appErr.Retryable {
 		t.Fatalf("error = %#v, want retryable profile fetch error", appErr)
 	}
@@ -172,7 +172,7 @@ func TestFetchQuiltClientProfileKeepsNetworkFailuresRetryable(t *testing.T) {
 
 func TestFetchFabricClientProfileNotFoundRemainsGenericRetryableError(t *testing.T) {
 	metadataTestClient(t, map[string]string{})
-	_, appErr := fetchClientProfile(context.Background(), "", KindFabric, "26.4.1", "0.20.1")
+	_, appErr := fetchClientProfile(context.Background(), "", KindFabric, "26.4.1", "0.20.1", testSelector)
 	if appErr == nil || appErr.Code != ErrorCodeProfile || !appErr.Retryable {
 		t.Fatalf("error = %#v, want retryable Fabric profile fetch error", appErr)
 	}

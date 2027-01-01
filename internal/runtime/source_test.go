@@ -124,8 +124,8 @@ func newRuntimeTestFixture(t *testing.T, handler func(*http.Request) (*http.Resp
 		dataRoot:      dataRoot,
 		oldDataRoot:   runtimeDataRoot,
 		oldDBProvider: runtimeDatabaseProvider,
-		oldProbeList:  runtimeLocalProbeList,
-		oldProgress:   runtimeProgressSink,
+		oldProbeList:  svc.localProbeList,
+		oldProgress:   svc.progressSink,
 		oldClient:     zuluHTTPClientFactory,
 	}
 	resetRuntimeDatabaseForTest(t)
@@ -142,8 +142,8 @@ func newRuntimeTestFixture(t *testing.T, handler func(*http.Request) (*http.Resp
 		}
 		return db, nil
 	}
-	runtimeLocalProbeList = func() (RuntimeList, *AppError) { return RuntimeList{}, nil }
-	runtimeProgressSink = func(taskID, state string, progress float64, errorCode string) {
+	svc.localProbeList = func() (RuntimeList, *AppError) { return RuntimeList{}, nil }
+	svc.progressSink = func(taskID, state string, progress float64, errorCode string) {
 		fixture.events = append(fixture.events, recordedRuntimeEvent{
 			TaskID: taskID, State: state, Progress: progress, ErrorCode: errorCode,
 		})
@@ -152,8 +152,8 @@ func newRuntimeTestFixture(t *testing.T, handler func(*http.Request) (*http.Resp
 	t.Cleanup(func() {
 		runtimeDataRoot = fixture.oldDataRoot
 		runtimeDatabaseProvider = fixture.oldDBProvider
-		runtimeLocalProbeList = fixture.oldProbeList
-		runtimeProgressSink = fixture.oldProgress
+		svc.localProbeList = fixture.oldProbeList
+		svc.progressSink = fixture.oldProgress
 		zuluHTTPClientFactory = fixture.oldClient
 		resetRuntimeDatabaseForTest(t)
 	})
@@ -258,7 +258,7 @@ func TestInstallRuntimeFromSourceZuluSucceeds(t *testing.T) {
 	host := newZuluTestHost(t, archive)
 	fixture := newRuntimeTestFixture(t, host.roundTrip)
 
-	accepted, appErr := InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
+	accepted, appErr := svc.InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
 	if appErr != nil {
 		t.Fatalf("安装 Zulu Runtime 失败: %v", appErr)
 	}
@@ -280,7 +280,7 @@ func TestInstallRuntimeFromSourceZuluSucceeds(t *testing.T) {
 	if _, statErr := os.Stat(executable); statErr != nil {
 		t.Fatalf("安装后找不到可执行文件 %s: %v", executable, statErr)
 	}
-	rows, rowsErr := installedRuntimeRows(context.Background())
+	rows, rowsErr := svc.installedRuntimeRows(context.Background())
 	if rowsErr != nil || len(rows) != 1 {
 		t.Fatalf("已安装 Runtime 行数异常: rows=%d err=%v", len(rows), rowsErr)
 	}
@@ -295,7 +295,7 @@ func TestInstallRuntimeFromSourceZuluSucceeds(t *testing.T) {
 		t.Errorf("应产生以 completed 结束的进度事件: %+v", fixture.events)
 	}
 	archiveCalls := host.archiveCallCount()
-	again, appErr := InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
+	again, appErr := svc.InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
 	if appErr != nil || !again.Duplicate {
 		t.Fatalf("重复安装应幂等成功，实际 accepted=%+v err=%v", again, appErr)
 	}
@@ -312,12 +312,12 @@ func TestInstallRuntimeFromSourceRejectsChecksumMismatch(t *testing.T) {
 	host.checksum = strings.Repeat("b", 64)
 	fixture := newRuntimeTestFixture(t, host.roundTrip)
 
-	_, appErr := InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
+	_, appErr := svc.InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
 	requireCode(t, appErr, ErrorCodeRuntimeInstall)
 	if appErr.Retryable {
 		t.Error("校验失败不应标记为可重试")
 	}
-	if rows, rowsErr := installedRuntimeRows(context.Background()); rowsErr != nil || len(rows) != 0 {
+	if rows, rowsErr := svc.installedRuntimeRows(context.Background()); rowsErr != nil || len(rows) != 0 {
 		t.Errorf("校验失败后不应落库: rows=%d err=%v", len(rows), rowsErr)
 	}
 	if entries, err := os.ReadDir(fixture.runtimeDir()); err == nil {
@@ -352,7 +352,7 @@ func TestInstallRuntimeFromSourceRejectsBadTopLevelAndMissingExecutable(t *testi
 		t.Run(tc.name, func(t *testing.T) {
 			host := newZuluTestHost(t, runtimeTestZip(t, tc.entries))
 			newRuntimeTestFixture(t, host.roundTrip)
-			_, appErr := InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
+			_, appErr := svc.InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21, AcceptLicense: true})
 			requireCode(t, appErr, ErrorCodeRuntimeUnpack)
 		})
 	}
@@ -363,7 +363,7 @@ func TestInstallRuntimeFromSourceRejectsLicense(t *testing.T) {
 	archive := runtimeTestZip(t, map[string]string{"zulu-21/" + runtimeTestExecutableRel(): "java"})
 	host := newZuluTestHost(t, archive)
 	newRuntimeTestFixture(t, host.roundTrip)
-	_, appErr := InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21})
+	_, appErr := svc.InstallRuntimeFromSource(InstallRuntimeSourceRequest{MajorVersion: 21})
 	requireCode(t, appErr, ErrorCodeRuntimeInstall)
 	if appErr.Message != messageRuntimeLicenseRequired {
 		t.Errorf("提示文案 = %q，期望 %q", appErr.Message, messageRuntimeLicenseRequired)
@@ -425,7 +425,7 @@ func TestLegacyAdoptiumRuntimeRecordRemainsListed(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(legacyDir, filepath.FromSlash(runtimeTestExecutableRel())), []byte("java"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if appErr := saveRuntime(context.Background(), runtimeRow{
+	if appErr := svc.saveRuntime(context.Background(), runtimeRow{
 		ID: legacyID, Kind: SourceDownloaded, MajorVersion: 17, FullVersion: "17.0.9",
 		Platform: currentPlatformName(), Arch: currentArch(), Bitness: bitnessValue(currentBitness()),
 		Vendor: VendorOpenJDK, SHA256: strings.Repeat("e", 64), SourceName: "adoptium",
@@ -434,7 +434,7 @@ func TestLegacyAdoptiumRuntimeRecordRemainsListed(t *testing.T) {
 	}); appErr != nil {
 		t.Fatal(appErr)
 	}
-	list, appErr := (&RuntimeService{}).ListRuntimes()
+	list, appErr := (&RuntimeService{svc: svc}).ListRuntimes()
 	if appErr != nil {
 		t.Fatal(appErr)
 	}

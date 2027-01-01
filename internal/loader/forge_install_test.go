@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
+	"example.com/ninevoxel/launcher/internal/source"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,7 +100,7 @@ func stubProcessorJar(t *testing.T) {
 	t.Helper()
 	original := resolveProcessorJarDep
 	t.Cleanup(func() { resolveProcessorJarDep = original })
-	resolveProcessorJarDep = func(_ context.Context, _ string, _ Kind, _, coordinate string, _ []string) (ProcessorJar, *Error) {
+	resolveProcessorJarDep = func(_ context.Context, _ string, _ Kind, _, coordinate string, _ []string, _ *source.Selector) (ProcessorJar, *Error) {
 		relative, err := mavenArtifactPath(coordinate)
 		if err != nil {
 			return ProcessorJar{}, installerError("bad coordinate", false)
@@ -158,7 +159,7 @@ func TestPlanForgeInstallResolvesAllValueForms(t *testing.T) {
 		extraFiles: map[string]string{"data/client.lzma": "lzma-bytes"},
 	})
 
-	plan, err := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, err := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if err != nil {
 		t.Fatalf("规划失败：%s", err.Message)
 	}
@@ -212,7 +213,7 @@ func TestPlanForgeInstallSkipsServerProcessors(t *testing.T) {
 		},
 	})
 
-	plan, err := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, err := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if err != nil {
 		t.Fatalf("规划失败：%s", err.Message)
 	}
@@ -239,7 +240,7 @@ func TestPlanForgeInstallDeduplicatesProcessorJars(t *testing.T) {
 		},
 	})
 
-	plan, err := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, err := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if err != nil {
 		t.Fatalf("规划失败：%s", err.Message)
 	}
@@ -274,7 +275,7 @@ func TestPlanForgeInstallRejectsNonProcessorSpec(t *testing.T) {
 	_ = archive.Close()
 	_ = file.Close()
 
-	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, path, vanillaJar)
+	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, path, vanillaJar, testSelector)
 	if planErr == nil || !strings.Contains(planErr.Message, "旧的安装格式") {
 		t.Fatalf("应拒绝旧格式，实际 %v", planErr)
 	}
@@ -310,7 +311,7 @@ func TestPlanForgeInstallAcceptsSpecZeroWithProcessors(t *testing.T) {
 		}},
 		extraFiles: map[string]string{"maven/" + embeddedPath: string(embeddedBytes)},
 	})
-	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if planErr != nil {
 		t.Fatalf("spec 0 且带 processors 的官方布局应可安装: %s", planErr.Message)
 	}
@@ -378,7 +379,7 @@ func TestPlanForgeInstallExtractsEmbeddedForgeUniversal(t *testing.T) {
 			"maven/" + universalPath: string(universalBytes),
 		},
 	})
-	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar)
+	plan, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, vanillaJar, testSelector)
 	if planErr != nil {
 		t.Fatalf("spec 0 且内嵌 universal 的官方布局应可安装: %s", planErr.Message)
 	}
@@ -408,7 +409,7 @@ func TestPlanForgeInstallRequiresVanillaJar(t *testing.T) {
 	installer := buildInstaller(t, "1.20.1-forge-47.3.12", "1.20.1", forgeFixture{})
 	missing := filepath.Join(root, "versions", "1.20.1", "absent.jar")
 
-	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, missing)
+	_, planErr := PlanForgeInstall(context.Background(), KindForge, root, installer, missing, testSelector)
 	if planErr == nil || !strings.Contains(planErr.Message, "原版客户端") {
 		t.Fatalf("应要求原版 jar，实际 %v", planErr)
 	}
@@ -468,7 +469,7 @@ func TestPlanForgeInstallReadsProfileLibraries(t *testing.T) {
 			},
 		})
 
-	plan, err := PlanForgeInstall(context.Background(), KindNeoForge, root, installer, vanillaJar)
+	plan, err := PlanForgeInstall(context.Background(), KindNeoForge, root, installer, vanillaJar, testSelector)
 	if err != nil {
 		t.Fatalf("规划失败：%s", err.Message)
 	}
@@ -529,7 +530,7 @@ func TestPlanForgeInstallRecordsDeclaredArtifacts(t *testing.T) {
 		extraFiles: map[string]string{"data/client.lzma": "lzma"},
 	})
 
-	plan, err := PlanForgeInstall(context.Background(), KindNeoForge, root, installer, vanillaJar)
+	plan, err := PlanForgeInstall(context.Background(), KindNeoForge, root, installer, vanillaJar, testSelector)
 	if err != nil {
 		t.Fatalf("规划失败：%s", err.Message)
 	}
@@ -702,7 +703,7 @@ func TestPlanForgeInstallMarksInstallOnlyLibraries(t *testing.T) {
 			}},
 		}})
 
-	plan, err := PlanForgeInstall(context.Background(), KindNeoForge, root, installer, vanillaJar)
+	plan, err := PlanForgeInstall(context.Background(), KindNeoForge, root, installer, vanillaJar, testSelector)
 	if err != nil {
 		t.Fatalf("规划失败：%s", err.Message)
 	}

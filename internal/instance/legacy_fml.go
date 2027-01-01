@@ -114,7 +114,7 @@ func removeLegacyFMLFromGameDir(root, instanceID string) {
 
 // reconcileLegacyFMLSupport 在安装成功后让实例的 lib/ 与当前加载器一致：
 // Forge 1.5.2 补回需要的旧 FML 文件，其它加载器清理本启动器曾创建的文件。
-func (s *InstanceService) reconcileLegacyFMLSupport(instanceID string, kind loader.Kind, mcVersion, versionID string) error {
+func (s *instanceBackend) reconcileLegacyFMLSupport(instanceID string, kind loader.Kind, mcVersion, versionID string) error {
 	if kind == loader.KindForge && mcVersion == "1.5.2" {
 		_, err := ensureLegacyFMLInGameDir(s.root, instanceID, versionID)
 		return err
@@ -138,7 +138,7 @@ func countLegacyFMLGameProblems(root, instanceID string, manifest core.Manifest)
 // repairLegacyFMLSupport 修复核心中的旧 FML 副本并同步到实例游戏目录。
 //
 // 只补与本启动器固定表匹配的文件；runPlan 由修复入口注入，测试不需要联网。
-func (s *InstanceService) repairLegacyFMLSupport(ctx context.Context, instanceID string, manifest core.Manifest, coreRoot, versionID string, runPlan func(context.Context, string, download.TransferPlan, float64, float64) error) (int, error) {
+func (s *instanceBackend) repairLegacyFMLSupport(ctx context.Context, instanceID string, manifest core.Manifest, coreRoot, versionID string, runPlan func(context.Context, string, download.TransferPlan, float64, float64) error) (int, error) {
 	specs := legacyFMLSpecs(manifest)
 	if len(specs) == 0 {
 		return 0, nil

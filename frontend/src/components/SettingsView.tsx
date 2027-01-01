@@ -10,7 +10,7 @@ import { AppearanceSection } from './settings/AppearanceSection';
 import { StorageSection } from './settings/StorageSection';
 import { useCoreMaintenance } from './settings/useCoreMaintenance';
 
-interface SettingsViewProps {
+export interface SettingsViewProps {
   settings: LauncherSettings;
   onUpdateSettings: (newSettings: LauncherSettings) => void | Promise<boolean>;
   /** 是否正在写入设置库。 */

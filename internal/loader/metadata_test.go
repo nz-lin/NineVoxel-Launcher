@@ -179,7 +179,7 @@ func TestListForgeVersionsUsesNestedPromotions(t *testing.T) {
 			`</versions></versioning></metadata>`,
 	})
 
-	versions, stale, err := listForgeVersions(context.Background(), t.TempDir(), "26.3")
+	versions, stale, err := listForgeVersions(context.Background(), t.TempDir(), "26.3", testSelector)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +205,7 @@ func TestListNeoForgeVersionsKeepsModernInstallerCoordinate(t *testing.T) {
 			`</versions></versioning></metadata>`,
 	})
 
-	versions, stale, err := listNeoForgeVersions(context.Background(), t.TempDir(), "26.3")
+	versions, stale, err := listNeoForgeVersions(context.Background(), t.TempDir(), "26.3", testSelector)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestListNeoForgeYearVersionsRequireExactMinecraftVersion(t *testing.T) {
 		{"26.1.2", []string{"26.1.2.130"}},
 		{"26.1.3", nil},
 	} {
-		versions, _, err := listNeoForgeVersions(context.Background(), t.TempDir(), tc.mc)
+		versions, _, err := listNeoForgeVersions(context.Background(), t.TempDir(), tc.mc, testSelector)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.mc, err)
 		}
@@ -279,7 +279,7 @@ func TestListProfileLoaderVersionsNormalizesUnsupportedMinecraft(t *testing.T) {
 			metadataTestStatusClient(t, map[string]metadataReply{
 				endpoint: {status: item.status, body: item.body},
 			})
-			versions, stale, err := listProfileLoaderVersions(context.Background(), t.TempDir(), item.kind, minecraftVersion)
+			versions, stale, err := listProfileLoaderVersions(context.Background(), t.TempDir(), item.kind, minecraftVersion, testSelector)
 			if err != nil {
 				t.Fatalf("不支持的版本应返回空列表而不是错误：%v", err)
 			}
@@ -309,7 +309,7 @@ func TestListProfileLoaderVersionsKeepsServerAndNetworkErrors(t *testing.T) {
 			const minecraftVersion = "1.6.4"
 			endpoint := profileLoaderCatalogEndpoint(item.kind, minecraftVersion)
 			metadataTestStatusClient(t, map[string]metadataReply{endpoint: item.reply})
-			versions, stale, err := listProfileLoaderVersions(context.Background(), t.TempDir(), item.kind, minecraftVersion)
+			versions, stale, err := listProfileLoaderVersions(context.Background(), t.TempDir(), item.kind, minecraftVersion, testSelector)
 			if err == nil {
 				t.Fatalf("服务/网络故障必须返回错误，实际 versions=%+v stale=%v", versions, stale)
 			}
@@ -344,7 +344,7 @@ func TestListVersionsReturnsEmptyArrayForUnsupportedProfileLoader(t *testing.T) 
 
 			result, appErr := ListVersions(context.Background(), VersionListRequest{
 				Loader: item.loader, MinecraftVersion: minecraftVersion,
-			})
+			}, testSelector)
 			if appErr != nil {
 				t.Fatalf("ListVersions 不应报错：%v", appErr)
 			}
@@ -374,7 +374,7 @@ func TestListVersionsKeepsRetryableErrorForServerFailure(t *testing.T) {
 	metadataTestStatusClient(t, map[string]metadataReply{
 		profileLoaderCatalogEndpoint(KindFabric, minecraftVersion): {status: http.StatusBadGateway},
 	})
-	_, appErr := ListVersions(context.Background(), VersionListRequest{Loader: "fabric", MinecraftVersion: minecraftVersion})
+	_, appErr := ListVersions(context.Background(), VersionListRequest{Loader: "fabric", MinecraftVersion: minecraftVersion}, testSelector)
 	if appErr == nil || appErr.Code != ErrorCodeMetadata || !appErr.Retryable {
 		t.Fatalf("5xx 应是可重试的元数据错误，实际 %+v", appErr)
 	}
@@ -405,7 +405,7 @@ func TestListProfileLoaderVersionsKeepsStaleCacheOnUnsupportedStatus(t *testing.
 		endpoint: {status: http.StatusBadRequest, body: "[]"},
 	})
 
-	versions, stale, err := listProfileLoaderVersions(context.Background(), root, kind, minecraftVersion)
+	versions, stale, err := listProfileLoaderVersions(context.Background(), root, kind, minecraftVersion, testSelector)
 	if err != nil {
 		t.Fatalf("不支持的响应不应让陈旧缓存失效：%v", err)
 	}
@@ -440,7 +440,7 @@ func TestListForgeVersionsNormalizesLegacyPromotionAliases(t *testing.T) {
 					`<version>` + item.mc + `-1.0.0</version>` +
 					`</versions></versioning></metadata>`},
 			})
-			versions, stale, err := listForgeVersions(context.Background(), t.TempDir(), item.mc)
+			versions, stale, err := listForgeVersions(context.Background(), t.TempDir(), item.mc, testSelector)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -478,7 +478,7 @@ func TestListForgeVersionsResolvesRecommendedAndLatestSeparately(t *testing.T) {
 			`<version>1.8.9-` + latest + `</version>` +
 			`</versions></versioning></metadata>`},
 	})
-	versions, _, err := listForgeVersions(context.Background(), t.TempDir(), mc)
+	versions, _, err := listForgeVersions(context.Background(), t.TempDir(), mc, testSelector)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +509,7 @@ func TestListForgeVersionsDoesNotInventMissingPromotionWithMetadata(t *testing.T
 		"https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json": {status: http.StatusOK, body: `{"promos":{"1.20.1-recommended":"47.3.99","1.20.1-latest":"47.3.99"}}`},
 		forgeMavenMetadataURL: {status: http.StatusOK, body: `<metadata><versioning><versions><version>1.20.1-47.3.12</version></versions></versioning></metadata>`},
 	})
-	versions, _, err := listForgeVersions(context.Background(), t.TempDir(), "1.20.1")
+	versions, _, err := listForgeVersions(context.Background(), t.TempDir(), "1.20.1", testSelector)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -521,7 +521,7 @@ func TestListForgeVersionsDoesNotInventMissingPromotionWithMetadata(t *testing.T
 func TestListForgeVersionsOmitsUnsupportedLegacyVersions(t *testing.T) {
 	metadataTestStatusClient(t, map[string]metadataReply{})
 	for _, mc := range []string{"1.1", "1.4.7", "1.5.1"} {
-		versions, stale, err := listForgeVersions(context.Background(), t.TempDir(), mc)
+		versions, stale, err := listForgeVersions(context.Background(), t.TempDir(), mc, testSelector)
 		if err != nil || stale || len(versions) != 0 {
 			t.Fatalf("Forge %s 不应出现在可选目录：versions=%+v stale=%v err=%v", mc, versions, stale, err)
 		}
@@ -533,7 +533,7 @@ func TestListForgeVersionsKeepsPromotionsOnlyFallbackWhenMetadataFails(t *testin
 		"https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json": {status: http.StatusOK, body: `{"promos":{"1.7.10-recommended":"10.13.4.1614"}}`},
 		forgeMavenMetadataURL: {status: http.StatusBadGateway},
 	})
-	versions, _, err := listForgeVersions(context.Background(), t.TempDir(), "1.7.10")
+	versions, _, err := listForgeVersions(context.Background(), t.TempDir(), "1.7.10", testSelector)
 	if err != nil {
 		t.Fatal(err)
 	}

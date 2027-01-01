@@ -18,7 +18,6 @@ package launch
 import (
 	"context"
 	"strings"
-	"sync"
 )
 
 // AccountIdentity 是启动所需的最小身份集合（不含密码/refresh token）。
@@ -66,34 +65,6 @@ type AccountIdentityResolver interface {
 	ResolveIdentity(ctx context.Context, accountID string) (AccountIdentity, error)
 }
 
-// identityResolver 是进程内唯一的注入点。
-//
-// 用读写锁而不是裸变量：装配发生在启动期，但启动请求可能并发进来，
-// 之后只读；锁只保护「注入」与「读取指针」这一次内存访问，不参与任何 IO。
-var (
-	identityResolverMu sync.RWMutex
-	identityResolver   AccountIdentityResolver
-)
-
-// SetAccountIdentityResolver 注入账号身份解析器（应用启动时调用一次，之后只读）。
-//
-// 参数 resolver 为装配层实现；传 nil 表示不启用账号接入（所有启动沿用离线占位身份）。
-// 允许重复调用：测试与热重载场景下后一次覆盖前一次。
-func SetAccountIdentityResolver(resolver AccountIdentityResolver) {
-	identityResolverMu.Lock()
-	defer identityResolverMu.Unlock()
-
-	identityResolver = resolver
-}
-
-// currentAccountIdentityResolver 返回当前注入的解析器（可能为 nil）。
-func currentAccountIdentityResolver() AccountIdentityResolver {
-	identityResolverMu.RLock()
-	defer identityResolverMu.RUnlock()
-
-	return identityResolver
-}
-
 // resolveAccountIdentity 解析启动所需的账号身份。
 //
 // 参数 ctx 为调用上下文；accountID 为所选账号的本地 id。
@@ -106,14 +77,14 @@ func currentAccountIdentityResolver() AccountIdentityResolver {
 //   - 返回的身份缺 Username 或 UUID：返回 `LAUNCH_ACCOUNT_001`。
 //
 // 返回的 *Error 文案已脱敏（不含账号 id、token、路径）。
-func resolveAccountIdentity(ctx context.Context, accountID string) (AccountIdentity, *Error) {
+func (s *Module) resolveAccountIdentity(ctx context.Context, accountID string) (AccountIdentity, *Error) {
 	trimmedID := strings.TrimSpace(accountID)
 	if trimmedID == "" {
 		// 未选择账号：保持 P2 的离线占位行为（兼容旧调用）。
 		return AccountIdentity{}, nil
 	}
 
-	resolver := currentAccountIdentityResolver()
+	resolver := s.identityResolver
 	if resolver == nil {
 		// 装配缺失属于程序问题（不是用户能修的），归为系统错误。
 		return AccountIdentity{}, newSystemError(ErrorCodeLaunchAccount, messageLaunchAccountUnreadable)

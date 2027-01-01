@@ -10,7 +10,7 @@ import (
 // 不使用任何固定值。统计失败时返回 0，不影响列表本身。
 
 // fillContentStats 填充模组、光影包、资源包数量。
-func (s *InstanceService) fillContentStats(item Instance) Instance {
+func (s *instanceBackend) fillContentStats(item Instance) Instance {
 	game, err := s.gameDir(item)
 	if err != nil {
 		return item

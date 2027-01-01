@@ -387,13 +387,12 @@ func TestContentTransactionRecoveryRollsBackAndCommits(t *testing.T) {
 // ===== 运行中写保护 =====
 
 func TestContentWritesRejectedWhileRunningOrStopping(t *testing.T) {
-	original := instanceActivity
-	t.Cleanup(func() { instanceActivity = original })
 	for _, state := range []string{"running", "stopping", "starting_process"} {
 		t.Run(state, func(t *testing.T) {
 			fx := newInstanceFixture(t, "1.21.1", "fabric")
 			writeFile(t, filepath.Join(fx.gameDir, "mods", "a.jar"), fabricModJar(t, "a", "A", "1", "X", "A"))
-			instanceActivity = func(string) (string, bool) { return state, true }
+			// 依赖改为构造注入后，运行状态直接注入到该服务实例，不再改包级变量。
+			fx.service.activity = ActivityFunc(func(string) (string, bool) { return state, true })
 
 			if _, err := fx.service.SetContentEnabled(SetContentEnabledRequest{InstanceID: testInstanceID, Kind: KindMod, FileName: "a.jar", Enabled: false}); err == nil || !strings.Contains(err.Error(), "退出游戏后") {
 				t.Fatalf("运行中应拒绝启用/禁用: %v", err)
@@ -413,7 +412,6 @@ func TestContentWritesRejectedWhileRunningOrStopping(t *testing.T) {
 			}
 		})
 	}
-	instanceActivity = original
 }
 
 // ===== 内容任务：进度、取消、跨实例并行、同实例串行 =====

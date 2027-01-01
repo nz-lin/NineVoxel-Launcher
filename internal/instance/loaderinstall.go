@@ -22,9 +22,6 @@ func loaderLog(event, message string, attrs map[string]string) {
 var (
 	ensureLoaderProfile    = loader.EnsureProfile
 	prepareLoaderInstaller = loader.PrepareInstaller
-	resolveInstallerJava   = func(string, string, string) (string, error) {
-		return "", errors.New("尚未配置安装器 Java 解析器")
-	}
 
 	// 以下注入点便于测试替换：安装编排涉及网络与子进程，
 	// 单元测试需要在不联网、不起 JVM 的前提下验证顺序与错误处理。
@@ -38,8 +35,8 @@ var (
 
 	// prepareInstallerBaseVersion / runInstallerBaseInstall 便于测试替换原版下载，
 	// 让旧版 Forge 的安装编排可以在不联网、不写真实数据根的临时目录里验证。
-	prepareInstallerBaseVersion = version.PrepareInstallation
-	runInstallerBaseInstall     = func(s *InstanceService, ctx context.Context, item Instance, prepared version.Installation, maxProgress float64) (installArtifacts, error) {
+	prepareInstallerBaseVersionHook func(string) (version.Installation, error)
+	runInstallerBaseInstall         = func(s *instanceBackend, ctx context.Context, item Instance, prepared version.Installation, maxProgress float64) (installArtifacts, error) {
 		return s.installPreparedRange(ctx, item, prepared, s.runPlan, maxProgress)
 	}
 
@@ -47,32 +44,43 @@ var (
 	//
 	// 抽成变量是因为它需要走全局下载队列（绑定真实数据根），
 	// 而集成测试要在临时目录里跑完整安装流程。
-	runLoaderInstallPlan = func(s *InstanceService, ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
+	runLoaderInstallPlan = func(s *instanceBackend, ctx context.Context, id string, plan download.TransferPlan, base, span float64) error {
 		return s.runPlan(ctx, id, plan, base, span)
 	}
 )
 
-// SetInstallJavaResolver injects the same Java priority used by launch:
-// instance runtime, instance path, global path, then selected runtime.
+// prepareInstallerBaseVersion 解析原版基础版本的安装信息。
 //
-// 第三个参数是 MC 版本：没有显式配置时按该版本声明的 Java 要求自动匹配。
-// 安装器对 Java 版本同样敏感——用 Java 25 跑 1.7.10 的 Forge installer 会直接失败。
-// Java 16 的安装器要求由 runtime.ResolveRuntimeExecutableForInstaller 允许
-// 使用更高的兼容 Java；游戏启动仍按版本声明严格匹配。
-func SetInstallJavaResolver(resolver func(customPath, customRuntimeID, mcVersion string) (string, error)) {
-	if resolver != nil {
-		resolveInstallerJava = resolver
+// 测试可用包级钩子 prepareInstallerBaseVersionHook 替换原版下载，让旧版 Forge 的
+// 安装编排可以在不联网、不写真实数据根的临时目录里验证。
+func (s *instanceBackend) prepareInstallerBaseVersion(versionID string) (version.Installation, error) {
+	if hook := prepareInstallerBaseVersionHook; hook != nil {
+		return hook(versionID)
 	}
+	return s.prepareInstallation(versionID)
 }
 
-func (s *InstanceService) installProfileLoader(ctx context.Context, item Instance, kind loader.Kind) error {
+// resolveInstallJava 解析加载器安装器使用的 Java 路径。
+//
+// 与启动使用同一优先级（实例运行时 → 实例路径 → 全局路径 → 按 MC 版本自动匹配），
+// 解析器由组合根经 Deps.InstallJava 注入；未注入时返回明确错误。
+// Java 16 的安装器要求由 runtime.ResolveRuntimeExecutableForInstaller 允许
+// 使用更高的兼容 Java；游戏启动仍按版本声明严格匹配。
+func (s *instanceBackend) resolveInstallJava(customPath, customRuntimeID, mcVersion string) (string, error) {
+	if s.installJava == nil {
+		return "", errors.New("尚未配置安装器 Java 解析器")
+	}
+	return s.installJava(customPath, customRuntimeID, mcVersion)
+}
+
+func (s *instanceBackend) installProfileLoader(ctx context.Context, item Instance, kind loader.Kind) error {
 	if err := s.reportInstallationStage(item.ID, installResolvingLoader, 0, 0, 0); err != nil {
 		return err
 	}
 	loaderLog("instance.loader.metadata.start", "读取加载器元数据", map[string]string{
 		"instanceId": item.ID, "loader": string(kind), "mcVersion": item.MCVersion, "loaderVersion": item.LoaderVersion,
 	})
-	versionID, appErr := ensureLoaderProfile(ctx, kind, item.MCVersion, item.LoaderVersion)
+	versionID, appErr := ensureLoaderProfile(ctx, kind, item.MCVersion, item.LoaderVersion, s.ensureMinecraftMetadata, s.sourceSelector())
 	if appErr != nil {
 		loaderLog("instance.loader.metadata.failed", "读取加载器元数据失败", map[string]string{"instanceId": item.ID})
 		return appErr
@@ -107,18 +115,18 @@ func (s *InstanceService) installProfileLoader(ctx context.Context, item Instanc
 // `--installClient` 是上游可能移除的入口，而 processor jar 是安装器自带、
 // 由官方维护的产物。编排它们不改变「加载器产物由官方代码生成」这一前提，
 // 只是不再依赖那个命令行入口。
-func (s *InstanceService) installInstallerLoader(ctx context.Context, item Instance, kind loader.Kind) error {
+func (s *instanceBackend) installInstallerLoader(ctx context.Context, item Instance, kind loader.Kind) error {
 	loaderLog("instance.loader.metadata.start", "解析 Minecraft 基础版本元数据", map[string]string{
 		"instanceId": item.ID, "loader": string(kind), "mcVersion": item.MCVersion, "loaderVersion": item.LoaderVersion,
 	})
-	prepared, err := prepareInstallerBaseVersion(item.MCVersion)
+	prepared, err := s.prepareInstallerBaseVersion(item.MCVersion)
 	if err != nil {
 		return fmt.Errorf("解析 Minecraft 基础版本失败：%w", err)
 	}
 	if err := s.reportInstallationStage(item.ID, installResolvingLoader, 0, 0, 0); err != nil {
 		return err
 	}
-	installer, appErr := prepareLoaderInstaller(ctx, kind, item.MCVersion, item.LoaderVersion)
+	installer, appErr := prepareLoaderInstaller(ctx, kind, item.MCVersion, item.LoaderVersion, s.sourceSelector())
 	if appErr != nil {
 		return appErr
 	}
@@ -150,7 +158,7 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	if jarErr != nil {
 		return jarErr
 	}
-	plan, planErr := planForgeInstall(ctx, kind, s.root, installer.InstallerPath, vanillaJar)
+	plan, planErr := planForgeInstall(ctx, kind, s.root, installer.InstallerPath, vanillaJar, s.sourceSelector())
 	if planErr != nil {
 		loaderLog("instance.loader.processor_plan.failed", "生成 processor 安装计划失败", map[string]string{
 			"instanceId": item.ID, "loader": string(kind),
@@ -168,7 +176,7 @@ func (s *InstanceService) installInstallerLoader(ctx context.Context, item Insta
 	// 格式才解析 Java。
 	javaPath := ""
 	if !plan.Legacy && len(plan.Processors) > 0 {
-		javaPath, err = resolveInstallerJava(item.CustomJavaPath, item.CustomJavaRuntimeID, item.MCVersion)
+		javaPath, err = s.resolveInstallJava(item.CustomJavaPath, item.CustomJavaRuntimeID, item.MCVersion)
 		if err != nil {
 			return fmt.Errorf("无法为 %s 安装器准备 Java：%w", strings.ToUpper(string(kind)), err)
 		}
@@ -418,7 +426,7 @@ func vanillaClientJarPath(root, minecraftVersion string) (string, error) {
 	return absolute, nil
 }
 
-func (s *InstanceService) setResolvedVersionID(instanceID, versionID string) error {
+func (s *instanceBackend) setResolvedVersionID(instanceID, versionID string) error {
 	if !safeVersionDirectoryName(versionID) {
 		return errors.New("加载器版本目录无效")
 	}
@@ -459,7 +467,7 @@ func (s *InstanceService) setResolvedVersionID(instanceID, versionID string) err
 // 和规范化后的加载器版本。旧版 Forge 历史实例可能带着短别名
 // （如 10.13.4.1614）；若不归一化，下一次安装的快速路径会按别名算出另一个
 // loader.VersionID 而找不到刚写出的清单，表现为重复安装或实例核心不可用。
-func (s *InstanceService) setResolvedLoaderVersionID(instanceID, versionID, loaderVersion string) error {
+func (s *instanceBackend) setResolvedLoaderVersionID(instanceID, versionID, loaderVersion string) error {
 	if err := s.setResolvedVersionID(instanceID, versionID); err != nil {
 		return err
 	}
@@ -484,7 +492,7 @@ func (s *InstanceService) setResolvedLoaderVersionID(instanceID, versionID, load
 //
 // 必须做引用检查：核心版本由所有实例共用，直接删除会让其他仍在使用该版本的
 // 实例无法启动，而故障现象与操作对象完全无关（A 实例换加载器，B 实例起不来）。
-func (s *InstanceService) removeObsoleteLoaderVersion(item Instance, currentVersionID string) {
+func (s *instanceBackend) removeObsoleteLoaderVersion(item Instance, currentVersionID string) {
 	previous := strings.TrimSpace(item.VersionID)
 	if previous == "" || previous == item.MCVersion || previous == currentVersionID {
 		return
@@ -504,7 +512,7 @@ func safeVersionDirectoryName(versionID string) bool {
 
 // UpdateLoader switches an instance to a new loader release and starts a real
 // reinstall. The old loader directory is removed only after the new install succeeds.
-func (s *InstanceService) UpdateLoader(req ChangeLoaderRequest) (Instance, error) {
+func (s *instanceBackend) UpdateLoader(req ChangeLoaderRequest) (Instance, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
@@ -554,7 +562,7 @@ func (s *InstanceService) UpdateLoader(req ChangeLoaderRequest) (Instance, error
 
 // UninstallLoader returns an instance to the vanilla core. Loader-only version
 // files are removed and jar mods are disabled so the next launch is truly vanilla.
-func (s *InstanceService) UninstallLoader(req IDRequest) (Instance, error) {
+func (s *instanceBackend) UninstallLoader(req IDRequest) (Instance, error) {
 	s.mu.Lock()
 	if err := s.openLocked(); err != nil {
 		s.mu.Unlock()

@@ -17,7 +17,7 @@ import (
 // 旧实例的版本 JSON 和清单仍引用 ModLauncher 8.0.x/8.1.2；启动参数阶段
 // 会把 classpath 中的旧版本替换为兼容 jar。这里只负责把兼容 jar 放入
 // 实例核心并登记清单，不修改官方版本 JSON，保证现有实例无需重装。
-func (s *InstanceService) ensureForgeModLauncherCompatibility(
+func (s *instanceBackend) ensureForgeModLauncherCompatibility(
 	ctx context.Context,
 	instanceID, versionID string,
 ) (bool, error) {

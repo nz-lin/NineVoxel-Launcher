@@ -11,7 +11,7 @@ import (
 //
 // 无法读取租约表时按「正在使用」处理：宁可留下一个无人引用的版本目录，
 // 也不能删掉游戏正在加载的 JAR。
-func (s *InstanceService) versionInUseByRunningGame(versionID string) bool {
+func (s *instanceBackend) versionInUseByRunningGame(versionID string) bool {
 	if versionID == "" || s == nil || s.root == "" {
 		return false
 	}

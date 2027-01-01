@@ -24,7 +24,7 @@ func instanceCoreRel(instanceID string) string {
 }
 
 // instanceCoreRootFor 返回实例核心目录的绝对路径并校验边界。
-func (s *InstanceService) instanceCoreRootFor(instanceID string) (string, error) {
+func (s *instanceBackend) instanceCoreRootFor(instanceID string) (string, error) {
 	if !validateInstanceID(instanceID) {
 		return "", errors.New("实例标识无效")
 	}
@@ -95,7 +95,7 @@ func migrateLegacyInstanceCore(root, instanceID, versionID string) error {
 // strict 为 true 时任一必需文件缺失或校验失败即返回错误且不写清单（安装/迁移
 // 正式路径）；为 false 时尽量复制已存在的文件并写入清单，由随后的校验报告
 // 缺失项（修复入口）。
-func (s *InstanceService) materializeInstanceCore(instanceID, versionID string, strict bool) error {
+func (s *instanceBackend) materializeInstanceCore(instanceID, versionID string, strict bool) error {
 	coreRoot, err := s.instanceCoreRootFor(instanceID)
 	if err != nil {
 		return err
@@ -117,7 +117,7 @@ func (s *InstanceService) materializeInstanceCore(instanceID, versionID string, 
 
 // ensureInstanceCoreMaterialized 确保实例 core 已有该版本的安装清单；
 // 没有时从下载缓存按清单生成（缓存文件缺失时允许部分物化，随后校验会报告问题）。
-func (s *InstanceService) ensureInstanceCoreMaterialized(instanceID, versionID string) error {
+func (s *instanceBackend) ensureInstanceCoreMaterialized(instanceID, versionID string) error {
 	coreRoot, err := s.instanceCoreRootFor(instanceID)
 	if err != nil {
 		return err
@@ -145,7 +145,7 @@ func instanceCoreHasManifest(root, instanceID, versionID string) bool {
 }
 
 // ensureInstanceCoreDirs 在创建实例时初始化自洽的核心目录骨架。
-func (s *InstanceService) ensureInstanceCoreDirs(instanceID string) error {
+func (s *instanceBackend) ensureInstanceCoreDirs(instanceID string) error {
 	coreRoot, err := s.instanceCoreRootFor(instanceID)
 	if err != nil {
 		return err
@@ -154,7 +154,7 @@ func (s *InstanceService) ensureInstanceCoreDirs(instanceID string) error {
 }
 
 // instanceCoreInstalled 是带服务状态的实例核心可用性判断（供列表与安装状态使用）。
-func (s *InstanceService) instanceCoreInstalled(instanceID, versionID string) bool {
+func (s *instanceBackend) instanceCoreInstalled(instanceID, versionID string) bool {
 	return instanceCoreVersionInstalled(s.root, instanceID, versionID)
 }
 
@@ -162,7 +162,7 @@ func (s *InstanceService) instanceCoreInstalled(instanceID, versionID string) bo
 //
 // 只作用于当前实例 core，不触碰其他实例与共享下载缓存；删除经由
 // core.RemoveVersionDir（带路径与运行租约校验）。运行中的实例由调用方提前拒绝。
-func (s *InstanceService) removeInstanceCoreVersion(instanceID, versionID string) {
+func (s *instanceBackend) removeInstanceCoreVersion(instanceID, versionID string) {
 	if versionID == "" || !safeVersionDirectoryName(versionID) {
 		return
 	}
@@ -182,9 +182,19 @@ func (s *InstanceService) removeInstanceCoreVersion(instanceID, versionID string
 // 只要实例存在尚未结束的启动生命周期（preparing / starting_process /
 // running / stopping 等），写操作必须被拒绝。调用方应在前端入口和后端
 // Wails 方法中都调用本函数，并在取得实例级锁后再次检查。
+// launchActiveState 是测试注入接缝：生产路径由 instanceBackend.launchActivity（组合根注入
+// launch 模块方法）查询；直接调用包级 CheckInstanceMutable 的单测可替换它注入运行状态。
+var launchActiveState func(instanceID string) (string, bool)
+
+// CheckInstanceMutable 是不依赖实例服务句柄的运行状态检查（供无法取得服务句柄的路径使用）。
+//
+// 生产路径（实例服务方法）走 (*instanceBackend).checkInstanceMutableLocked，经注入的
+// launch 模块查询；本函数只读取测试接缝，未注入时按未运行处理。
 func CheckInstanceMutable(instanceID string) error {
-	if _, active := launchActiveState(instanceID); active {
-		return launch.ErrInstanceRunning
+	if launchActiveState != nil {
+		if _, active := launchActiveState(instanceID); active {
+			return launch.ErrInstanceRunning
+		}
 	}
 	return nil
 }
@@ -192,10 +202,21 @@ func CheckInstanceMutable(instanceID string) error {
 // InstanceRunningWriteMessage 是运行中拒绝写入时对用户展示的统一文案。
 const InstanceRunningWriteMessage = launch.InstanceRunningWriteMessage
 
-// launchActiveState 抽成变量便于测试注入运行状态。
-var launchActiveState = launch.InstanceActiveState
+// launchActive 查询实例当前是否处于启动生命周期内：优先使用注入的 launch 模块。
+func (s *instanceBackend) launchActive(instanceID string) (string, bool) {
+	if s != nil && s.launchActivity != nil {
+		return s.launchActivity(instanceID)
+	}
+	if launchActiveState != nil {
+		return launchActiveState(instanceID)
+	}
+	return "", false
+}
 
-// checkInstanceMutableLocked 在持有 s.mu 时再次检查运行状态。
-func (s *InstanceService) checkInstanceMutableLocked(instanceID string) error {
-	return CheckInstanceMutable(instanceID)
+// checkInstanceMutableLocked 检查运行状态：实例处于启动生命周期内时拒绝写入。
+func (s *instanceBackend) checkInstanceMutableLocked(instanceID string) error {
+	if _, active := s.launchActive(instanceID); active {
+		return launch.ErrInstanceRunning
+	}
+	return nil
 }

@@ -49,7 +49,7 @@ func TestBatchUpdateInstancesPersistsGroupAndFavorite(t *testing.T) {
 		}
 	}
 
-	reopened := &InstanceService{root: s.root}
+	reopened := &instanceBackend{root: s.root}
 	defer reopened.ServiceShutdown()
 	persisted, listErr := reopened.ListInstances()
 	if listErr != nil {

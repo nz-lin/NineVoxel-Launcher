@@ -94,21 +94,14 @@ type VersionListRequest struct {
 }
 
 // ParseKind normalizes and validates a loader identifier.
+//
+// 合法取值由 Registry 决定：内置原版/加载器与通过 RegisterProvider 注册的新加载器均可识别。
 func ParseKind(raw string) (Kind, error) {
-	switch Kind(strings.ToLower(strings.TrimSpace(raw))) {
-	case KindVanilla:
-		return KindVanilla, nil
-	case KindFabric:
-		return KindFabric, nil
-	case KindQuilt:
-		return KindQuilt, nil
-	case KindForge:
-		return KindForge, nil
-	case KindNeoForge:
-		return KindNeoForge, nil
-	default:
+	kind := Kind(strings.ToLower(strings.TrimSpace(raw)))
+	if _, ok := defaultRegistry.Provider(kind); !ok {
 		return "", inputError("请选择有效的游戏核心或模组加载器。")
 	}
+	return kind, nil
 }
 
 func validateMinecraftVersion(version string) (string, error) {
@@ -149,6 +142,12 @@ func VersionID(kind Kind, minecraftVersion, loaderVersion string) (string, error
 	version, err := validateLoaderVersion(loaderVersion)
 	if err != nil {
 		return "", err
+	}
+	// 新加载器可通过实现 VersionIDProvider 自行决定版本目录名，无需修改本分支。
+	if provider, ok := defaultRegistry.Provider(kind); ok {
+		if namer, ok := provider.(VersionIDProvider); ok {
+			return namer.VersionID(mc, version)
+		}
 	}
 	switch kind {
 	case KindFabric:

@@ -321,43 +321,17 @@ type supervisor struct {
 
 	// emitter 为事件发射器（可为 nil：为 nil 时只维护状态、不发事件）。
 	emitter *events.Emitter
+
+	// owner 指回所属模块实例：终态收尾时需要访问模块的日志通道与钩子。
+	owner *Module
 }
 
-// globalSupervisor 是进程级 supervisor 单例。
-var globalSupervisor = &supervisor{}
-
-// postLaunchHook 在游戏进程成功进入 running 后调用（截至装配层注入）。
-// 用于实现「启动后最小化启动器」等界面行为；调用失败不影响启动本身。
-var postLaunchHook func()
-
-// SetPostLaunchHook 注入启动成功后的回调；nil 表示停用。
-func SetPostLaunchHook(hook func()) {
-	postLaunchHook = hook
-}
-
-// launchOutcomeHook 在启动异常结束（崩溃或启动阶段失败）后回调，供装配层
-// 记录实例级异常标记；不影响收尾流程。
-var launchOutcomeHook func(instanceID, outcome string)
-
-// SetLaunchOutcomeHook 注入启动结局回调；nil 表示停用。
-func SetLaunchOutcomeHook(hook func(instanceID, outcome string)) {
-	launchOutcomeHook = hook
-}
-
-func notifyLaunchOutcome(instanceID, outcome string) {
-	if instanceID == "" || launchOutcomeHook == nil {
+// notifyLaunchOutcome 在启动异常结束时回调装配层（钩子为空或实例为空时跳过）。
+func (s *Module) notifyLaunchOutcome(instanceID, outcome string) {
+	if instanceID == "" || s.launchOutcomeHook == nil {
 		return
 	}
-	launchOutcomeHook(instanceID, outcome)
-}
-
-// BindSupervisorEmitter 把事件发射器绑定给 supervisor。
-//
-// 供装配层在应用实例就绪后调用；参数为 nil 时视为解绑（此后不发事件）。
-func BindSupervisorEmitter(emitter *events.Emitter) {
-	globalSupervisor.mu.Lock()
-	globalSupervisor.emitter = emitter
-	globalSupervisor.mu.Unlock()
+	s.launchOutcomeHook(instanceID, outcome)
 }
 
 // newLaunchID 生成一个 launchId（UUID v4）。
@@ -489,23 +463,18 @@ func (s *supervisor) expireStaleFinished(now time.Time) {
 //
 // 惰性创建：启动服务可能在任何时刻被调用，而租约必须在进程创建**之前**登记，
 // 不能依赖某个初始化顺序。
-var (
-	launchLeaseOnce sync.Once
-	launchLeaseMgr  *core.LeaseManager
-)
-
 // currentLeaseManager 返回进程级租约管理器。
-func currentLeaseManager() *core.LeaseManager {
-	launchLeaseOnce.Do(func() {
+func (s *Module) currentLeaseManager() *core.LeaseManager {
+	s.launchLeaseOnce.Do(func() {
 		root, err := resolveResourceRoot()
 		if err != nil {
 			// 数据根不可用时返回 nil，调用方据此跳过租约登记并记录告警；
 			// 直接拒绝启动会更糟——启动流程本身还会给出更准确的错误。
 			return
 		}
-		launchLeaseMgr = core.NewLeaseManager(root)
+		s.launchLeaseMgr = core.NewLeaseManager(root)
 	})
-	return launchLeaseMgr
+	return s.launchLeaseMgr
 }
 
 // InstanceActiveState 返回实例当前是否有尚未结束的启动生命周期。
@@ -514,14 +483,14 @@ func currentLeaseManager() *core.LeaseManager {
 // starting_process / running / stopping 等），就返回 (state, true)。
 // 实例写入操作必须调用本函数并在活动期间拒绝修改，避免运行中的游戏
 // 读取到被替换、删除或改名后的内容文件。
-func InstanceActiveState(instanceID string) (string, bool) {
+func (s *Module) InstanceActiveState(instanceID string) (string, bool) {
 	id := strings.TrimSpace(instanceID)
 	if id == "" {
 		return "", false
 	}
-	globalSupervisor.mu.Lock()
-	record := globalSupervisor.active
-	globalSupervisor.mu.Unlock()
+	s.supervisor.mu.Lock()
+	record := s.supervisor.active
+	s.supervisor.mu.Unlock()
 	if record == nil {
 		return "", false
 	}
@@ -544,8 +513,8 @@ func InstanceActiveState(instanceID string) (string, bool) {
 // 「进程已在运行但租约还没生效」的窗口，此时删除该版本会让游戏找不到 JAR。
 //
 // 返回的释放函数由 supervisor 在进程退出后调用（见 finalize）。
-func acquireVersionLease(versionID string, pid uint32, startMs int64) (core.Lease, *Error) {
-	manager := currentLeaseManager()
+func (s *Module) acquireVersionLease(versionID string, pid uint32, startMs int64) (core.Lease, *Error) {
+	manager := s.currentLeaseManager()
 	if manager == nil || strings.TrimSpace(versionID) == "" {
 		// 数据根不可用或版本未知：跳过租约，但只影响「删除保护」，
 		// 不影响本次启动本身。
@@ -574,7 +543,7 @@ func acquireVersionLease(versionID string, pid uint32, startMs int64) (core.Leas
 //
 // 参数 req 为启动请求；返回受理结果（launchId、受理时间、初始状态）。
 // 任何一步失败都会把记录置为 `failed` 并返回错误（状态记录保留，供查询失败原因）。
-func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
+func (s *Module) StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 	// 第一步：生成 launchId。生成失败（随机源不可用）属于系统错误。
 	launchID, err := newLaunchID()
 	if err != nil {
@@ -593,15 +562,15 @@ func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 
 	// D-9：只允许单个活动启动。这里在 s.mu 下同时完成「检查 + 占位」，
 	// 避免两个并发请求都通过检查。
-	globalSupervisor.mu.Lock()
-	globalSupervisor.expireStaleFinished(time.Now().UTC())
+	s.supervisor.mu.Lock()
+	s.supervisor.expireStaleFinished(time.Now().UTC())
 
-	if active := globalSupervisor.active; active != nil {
+	if active := s.supervisor.active; active != nil {
 		// 已有活动启动：按当前状态给出精确文案。
 		active.mu.Lock()
 		state := active.state
 		active.mu.Unlock()
-		globalSupervisor.mu.Unlock()
+		s.supervisor.mu.Unlock()
 
 		if state == StateStopping {
 			// 已在停止中：仍然拒绝新启动（旧进程还没退出），但文案要说清楚。
@@ -613,22 +582,22 @@ func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 	}
 
 	// 占位：后续步骤都在这个记录上迁移状态。
-	globalSupervisor.active = record
-	globalSupervisor.mu.Unlock()
+	s.supervisor.active = record
+	s.supervisor.mu.Unlock()
 
 	// 记录初始状态的事件：`preparing` 已经是构造时的状态，
 	// 但事件必须从第一次迁移开始发。这里直接从 preparing 迁到 resolving_runtime。
-	if transErr := transitionAndEmit(record, StateResolvingRuntime, ""); transErr != nil {
-		return failLaunch(record, transErr)
+	if transErr := s.transitionAndEmit(record, StateResolvingRuntime, ""); transErr != nil {
+		return s.failLaunch(record, transErr)
 	}
 
 	// 第二步：解析运行时与实例配置。
 	//
 	// 按实例启动时，绝对游戏目录、实例 Java、内存上限与 JVM 参数都在后端解析；
 	// 前端只传 instanceId，避免把绝对路径暴露到界面或浏览器存储。
-	resolvedReq, resolveErr := resolveStartLaunchRequest(req)
+	resolvedReq, resolveErr := s.resolveStartLaunchRequest(req)
 	if resolveErr != nil {
-		return failLaunch(record, resolveErr)
+		return s.failLaunch(record, resolveErr)
 	}
 	req = resolvedReq
 	record.mu.Lock()
@@ -637,13 +606,13 @@ func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 	record.mu.Unlock()
 
 	// 第三步：构建启动计划。
-	if transErr := transitionAndEmit(record, StateBuildingArguments, ""); transErr != nil {
-		return failLaunch(record, transErr)
+	if transErr := s.transitionAndEmit(record, StateBuildingArguments, ""); transErr != nil {
+		return s.failLaunch(record, transErr)
 	}
 
-	plan, planErr := buildPlanForLaunch(req)
+	plan, planErr := s.buildPlanForLaunch(req)
 	if planErr != nil {
-		return failLaunch(record, planErr)
+		return s.failLaunch(record, planErr)
 	}
 
 	// 第四步：**建日志通道（必须在启动进程之前）**。
@@ -651,24 +620,24 @@ func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 	// P2-05 的 `dispatchGameOutput` 依赖 `CurrentGameLogChannel()`，
 	// 没有活动通道时**静默丢弃所有输出**。因此顺序必须是「建通道 → 启动进程」，
 	// 且通道不可用时中止启动——带着空通道启动等于让用户事后什么都看不到。
-	channel := StartGameLogChannel(launchID, globalSupervisor.currentEmitter())
+	channel := s.StartGameLogChannel(launchID, s.supervisor.currentEmitter())
 	if channel == nil || !channel.available() {
 		// 通道不可用（日志目录不可写）：中止启动。
-		StopGameLogChannel()
-		return failLaunch(record, newSystemError(ErrorCodeLaunchLog,
+		s.StopGameLogChannel()
+		return s.failLaunch(record, newSystemError(ErrorCodeLaunchLog,
 			messageLaunchLogChannelFailed))
 	}
 
 	// 第五步：创建进程。
-	if transErr := transitionAndEmit(record, StateStartingProcess, ""); transErr != nil {
-		StopGameLogChannel()
-		return failLaunch(record, transErr)
+	if transErr := s.transitionAndEmit(record, StateStartingProcess, ""); transErr != nil {
+		s.StopGameLogChannel()
+		return s.failLaunch(record, transErr)
 	}
 
-	process, startErr := StartGameProcess(plan, plan.JavaExecutablePath)
+	process, startErr := s.StartGameProcess(plan, plan.JavaExecutablePath)
 	if startErr != nil {
-		StopGameLogChannel()
-		return failLaunch(record, startErr)
+		s.StopGameLogChannel()
+		return s.failLaunch(record, startErr)
 	}
 
 	// 第五步半：登记运行时租约。
@@ -676,12 +645,12 @@ func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 	// 在进程创建之后、进入 running 之前登记：此时已有 PID 可用于崩溃恢复，
 	// 而游戏尚未开始加载 JAR。若这一步失败，必须回收已启动的进程，
 	// 否则会留下一个不受租约保护的游戏。
-	lease, leaseErr := acquireVersionLease(record.versionID,
+	lease, leaseErr := s.acquireVersionLease(record.versionID,
 		uint32(process.Process.Pid), process.StartedAtMillis())
 	if leaseErr != nil {
-		StopGameLogChannel()
-		go globalSupervisor.finishRecord(record, process, StateFailed, StopReasonStartupFailed, StopResultKilled, true)
-		return failLaunch(record, leaseErr)
+		s.StopGameLogChannel()
+		go s.supervisor.finishRecord(record, process, StateFailed, StopReasonStartupFailed, StopResultKilled, true)
+		return s.failLaunch(record, leaseErr)
 	}
 	record.mu.Lock()
 	record.lease = lease
@@ -693,17 +662,17 @@ func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 	record.startedAtMs = process.StartedAtMillis()
 	record.mu.Unlock()
 
-	if transErr := transitionAndEmit(record, StateRunning, ""); transErr != nil {
+	if transErr := s.transitionAndEmit(record, StateRunning, ""); transErr != nil {
 		// 极端情形：进程已起但状态迁移失败。仍要收尾，避免留下孤儿进程。
-		go globalSupervisor.finishRecord(record, process, StateStopping, StopReasonStartupFailed, StopResultKilled, true)
-		return failLaunch(record, transErr)
+		go s.supervisor.finishRecord(record, process, StateStopping, StopReasonStartupFailed, StopResultKilled, true)
+		return s.failLaunch(record, transErr)
 	}
-	if hook := postLaunchHook; hook != nil {
+	if hook := s.postLaunchHook; hook != nil {
 		hook()
 	}
 
 	// 退出监视：**单一 goroutine** 调用 Cmd.Wait()（卡面第 5 条）。
-	go globalSupervisor.watchProcess(record, process)
+	go s.supervisor.watchProcess(record, process)
 
 	// 返回受理结果。
 	record.mu.Lock()
@@ -732,11 +701,11 @@ func StartLaunchProcess(req StartLaunchRequest) (LaunchAcceptedResult, *Error) {
 // 失败记录**保留**在 active 位置（不回退），供 `GetLaunchStatus` 查询失败原因。
 // 但进程未启动，因此不会阻塞下一次启动——由 `StopLaunchProcess` 或下一次
 // `StartLaunchProcess` 前的清理处理（见 `globalSupervisor.active` 的处理逻辑）。
-func failLaunch(record *launchRecord, cause *Error) (LaunchAcceptedResult, *Error) {
+func (s *Module) failLaunch(record *launchRecord, cause *Error) (LaunchAcceptedResult, *Error) {
 	record.mu.Lock()
 	// 若当前状态已是终态（例如迁移被拒后又在别处失败），不重复迁移。
 	if record.state != StateFailed && record.state != StateCancelled && record.state != StateExited {
-		if transErr := globalSupervisor.transitionLocked(record, StateFailed, StopReasonStartupFailed); transErr != nil {
+		if transErr := s.supervisor.transitionLocked(record, StateFailed, StopReasonStartupFailed); transErr != nil {
 			// 迁移本身失败：直接设置状态，保证记录处于可清理的终态。
 			record.state = StateFailed
 			record.finishedAtMs = time.Now().UTC().UnixMilli()
@@ -745,14 +714,14 @@ func failLaunch(record *launchRecord, cause *Error) (LaunchAcceptedResult, *Erro
 	record.mu.Unlock()
 
 	// 释放 active 占位：失败记录移到 lastFinished，允许用户重试。
-	globalSupervisor.mu.Lock()
-	if globalSupervisor.active == record {
-		globalSupervisor.active = nil
-		globalSupervisor.lastFinished = record
+	s.supervisor.mu.Lock()
+	if s.supervisor.active == record {
+		s.supervisor.active = nil
+		s.supervisor.lastFinished = record
 	}
-	globalSupervisor.mu.Unlock()
+	s.supervisor.mu.Unlock()
 
-	notifyLaunchOutcome(record.instanceID, "startup_failed")
+	s.notifyLaunchOutcome(record.instanceID, "startup_failed")
 	return LaunchAcceptedResult{}, cause
 }
 
@@ -853,7 +822,7 @@ func (s *supervisor) finalize(record *launchRecord, process *GameProcess) {
 	session, hasSession := buildPlaySessionRecord(record)
 	record.mu.Unlock()
 	if hasSession {
-		emitPlaySessionRecord(session)
+		s.owner.emitPlaySessionRecord(session)
 	}
 
 	// 第 2 步半：释放运行时租约。
@@ -882,7 +851,7 @@ func (s *supervisor) finalize(record *launchRecord, process *GameProcess) {
 	}
 
 	// 第 4 步：关闭日志通道（会把队列剩余行尽量落盘）。
-	StopGameLogChannel()
+	s.owner.StopGameLogChannel()
 
 	// 释放记录：从 active 移到 lastFinished，允许再次启动。
 	s.mu.Lock()
@@ -904,7 +873,7 @@ func (s *supervisor) finalize(record *launchRecord, process *GameProcess) {
 		instanceID := record.instanceID
 		outcome := record.outcome
 		record.mu.Unlock()
-		notifyLaunchOutcome(instanceID, outcome)
+		s.owner.notifyLaunchOutcome(instanceID, outcome)
 	}
 }
 
@@ -941,10 +910,10 @@ func (s *supervisor) currentEmitter() *events.Emitter {
 //
 // 参数 record 为记录；to 为目标状态；stopReason 为停止原因。
 // 返回 `*Error` 或 nil。
-func transitionAndEmit(record *launchRecord, to string, stopReason string) *Error {
+func (s *Module) transitionAndEmit(record *launchRecord, to string, stopReason string) *Error {
 	record.mu.Lock()
 	defer record.mu.Unlock()
-	return globalSupervisor.transitionLocked(record, to, stopReason)
+	return s.supervisor.transitionLocked(record, to, stopReason)
 }
 
 // buildPlanForLaunch 由启动请求构建 LaunchPlan。
@@ -960,14 +929,14 @@ func transitionAndEmit(record *launchRecord, to string, stopReason string) *Erro
 // 启动前必须确认「这个 Java 真能跑起来」，否则进程会以难懂的系统错误失败。
 // 代价是每次启动多做一次 `java -version` 探针（约 1 秒），
 // 相对「启动后立刻崩溃」是可接受的。
-func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
+func (s *Module) buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 	javaPath := strings.TrimSpace(req.JavaPath)
 	if javaPath == "" {
 		return nil, newInputError(ErrorCodeLaunchRequest, "请先选择 Java 可执行文件。")
 	}
 
 	// P2-01：Java 三层校验。
-	javaResult := validateJavaPathForLaunch(javaPath)
+	javaResult := s.validateJavaPathForLaunch(javaPath)
 	if !javaResult.Valid {
 		// 把 Java 校验的错误码与文案原样透传（用户需要知道是哪个问题）。
 		code := javaResult.ErrorCode
@@ -1017,13 +986,13 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 	// P3 账号接入：先解析所选账号身份，再决定走哪条构建路径。
 	// 解析放在 Java 校验与版本加载之后：账号失效不该掩盖「Java / 版本根本不可用」
 	// 这类更基础、更省时间的错误；也避免为一次注定失败的启动去刷新凭证。
-	identity, identityErr := resolveAccountIdentity(context.Background(), req.AccountID)
+	identity, identityErr := s.resolveAccountIdentity(context.Background(), req.AccountID)
 	if identityErr != nil {
 		// 原样透传 `LAUNCH_ACCOUNT_001`（failLaunch 会记录，文案已脱敏）。
 		return nil, identityErr
 	}
 
-	overlay, overlayErr := prepareLWJGL2Arm64Overlay(context.Background(), req.lwjgl2Arm64Mode, javaPath, outcome.merged.Libraries)
+	overlay, overlayErr := s.prepareLWJGL2Arm64Overlay(context.Background(), req.lwjgl2Arm64Mode, javaPath, outcome.merged.Libraries)
 	if overlayErr != nil {
 		return nil, overlayErr
 	}
@@ -1068,9 +1037,6 @@ func buildPlanForLaunch(req StartLaunchRequest) (*LaunchPlan, *Error) {
 	return plan, nil
 }
 
-// validateJavaPathForLaunch 是启动前 Java 校验的可测试接缝；生产始终指向真实校验。
-var validateJavaPathForLaunch = validateJavaPath
-
 // runJavaVersionForValidation 是执行 `java -version` 探针的可测试接缝。
 var runJavaVersionForValidation = runJavaVersion
 
@@ -1099,8 +1065,8 @@ func (c *gameLogChannel) available() bool {
 //   - `force=true` 直接 `Process.Kill()`；否则先关 stdin、等 10 秒、再 Kill。
 //
 // **任何路径都不提前写 `exited`**：`exited` 只由 `watchProcess` 的 Wait 结果写入。
-func StopLaunchProcess(req StopLaunchRequest) (LaunchStatusResult, *Error) {
-	record := globalSupervisor.findRecordForStop(req.LaunchID)
+func (s *Module) StopLaunchProcess(req StopLaunchRequest) (LaunchStatusResult, *Error) {
+	record := s.supervisor.findRecordForStop(req.LaunchID)
 	if record == nil {
 		return LaunchStatusResult{}, newInputError(ErrorCodeLaunchState, messageLaunchNotRunning)
 	}
@@ -1132,13 +1098,13 @@ func StopLaunchProcess(req StopLaunchRequest) (LaunchStatusResult, *Error) {
 	record.mu.Unlock()
 
 	// running → stopping（D-6）。
-	if transErr := transitionAndEmit(record, StateStopping, StopReasonUserRequested); transErr != nil {
+	if transErr := s.transitionAndEmit(record, StateStopping, StopReasonUserRequested); transErr != nil {
 		return LaunchStatusResult{}, transErr
 	}
 
 	// 停止流程放在独立 goroutine：graceful 最长需要 10 秒，
 	// 不能阻塞 Wails 的服务调用（否则 UI 会卡住 10 秒）。
-	go globalSupervisor.performStop(record, process, req.Force)
+	go s.supervisor.performStop(record, process, req.Force)
 
 	record.mu.Lock()
 	snapshot := record.snapshotLocked()
@@ -1231,8 +1197,8 @@ func (s *supervisor) performStop(record *launchRecord, process *GameProcess, for
 // 前端必须能在完全丢失事件后靠它恢复界面。
 //
 // 快照过期清理在这里显式执行（不依赖 GC）。
-func GetLaunchStatusSnapshot(req LaunchStatusRequest) (LaunchStatusResult, *Error) {
-	record := globalSupervisor.findRecordForStatus(req.LaunchID)
+func (s *Module) GetLaunchStatusSnapshot(req LaunchStatusRequest) (LaunchStatusResult, *Error) {
+	record := s.supervisor.findRecordForStatus(req.LaunchID)
 	if record == nil {
 		// 未指定 launchId 且没有任何记录：这是「本次会话还没启动过游戏」的正常状态，
 		// 不是错误。返回零值快照，前端按 `state == ""` 归入 idle。
@@ -1315,8 +1281,8 @@ func (s *supervisor) findRecordForStop(launchID string) *launchRecord {
 //
 // 判定依据是进程是否仍存活且**启动时间一致**（PID 会被操作系统复用，
 // 只看 PID 会把别人的进程当成我们的游戏）。无法判定时按宽限期保留。
-func RecoverRunLeases() {
-	manager := currentLeaseManager()
+func (s *Module) RecoverRunLeases() {
+	manager := s.currentLeaseManager()
 	if manager == nil {
 		return
 	}
@@ -1342,10 +1308,10 @@ func RecoverRunLeases() {
 }
 
 // ShutdownActiveLaunch 请求停止当前活动的启动，并等待进程退出。
-func ShutdownActiveLaunch() {
-	globalSupervisor.mu.Lock()
-	record := globalSupervisor.active
-	globalSupervisor.mu.Unlock()
+func (s *Module) ShutdownActiveLaunch() {
+	s.supervisor.mu.Lock()
+	record := s.supervisor.active
+	s.supervisor.mu.Unlock()
 
 	if record == nil {
 		return
@@ -1365,13 +1331,13 @@ func ShutdownActiveLaunch() {
 	// 若还在 running，先进 stopping（记录可见的状态变化）。
 	record.mu.Lock()
 	if isTransitionAllowed(record.state, StateStopping) {
-		_ = globalSupervisor.transitionLocked(record, StateStopping, StopReasonAppExiting)
+		_ = s.supervisor.transitionLocked(record, StateStopping, StopReasonAppExiting)
 	}
 	record.stopRequested = true
 	record.mu.Unlock()
 
 	// 同步执行停止（graceful 优先，超时 Kill）。
-	globalSupervisor.performStop(record, process, false)
+	s.supervisor.performStop(record, process, false)
 
 	// 等进程真正退出：最多再等优雅超时的余量。
 	// 应用退出不能无限等待，因此在 gracefulStopTimeout + 2 秒后强制收尾。

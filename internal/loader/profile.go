@@ -28,7 +28,7 @@ type profileDocument struct {
 // EnsureProfile downloads and validates a Fabric or Quilt profile JSON and
 // stores it in the launcher's versions directory. An already valid local file
 // is reused without a network request.
-func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersion string) (string, *Error) {
+func ensureProfileBuiltin(ctx context.Context, kind Kind, minecraftVersion, loaderVersion string, ensureMinecraftMetadata func(versionID string) *version.AppError, selector *source.Selector) (string, *Error) {
 	if kind != KindFabric && kind != KindQuilt {
 		return "", inputError("该加载器不使用 profile 元数据安装。")
 	}
@@ -56,14 +56,17 @@ func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersi
 	if resolveErr != nil {
 		return "", profileError("加载器版本目录无效。", false)
 	}
-	if ensureErr := version.EnsureVersionMetadata(mc); ensureErr != nil {
+	if ensureMinecraftMetadata == nil {
+		return "", profileError("无法获取 Minecraft 父版本元数据，请先刷新版本清单。", true)
+	}
+	if ensureErr := ensureMinecraftMetadata(mc); ensureErr != nil {
 		return "", profileError("无法获取 Minecraft 父版本元数据，请先刷新版本清单。", true)
 	}
 	if profileFileValid(absolute, versionID, mc) {
 		return versionID, nil
 	}
 
-	body, fetchErr := fetchClientProfile(ctx, root, kind, mc, loaderVersion)
+	body, fetchErr := fetchClientProfile(ctx, root, kind, mc, loaderVersion, selector)
 	if fetchErr != nil {
 		return "", fetchErr
 	}
@@ -80,7 +83,7 @@ func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersi
 	if strings.TrimSpace(profile.MainClass) == "" || len(profile.Libraries) == 0 {
 		return "", profileError("加载器官方安装配置缺少启动信息。", false)
 	}
-	body, normalizeErr := normalizeProfileLibraries(ctx, root, kind, mc, body)
+	body, normalizeErr := normalizeProfileLibraries(ctx, root, kind, mc, body, selector)
 	if normalizeErr != nil {
 		return "", profileError(normalizeErr.Error(), true)
 	}
@@ -93,13 +96,13 @@ func EnsureProfile(ctx context.Context, kind Kind, minecraftVersion, loaderVersi
 	return versionID, nil
 }
 
-func fetchClientProfile(ctx context.Context, root string, kind Kind, mc, loaderVersion string) ([]byte, *Error) {
+func fetchClientProfile(ctx context.Context, root string, kind Kind, mc, loaderVersion string, selector *source.Selector) ([]byte, *Error) {
 	base := fabricLoaderBase
 	if kind == KindQuilt {
 		base = quiltLoaderBase
 	}
 	endpoint := base + url.PathEscape(mc) + "/" + url.PathEscape(loaderVersion) + "/profile/json"
-	body, _, _, err := fetchRuntimeMetadataDocument(ctx, root, kind, mc, "profile-"+loaderVersion, endpoint, profileMaxBytes, source.CategoryMetadata, acceptProfileDocument)
+	body, _, _, err := fetchRuntimeMetadataDocument(ctx, root, kind, mc, "profile-"+loaderVersion, endpoint, profileMaxBytes, source.CategoryMetadata, acceptProfileDocument, selector)
 	if err == nil {
 		return body, nil
 	}
@@ -108,7 +111,7 @@ func fetchClientProfile(ctx context.Context, root string, kind Kind, mc, loaderV
 		// Quilt 的成品 profile 是独立于加载器元数据的预生成产物：版本目录可能
 		// 已发布某个组合，但 profile/json 仍暂时 404。官方加载器元数据里已有
 		// 主类与依赖库时自行组装等价配置，而不是把可安装的组合说成不存在。
-		assembled, fallbackErr := fetchQuiltProfileFromLoaderMetadata(ctx, root, mc, loaderVersion)
+		assembled, fallbackErr := fetchQuiltProfileFromLoaderMetadata(ctx, root, mc, loaderVersion, selector)
 		if fallbackErr != nil {
 			return nil, fallbackErr
 		}

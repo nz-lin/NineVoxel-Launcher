@@ -12,24 +12,24 @@ import (
 // setTestGameLogChannel 把给定通道安装为当前活动通道，并在测试结束时清理。
 func setTestGameLogChannel(t *testing.T, channel *gameLogChannel) {
 	t.Helper()
-	gameLogManager.mu.Lock()
-	gameLogManager.current = channel
-	gameLogManager.last = nil
-	gameLogManager.mu.Unlock()
+	testSvc.gameLogManager.mu.Lock()
+	testSvc.gameLogManager.current = channel
+	testSvc.gameLogManager.last = nil
+	testSvc.gameLogManager.mu.Unlock()
 	t.Cleanup(func() {
-		gameLogManager.mu.Lock()
-		gameLogManager.current = nil
-		gameLogManager.last = nil
-		gameLogManager.mu.Unlock()
+		testSvc.gameLogManager.mu.Lock()
+		testSvc.gameLogManager.current = nil
+		testSvc.gameLogManager.last = nil
+		testSvc.gameLogManager.mu.Unlock()
 	})
 }
 
 // useTempGameLogDir 把历史日志目录指向临时目录，并在测试结束时恢复。
 func useTempGameLogDir(t *testing.T, dir string) {
 	t.Helper()
-	previous := gameLogDir
-	gameLogDir = func() string { return dir }
-	t.Cleanup(func() { gameLogDir = previous })
+	previous := testSvc.gameLogDir
+	testSvc.gameLogDir = func() string { return dir }
+	t.Cleanup(func() { testSvc.gameLogDir = previous })
 }
 
 // TestQueryGameLogSeqCursorKeepsSameMillisecondLines 验证同一毫秒内的多行跨页时不丢行。
@@ -50,7 +50,7 @@ func TestQueryGameLogSeqCursorKeepsSameMillisecondLines(t *testing.T) {
 	beforeSeq := int64(0)
 	pages := 0
 	for {
-		snapshot, queryErr := queryGameLog("paging-same-ms", 0, beforeSeq, 2)
+		snapshot, queryErr := testSvc.queryGameLog("paging-same-ms", 0, beforeSeq, 2)
 		if queryErr != nil {
 			t.Fatalf("查询失败: %v", queryErr)
 		}
@@ -96,14 +96,14 @@ func TestQueryGameLogExactPageHasNoMore(t *testing.T) {
 	}
 	setTestGameLogChannel(t, channel)
 
-	first, queryErr := queryGameLog("paging-exact", 0, 0, 2)
+	first, queryErr := testSvc.queryGameLog("paging-exact", 0, 0, 2)
 	if queryErr != nil {
 		t.Fatalf("第一页查询失败: %v", queryErr)
 	}
 	if !first.hasMore {
 		t.Fatal("第一页之后还有更早的行，hasMore 应为 true")
 	}
-	second, queryErr := queryGameLog("paging-exact", 0, first.nextBeforeSeq, 2)
+	second, queryErr := testSvc.queryGameLog("paging-exact", 0, first.nextBeforeSeq, 2)
 	if queryErr != nil {
 		t.Fatalf("第二页查询失败: %v", queryErr)
 	}
@@ -125,7 +125,7 @@ func TestQueryGameLogLegacyBeforeMsCursor(t *testing.T) {
 	)
 	setTestGameLogChannel(t, channel)
 
-	snapshot, queryErr := queryGameLog("paging-legacy", 2000, 0, 0)
+	snapshot, queryErr := testSvc.queryGameLog("paging-legacy", 2000, 0, 0)
 	if queryErr != nil {
 		t.Fatalf("查询失败: %v", queryErr)
 	}
@@ -175,7 +175,7 @@ func TestListGameLogHistoryOrder(t *testing.T) {
 	_ = os.Chtimes(older, base, base)
 	_ = os.Chtimes(newer, base.Add(30*time.Minute), base.Add(30*time.Minute))
 
-	files, err := listGameLogHistory()
+	files, err := testSvc.listGameLogHistory()
 	if err != nil {
 		t.Fatalf("列举历史日志失败: %v", err)
 	}
@@ -191,7 +191,7 @@ func TestListGameLogHistoryOrder(t *testing.T) {
 func TestListGameLogHistoryMissingDir(t *testing.T) {
 	useTempGameLogDir(t, filepath.Join(t.TempDir(), "not-created-yet"))
 
-	files, err := listGameLogHistory()
+	files, err := testSvc.listGameLogHistory()
 	if err != nil {
 		t.Fatalf("目录不存在时不应报错: %v", err)
 	}
@@ -213,7 +213,7 @@ func TestReadGameLogHistoryPageAndValidation(t *testing.T) {
 		t.Fatalf("写入文件失败: %v", err)
 	}
 
-	page, readErr := readGameLogHistoryPage(name, 0, 2)
+	page, readErr := testSvc.readGameLogHistoryPage(name, 0, 2)
 	if readErr != nil {
 		t.Fatalf("读取历史日志失败: %v", readErr)
 	}
@@ -224,7 +224,7 @@ func TestReadGameLogHistoryPageAndValidation(t *testing.T) {
 		t.Fatalf("最新行应排在最前: %#v", page.lines[0])
 	}
 
-	older, readErr := readGameLogHistoryPage(name, page.nextBeforeSeq, 2)
+	older, readErr := testSvc.readGameLogHistoryPage(name, page.nextBeforeSeq, 2)
 	if readErr != nil {
 		t.Fatalf("翻页失败: %v", readErr)
 	}
@@ -234,12 +234,12 @@ func TestReadGameLogHistoryPageAndValidation(t *testing.T) {
 
 	invalidNames := []string{"", "../secret.log", "sub/game-aaaa1111-20261231.log", "app-20261231.log", "other.txt"}
 	for _, invalid := range invalidNames {
-		if _, err := readGameLogHistoryPage(invalid, 0, 0); err == nil || err.Code != ErrorCodeLaunchLog {
+		if _, err := testSvc.readGameLogHistoryPage(invalid, 0, 0); err == nil || err.Code != ErrorCodeLaunchLog {
 			t.Fatalf("非法文件名 %q 应被拒绝并返回 %s", invalid, ErrorCodeLaunchLog)
 		}
 	}
 
-	if _, err := readGameLogHistoryPage("game-dddd4444-20261231.log", 0, 0); err == nil || err.Message != messageGameLogHistoryMissing {
+	if _, err := testSvc.readGameLogHistoryPage("game-dddd4444-20261231.log", 0, 0); err == nil || err.Message != messageGameLogHistoryMissing {
 		t.Fatalf("不存在的文件应返回缺失文案，实际 %#v", err)
 	}
 }

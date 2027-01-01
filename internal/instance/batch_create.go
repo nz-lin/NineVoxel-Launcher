@@ -55,7 +55,7 @@ type BatchCreateResult struct {
 // 相同 (Minecraft 版本, 加载器, 加载器版本) 已存在时跳过，重复提交同一批次不会
 // 重复堆积。创建失败只影响当前条目。为防一次性创建大量实例后同时跑几十个安装
 // JVM，后台安装由两个 worker 逐个启动，每完成一个才开始下一个；下载仍共用全局队列。
-func (s *InstanceService) BatchCreateInstances(req BatchCreateRequest) (BatchCreateResult, error) {
+func (s *instanceBackend) BatchCreateInstances(req BatchCreateRequest) (BatchCreateResult, error) {
 	result := BatchCreateResult{Items: []BatchCreateItemResult{}}
 	if len(req.Items) == 0 {
 		return result, errors.New("请至少选择一个要创建的实例")
@@ -124,7 +124,7 @@ func (s *InstanceService) BatchCreateInstances(req BatchCreateRequest) (BatchCre
 }
 
 // batchExistingLocked 读取当前活跃实例的目标组合与名称，供跳过重复及名称去重。
-func (s *InstanceService) batchExistingLocked() (map[string]bool, map[string]bool, error) {
+func (s *instanceBackend) batchExistingLocked() (map[string]bool, map[string]bool, error) {
 	targets := make(map[string]bool)
 	names := make(map[string]bool)
 	rows, err := s.db.Query(`SELECT config_json FROM instances`)
@@ -183,7 +183,7 @@ func uniqueBatchInstanceName(base string, used map[string]bool) string {
 //
 // 协调器自身计入 s.workers，进程关闭时随其它安装 worker 一起等待；尚未开始的
 // 实例保持 not_installed，之后可在实例列表单独重试，不会被误标成安装失败。
-func (s *InstanceService) queueBatchInstallationsLocked(ids []string) {
+func (s *instanceBackend) queueBatchInstallationsLocked(ids []string) {
 	s.workers.Add(1)
 	go func() {
 		defer s.workers.Done()

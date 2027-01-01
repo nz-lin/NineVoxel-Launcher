@@ -22,46 +22,19 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"example.com/ninevoxel/launcher/internal/database"
 	"example.com/ninevoxel/launcher/internal/logging"
 )
 
-// 启动配置库的包级连接状态。
-//
-// 为什么用 Mutex + 布尔而不是 sync.Once：测试需要把连接重置到临时目录，
-// sync.Once 一旦触发就无法回滚，会让第二个测试继续用上一个用例的数据库。
-var (
-	// profileMutex 保护下列三个变量。
-	profileMutex sync.Mutex
-
-	// profileDB 为已打开的启动配置库连接；nil 表示尚未打开或已失败。
-	profileDB *sql.DB
-
-	// profileDBErr 为打开失败时的可降级错误；成功时为 nil。
-	profileDBErr *Error
-
-	// profileOpened 标记是否已尝试过打开，避免每次调用都重试失败路径。
-	profileOpened bool
-)
-
-// profileDatabaseProvider 返回启动配置库连接。
-//
-// 生产路径使用进程级共享池（database.Default）：launch 不再自行解析路径、
-// 打开连接或执行迁移；测试通过替换本变量指向临时数据库。
-var profileDatabaseProvider database.Provider = func(ctx context.Context) (*sql.DB, error) {
-	return database.Default(ctx)
-}
-
 // openProfileDatabase 返回共享连接。
 //
 // 失败时按稳定错误码区分「迁移失败」（DB_MIGRATION_001）与「存储不可用」，
 // 不 panic、不中断应用启动（任务卡第 61 条：迁移失败必须降级）。
 // 连接归共享池所有，调用方不得关闭。
-func openProfileDatabase() (*sql.DB, *Error) {
-	db, err := profileDatabaseProvider(context.Background())
+func (s *Module) openProfileDatabase() (*sql.DB, *Error) {
+	db, err := s.profileDatabaseProvider(context.Background())
 	if err != nil {
 		if strings.Contains(err.Error(), database.MigrationErrorCode) {
 			return nil, newSystemError(database.MigrationErrorCode, messageProfileMigrationFailed)
@@ -74,32 +47,32 @@ func openProfileDatabase() (*sql.DB, *Error) {
 // profileDatabase 返回启动配置库连接（惰性打开，只尝试一次）。
 //
 // 返回值为 (nil, *Error) 时调用方必须原样上抛，让前端如实提示「无法保存配置」。
-func profileDatabase() (*sql.DB, *Error) {
-	profileMutex.Lock()
-	defer profileMutex.Unlock()
+func (s *Module) profileDatabase() (*sql.DB, *Error) {
+	s.profileMutex.Lock()
+	defer s.profileMutex.Unlock()
 
-	if !profileOpened {
-		profileOpened = true
-		profileDB, profileDBErr = openProfileDatabase()
+	if !s.profileOpened {
+		s.profileOpened = true
+		s.profileDB, s.profileDBErr = s.openProfileDatabase()
 	}
 
-	return profileDB, profileDBErr
+	return s.profileDB, s.profileDBErr
 }
 
 // resetProfileDatabaseForTest 关闭并重置启动配置库连接。
 //
 // 仅供本包测试使用：让每个用例都能指向自己的 t.TempDir() 数据库。
 // 共享池不会被关闭（测试注入的连接则由用例自己释放）。
-func resetProfileDatabaseForTest() {
-	profileMutex.Lock()
-	defer profileMutex.Unlock()
+func (s *Module) resetProfileDatabaseForTest() {
+	s.profileMutex.Lock()
+	defer s.profileMutex.Unlock()
 
-	if profileDB != nil && !database.IsDefault(profileDB) {
-		_ = profileDB.Close()
+	if s.profileDB != nil && !database.IsDefault(s.profileDB) {
+		_ = s.profileDB.Close()
 	}
-	profileDB = nil
-	profileDBErr = nil
-	profileOpened = false
+	s.profileDB = nil
+	s.profileDBErr = nil
+	s.profileOpened = false
 }
 
 // profileRow 是 launch_profiles 一行数据的内部形态。
@@ -197,7 +170,7 @@ func newProfileID(nowMs int64) string {
 // 并保留原 id，避免调用方持有的 id 失效。
 //
 // 日志：只记版本 id、是否新建、错误码，**不记任何路径**。
-func SaveLaunchProfile(req SaveLaunchProfileRequest) (*LaunchProfileSummary, *Error) {
+func (s *Module) SaveLaunchProfile(req SaveLaunchProfileRequest) (*LaunchProfileSummary, *Error) {
 	javaPath := normalizeProfilePath(req.JavaPath)
 	gameDirectory := normalizeProfilePath(req.GameDirectory)
 	versionID := strings.TrimSpace(req.VersionID)
@@ -221,7 +194,7 @@ func SaveLaunchProfile(req SaveLaunchProfileRequest) (*LaunchProfileSummary, *Er
 		name = defaultProfileName(versionID)
 	}
 
-	db, dbErr := profileDatabase()
+	db, dbErr := s.profileDatabase()
 	if dbErr != nil {
 		return nil, dbErr
 	}
@@ -295,8 +268,8 @@ func SaveLaunchProfile(req SaveLaunchProfileRequest) (*LaunchProfileSummary, *Er
 // ListLaunchProfiles 返回全部启动配置摘要（按最近使用时间倒序）。
 //
 // 返回值只含脱敏展示串；列表为空时返回空切片而不是 nil，避免前端区分两种「空」。
-func ListLaunchProfiles() ([]LaunchProfileSummary, *Error) {
-	db, dbErr := profileDatabase()
+func (s *Module) ListLaunchProfiles() ([]LaunchProfileSummary, *Error) {
+	db, dbErr := s.profileDatabase()
 	if dbErr != nil {
 		return nil, dbErr
 	}
@@ -334,8 +307,8 @@ func ListLaunchProfiles() ([]LaunchProfileSummary, *Error) {
 //     （文案「上次保存的 Java 或游戏目录已不可用，请重新选择」）——
 //     即任务卡要求的「重新校验，不直接信任历史值」；
 //   - 校验只用 os.Stat，**不执行 `java -version`**、不启动任何子进程。
-func GetMostRecentLaunchProfile() (*LaunchProfileSummary, *Error) {
-	db, dbErr := profileDatabase()
+func (s *Module) GetMostRecentLaunchProfile() (*LaunchProfileSummary, *Error) {
+	db, dbErr := s.profileDatabase()
 	if dbErr != nil {
 		return nil, dbErr
 	}
@@ -369,13 +342,13 @@ func GetMostRecentLaunchProfile() (*LaunchProfileSummary, *Error) {
 // DeleteLaunchProfile 删除指定的启动配置。
 //
 // 幂等：配置不存在时视为成功（调用方重复点击删除不应报错）。
-func DeleteLaunchProfile(id string) *Error {
+func (s *Module) DeleteLaunchProfile(id string) *Error {
 	trimmed := strings.TrimSpace(id)
 	if trimmed == "" {
 		return newInputError(ErrorCodeLaunchProfile, messageProfileIDEmpty)
 	}
 
-	db, dbErr := profileDatabase()
+	db, dbErr := s.profileDatabase()
 	if dbErr != nil {
 		return dbErr
 	}

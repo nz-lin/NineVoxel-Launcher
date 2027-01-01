@@ -49,7 +49,7 @@ type coreVerificationRun struct {
 
 // verificationState 聚合单个实例服务的全部核心核验状态。
 //
-// 缓存映射与定时器受所属 InstanceService.mu 保护；调度队列自带锁，
+// 缓存映射与定时器受所属 instanceBackend.mu 保护；调度队列自带锁，
 // 见 verification_scheduler.go。
 type verificationState struct {
 	cache        map[string]CoreVerificationCache
@@ -124,7 +124,7 @@ type coreVerificationDiskFile struct {
 }
 
 // ensureVerificationMapsLocked 初始化缓存相关映射（调用方持有 s.mu）。
-func (s *InstanceService) ensureVerificationMapsLocked() {
+func (s *instanceBackend) ensureVerificationMapsLocked() {
 	if s.verification.cache == nil {
 		s.verification.cache = make(map[string]CoreVerificationCache)
 	}
@@ -146,12 +146,12 @@ func (s *InstanceService) ensureVerificationMapsLocked() {
 }
 
 // coreVerificationFilePath 返回缓存文件绝对路径。
-func (s *InstanceService) coreVerificationFilePath() string {
+func (s *instanceBackend) coreVerificationFilePath() string {
 	return filepath.Join(s.root, "cache", "core-verification.json")
 }
 
 // loadCoreVerificationCacheLocked 在服务打开时载入持久化核验缓存。
-func (s *InstanceService) loadCoreVerificationCacheLocked() {
+func (s *instanceBackend) loadCoreVerificationCacheLocked() {
 	s.ensureVerificationMapsLocked()
 	raw, err := os.ReadFile(s.coreVerificationFilePath())
 	if err != nil {
@@ -183,7 +183,7 @@ func (s *InstanceService) loadCoreVerificationCacheLocked() {
 // persistCoreVerificationCacheLocked 原子写入缓存文件（失败不影响业务）。
 //
 // 只在核验完成/主动失效时调用；列表命中快速路径不写盘。
-func (s *InstanceService) persistCoreVerificationCacheLocked() {
+func (s *instanceBackend) persistCoreVerificationCacheLocked() {
 	disk := coreVerificationDiskFile{
 		SchemaVersion: coreVerificationDiskSchema,
 		Entries:       make(map[string]CoreVerificationCache, len(s.verification.cache)),
@@ -197,7 +197,7 @@ func (s *InstanceService) persistCoreVerificationCacheLocked() {
 
 // persistVerificationSnapshot 串行提交缓存快照；只有修订号仍是最新才写盘。
 // 这样较早捕获的延迟快照不会覆盖后来主动失效或显式校验的结果。
-func (s *InstanceService) persistVerificationSnapshot(root string, disk coreVerificationDiskFile, revision uint64) {
+func (s *instanceBackend) persistVerificationSnapshot(root string, disk coreVerificationDiskFile, revision uint64) {
 	s.verification.persistMu.Lock()
 	defer s.verification.persistMu.Unlock()
 	if atomic.LoadUint64(&s.verification.revision) != revision {
@@ -240,7 +240,7 @@ func writeCoreVerificationCache(root string, disk coreVerificationDiskFile) {
 //
 // 每完成一个实例就重写整个缓存会制造数百次写文件，而且旧实现是在 s.mu 内完成。
 // 这里仅首次登记一个延迟任务；后续完成只重置计时，由计时器在锁外取快照写盘。
-func (s *InstanceService) scheduleCoreVerificationPersistLocked() {
+func (s *instanceBackend) scheduleCoreVerificationPersistLocked() {
 	atomic.AddUint64(&s.verification.revision, 1)
 	if timer := s.verification.flushTimer; timer != nil && timer.Stop() {
 		// Stop 成功说明旧回调尚未运行，可以继续使用同一个计时器和同一次
@@ -279,7 +279,7 @@ func (s *InstanceService) scheduleCoreVerificationPersistLocked() {
 //
 // generation 递增使正在进行的后台核验结果作废；缓存条目删除后下一次列表
 // 会重新触发后台核验（修复/重建/安装完成后的新核心需要重新核验）。
-func (s *InstanceService) invalidateCoreVerificationLocked(instanceID string) {
+func (s *instanceBackend) invalidateCoreVerificationLocked(instanceID string) {
 	s.ensureVerificationMapsLocked()
 	s.verification.generations[instanceID]++
 	if run := s.verification.inFlight[instanceID]; run != nil {
@@ -296,14 +296,14 @@ func (s *InstanceService) invalidateCoreVerificationLocked(instanceID string) {
 }
 
 // invalidateVerification 在持有 s.mu 之外主动失效某实例的核验缓存。
-func (s *InstanceService) invalidateVerification(instanceID string) {
+func (s *instanceBackend) invalidateVerification(instanceID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.invalidateCoreVerificationLocked(instanceID)
 }
 
 // coreManifestFileInfo 快速定位实例核心的 manifest 并返回 stat 信息。
-func (s *InstanceService) coreManifestFileInfo(coreRoot, versionID string) (string, os.FileInfo, bool) {
+func (s *instanceBackend) coreManifestFileInfo(coreRoot, versionID string) (string, os.FileInfo, bool) {
 	versionDir, found, dirErr := artifact.ResolveVersionDir(coreRoot, versionID)
 	if dirErr != nil || !found {
 		return "", nil, false
@@ -332,7 +332,7 @@ func hashManifestBytes(raw []byte) string {
 //   - 版本目录/清单缺失：同步返回 not_installed（仅两次 stat，不遍历文件）；
 //   - manifest 指纹命中且缓存新鲜：直接返回缓存状态，不访问数千文件；
 //   - 缓存缺失/过期/manifest 变化：立即返回基本信息并后台核验。
-func (s *InstanceService) withActualInstallState(item Instance) Instance {
+func (s *instanceBackend) withActualInstallState(item Instance) Instance {
 	if item.InstallationState != "installed" {
 		return item
 	}
@@ -438,7 +438,7 @@ func applyCoreVerificationEntry(item Instance, entry CoreVerificationCache, inPr
 // startCoreVerificationLocked 登记并在后台运行一次核心核验。
 //
 // 同一实例同时只允许一个后台核验；调用方持有 s.mu。
-func (s *InstanceService) startCoreVerificationLocked(instanceID, versionID string, priority bool) {
+func (s *instanceBackend) startCoreVerificationLocked(instanceID, versionID string, priority bool) {
 	s.ensureVerificationMapsLocked()
 	if s.closed || s.verification.launchActive[instanceID] > 0 || s.verification.inFlight[instanceID] != nil {
 		return
@@ -460,12 +460,12 @@ func (s *InstanceService) startCoreVerificationLocked(instanceID, versionID stri
 }
 
 // executeCoreVerification 是调度器派发 worker 的执行入口（worker 计数由调度器维护）。
-func (s *InstanceService) executeCoreVerification(task *coreVerificationTask) {
+func (s *instanceBackend) executeCoreVerification(task *coreVerificationTask) {
 	s.runCoreVerification(task.ctx, task.instanceID, task.versionID, task.generation, task.run)
 }
 
 // runCoreVerification 在锁外完成扫描/校验，再回到锁内按 generation 决定是否入库。
-func (s *InstanceService) runCoreVerification(ctx context.Context, instanceID, versionID string, generation uint64, run *coreVerificationRun) {
+func (s *instanceBackend) runCoreVerification(ctx context.Context, instanceID, versionID string, generation uint64, run *coreVerificationRun) {
 	defer close(run.done)
 	defer run.cancel()
 	gate := s.verificationGate(instanceID)
@@ -503,7 +503,7 @@ func (s *InstanceService) runCoreVerification(ctx context.Context, instanceID, v
 	s.scheduleCoreVerificationPersistLocked()
 }
 
-func (s *InstanceService) verificationGate(instanceID string) chan struct{} {
+func (s *instanceBackend) verificationGate(instanceID string) chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureVerificationMapsLocked()
@@ -515,7 +515,7 @@ func (s *InstanceService) verificationGate(instanceID string) chan struct{} {
 	return gate
 }
 
-func (s *InstanceService) recordLaunchVerification(instanceID string, generation uint64, entry CoreVerificationCache) {
+func (s *instanceBackend) recordLaunchVerification(instanceID string, generation uint64, entry CoreVerificationCache) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.verification.generations[instanceID] != generation {
@@ -525,7 +525,7 @@ func (s *InstanceService) recordLaunchVerification(instanceID string, generation
 	s.persistCoreVerificationCacheLocked()
 }
 
-func (s *InstanceService) invalidateLaunchVerification(instanceID string, generation uint64) {
+func (s *instanceBackend) invalidateLaunchVerification(instanceID string, generation uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.verification.generations[instanceID] != generation {
@@ -558,14 +558,14 @@ func verifyCoreForLaunch(ctx context.Context, root, instanceID, versionID string
 	if verifyErr != nil {
 		return false, CoreVerificationCache{}, false
 	}
-	service := &InstanceService{root: root}
+	service := &instanceBackend{root: root}
 	entry, ok := service.verificationEntryFromReport(instanceID, versionID, manifest, report, snapshot)
 	return report.Complete(), entry, ok
 }
 
 type coreLaunchVerification struct {
 	ctx        context.Context
-	service    *InstanceService
+	service    *instanceBackend
 	generation uint64
 	release    func()
 }
@@ -574,9 +574,11 @@ type coreLaunchVerification struct {
 //
 // 尚未开始执行的后台任务直接从队列移除，不能让它排在其它实例的核验之后
 // 才轮到自己退出；只有已经在运行的任务才取消并等待其快速中止。
-func prioritizeCoreVerification(root, instanceID string) (*coreLaunchVerification, bool) {
+// 由实例服务自身承载：调用方经 (*instanceBackend).ResolveLaunchConfigForStart
+// 传入当前服务实例，不再依赖包级默认实例单例。
+func (s *instanceBackend) prioritizeCoreVerification(root, instanceID string) (*coreLaunchVerification, bool) {
 	withoutGate := &coreLaunchVerification{ctx: context.Background(), release: func() {}}
-	service := defaultInstanceService
+	service := s
 	if service == nil {
 		return withoutGate, true
 	}
@@ -651,7 +653,7 @@ func prioritizeCoreVerification(root, instanceID string) (*coreLaunchVerificatio
 //
 // 返回 ok=false 表示被 ctx 取消（结果不可用）。这是后台核验，只返回元数据，
 // 不写入任何实例文件。
-func (s *InstanceService) computeCoreVerification(ctx context.Context, instanceID, versionID string) (CoreVerificationCache, bool) {
+func (s *instanceBackend) computeCoreVerification(ctx context.Context, instanceID, versionID string) (CoreVerificationCache, bool) {
 	nowMs := coreVerificationNow().UnixMilli()
 	entry := CoreVerificationCache{
 		InstanceID:   instanceID,
@@ -723,7 +725,7 @@ func (s *InstanceService) computeCoreVerification(ctx context.Context, instanceI
 // storeCoreVerificationResultLocked 把一次显式（全量哈希）校验结果写入缓存。
 //
 // generation 由调用方在开始校验前捕获；若期间发生失效则不写入。
-func (s *InstanceService) storeCoreVerificationResultLocked(instanceID, versionID string, generation uint64, entry CoreVerificationCache) {
+func (s *instanceBackend) storeCoreVerificationResultLocked(instanceID, versionID string, generation uint64, entry CoreVerificationCache) {
 	s.ensureVerificationMapsLocked()
 	if s.verification.generations[instanceID] != generation {
 		return
@@ -733,7 +735,7 @@ func (s *InstanceService) storeCoreVerificationResultLocked(instanceID, versionI
 }
 
 // verificationEntryFromReport 把一次显式校验（VerifyFull）的结果转成缓存条目。
-func (s *InstanceService) verificationEntryFromReport(instanceID, versionID string, manifest core.Manifest, report core.VerifyReport, snapshot string) (CoreVerificationCache, bool) {
+func (s *instanceBackend) verificationEntryFromReport(instanceID, versionID string, manifest core.Manifest, report core.VerifyReport, snapshot string) (CoreVerificationCache, bool) {
 	coreRoot := instanceCoreRootPackage(s.root, instanceID)
 	entry := CoreVerificationCache{
 		InstanceID:   instanceID,

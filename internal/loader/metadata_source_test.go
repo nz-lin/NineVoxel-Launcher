@@ -12,8 +12,8 @@ import (
 
 func setLoaderSourceMode(t *testing.T, mode source.Mode) {
 	t.Helper()
-	source.SetDefaultModeProvider(func() source.Mode { return mode })
-	t.Cleanup(func() { source.SetDefaultModeProvider(func() source.Mode { return source.ModeOfficial }) })
+	testSelector.SetModeProvider(func() source.Mode { return mode })
+	t.Cleanup(func() { testSelector.SetModeProvider(func() source.Mode { return source.ModeOfficial }) })
 }
 
 func TestLoaderCatalogsUseBMCLAPIMirrorInBMCLMode(t *testing.T) {
@@ -48,12 +48,12 @@ func TestLoaderCatalogsUseBMCLAPIMirrorInBMCLMode(t *testing.T) {
 	})
 
 	root := t.TempDir()
-	versions, stale, provider, err := listProfileLoaderVersionsWithSource(context.Background(), root, KindFabric, "1.21.1")
+	versions, stale, provider, err := listProfileLoaderVersionsWithSource(context.Background(), root, KindFabric, "1.21.1", testSelector)
 	if err != nil || stale || provider != source.ProviderBMCLAPI || len(versions) != 1 || versions[0].Version != "0.16.10" {
 		t.Fatalf("fabric mirror = %+v stale=%v provider=%q err=%v", versions, stale, provider, err)
 	}
 
-	forgeVersions, _, forgeProvider, err := listForgeVersionsWithSource(context.Background(), root, "1.20.1")
+	forgeVersions, _, forgeProvider, err := listForgeVersionsWithSource(context.Background(), root, "1.20.1", testSelector)
 	if err != nil || forgeProvider != source.ProviderBMCLAPI {
 		t.Fatalf("forge mirror provider=%q err=%v", forgeProvider, err)
 	}
@@ -61,7 +61,7 @@ func TestLoaderCatalogsUseBMCLAPIMirrorInBMCLMode(t *testing.T) {
 		t.Fatalf("forge mirror versions = %+v", forgeVersions)
 	}
 
-	neoVersions, _, neoProvider, err := listNeoForgeVersionsWithSource(context.Background(), root, "1.21.1")
+	neoVersions, _, neoProvider, err := listNeoForgeVersionsWithSource(context.Background(), root, "1.21.1", testSelector)
 	foundVersion := false
 	for _, version := range neoVersions {
 		if version.Version == "21.1.1" {
@@ -102,6 +102,7 @@ func TestLoaderChecksumMirror404FallsBackToOfficial(t *testing.T) {
 	body, provider, stale, err := fetchRuntimeMetadataDocument(
 		context.Background(), t.TempDir(), KindForge, "1.7.10", "installer-checksum-test",
 		official, 4096, source.CategoryChecksum, acceptSHA1Body,
+		testSelector,
 	)
 	if err != nil || stale || provider != source.ProviderOfficial || string(body) != strings.Repeat("f", 40) {
 		t.Fatalf("checksum fallback body=%q provider=%q stale=%v err=%v", body, provider, stale, err)
@@ -131,7 +132,7 @@ func TestLoaderMirrorInvalidJSONFallsBackToOfficial(t *testing.T) {
 			Header: make(http.Header), Request: request,
 		}, nil
 	})
-	versions, stale, provider, err := listProfileLoaderVersionsWithSource(context.Background(), t.TempDir(), KindFabric, "1.21.1")
+	versions, stale, provider, err := listProfileLoaderVersionsWithSource(context.Background(), t.TempDir(), KindFabric, "1.21.1", testSelector)
 	if err != nil || stale || provider != source.ProviderOfficial || len(versions) != 1 || versions[0].Version != "0.16.10" {
 		t.Fatalf("invalid mirror fallback = %+v provider=%q err=%v", versions, provider, err)
 	}

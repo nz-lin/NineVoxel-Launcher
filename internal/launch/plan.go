@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 // ===== D-18：预览警告码 =====
@@ -93,27 +92,15 @@ type javaValidationSnapshot struct {
 	major int
 }
 
-var (
-	// javaValidationMutex 保护 javaValidationCache，避免校验与预览并发读写。
-	javaValidationMutex sync.RWMutex
-
-	// javaValidationCache 保存 P2-01 最近一次校验结果（D-16）。
-	//
-	// 为什么用包级缓存而不是每次预览重新探测：D-16 明确禁止预览执行
-	// `java -version` 探针（启动子进程既慢又会在预览这种只读操作里产生副作用），
-	// 因此只能复用用户最近一次「校验 Java」的结果。
-	javaValidationCache javaValidationSnapshot
-)
-
 // rememberJavaValidation 记录一次 Java 校验结果，供后续预览复用。
 //
 // 参数 result 为 P2-01 的校验结果；JavaDisplay 在写入前再走一次路径脱敏，
 // 保证缓存里存的就是「可展示形态」，预览不必重复处理。
-func rememberJavaValidation(result JavaValidationResult) {
-	javaValidationMutex.Lock()
-	defer javaValidationMutex.Unlock()
+func (s *Module) rememberJavaValidation(result JavaValidationResult) {
+	s.javaValidationMutex.Lock()
+	defer s.javaValidationMutex.Unlock()
 
-	javaValidationCache = javaValidationSnapshot{
+	s.javaValidationCache = javaValidationSnapshot{
 		present: true,
 		valid:   result.Valid,
 		display: RedactPathText(result.JavaDisplay),
@@ -124,10 +111,10 @@ func rememberJavaValidation(result JavaValidationResult) {
 // currentJavaValidation 读取最近一次 Java 校验结果。
 //
 // 返回值为快照；没有记录时 present 为 false，调用方据此展示「版本未知」。
-func currentJavaValidation() javaValidationSnapshot {
-	javaValidationMutex.RLock()
-	defer javaValidationMutex.RUnlock()
-	return javaValidationCache
+func (s *Module) currentJavaValidation() javaValidationSnapshot {
+	s.javaValidationMutex.RLock()
+	defer s.javaValidationMutex.RUnlock()
+	return s.javaValidationCache
 }
 
 // buildPreviewFromPlan 把内部 LaunchPlan 转换为 P2-09 的面向用户预览。
@@ -137,7 +124,7 @@ func currentJavaValidation() javaValidationSnapshot {
 //
 // 返回的预览满足 D-14（路径脱敏）、D-15（身份脱敏）、D-17（诊断文本）与
 // D-18（警告码表）；`safeToLaunch` 由 blocking 级警告推导。
-func buildPreviewFromPlan(plan *LaunchPlan, versionID, versionType string) LaunchPlanPreview {
+func (s *Module) buildPreviewFromPlan(plan *LaunchPlan, versionID, versionType string) LaunchPlanPreview {
 	preview := LaunchPlanPreview{
 		VersionID:               versionID,
 		VersionType:             versionType,
@@ -155,7 +142,7 @@ func buildPreviewFromPlan(plan *LaunchPlan, versionID, versionType string) Launc
 	}
 
 	// Java 展示名与大版本：只来自 P2-01 的最近一次校验缓存（D-16）。
-	preview.JavaDisplay, preview.JavaMajorVersion, preview.JavaCheckStale = describePreviewJava()
+	preview.JavaDisplay, preview.JavaMajorVersion, preview.JavaCheckStale = s.describePreviewJava()
 
 	// 警告：按 D-18 码表映射；同时解析缺失库数量。
 	preview.Warnings = mapPlanWarnings(plan.Warnings, plan.UnresolvedPlaceholders)
@@ -189,7 +176,7 @@ func buildPreviewFromPlan(plan *LaunchPlan, versionID, versionType string) Launc
 // 参数 versionID 为预览目标版本；errorCode 为 P2-04 的稳定错误码（可为空）；
 // warningCode 为展示用的警告码（classpath 为空时用 D-18 的 `CLASSPATH_EMPTY`）；
 // message 为面向用户的原因说明（调用方保证已脱敏）。
-func buildFailedPreview(versionID, errorCode, warningCode, message string, extraWarnings []ArgumentWarning) LaunchPlanPreview {
+func (s *Module) buildFailedPreview(versionID, errorCode, warningCode, message string, extraWarnings []ArgumentWarning) LaunchPlanPreview {
 	preview := LaunchPlanPreview{
 		VersionID:              versionID,
 		ClassPathEntries:       []string{},
@@ -205,7 +192,7 @@ func buildFailedPreview(versionID, errorCode, warningCode, message string, extra
 	}
 
 	// Java 字段照常填充：即使计划失败，用户也需要看到「当前用的是哪个 Java」。
-	preview.JavaDisplay, preview.JavaMajorVersion, preview.JavaCheckStale = describePreviewJava()
+	preview.JavaDisplay, preview.JavaMajorVersion, preview.JavaCheckStale = s.describePreviewJava()
 
 	if warningCode == "" {
 		warningCode = errorCode
@@ -232,14 +219,14 @@ func buildFailedPreview(versionID, errorCode, warningCode, message string, extra
 // 因此预览看到的参数与真正要执行的参数来自同一份代码。
 //
 // 预览阶段**不启动进程、不写文件**：Java 版本信息只读缓存（D-16）。
-func previewLaunchPlanForUser(rawGameDirectory, versionID string, additionalJvmArgs, additionalGameArgs []string) LaunchPlanPreview {
+func (s *Module) previewLaunchPlanForUser(rawGameDirectory, versionID string, additionalJvmArgs, additionalGameArgs []string) LaunchPlanPreview {
 	root, normalizeWarnings, pathErr := normalizeGameRoot(rawGameDirectory)
 	if pathErr != nil {
-		return buildFailedPreview(versionID, pathErr.Code, pathErr.Code, pathErr.Message, nil)
+		return s.buildFailedPreview(versionID, pathErr.Code, pathErr.Code, pathErr.Message, nil)
 	}
 
 	if !isVersionIDValid(versionID) {
-		return buildFailedPreview(versionID, ErrorCodeVersionMetadata, ErrorCodeVersionMetadata,
+		return s.buildFailedPreview(versionID, ErrorCodeVersionMetadata, ErrorCodeVersionMetadata,
 			messageVersionIDInvalid, nil)
 	}
 
@@ -251,7 +238,7 @@ func previewLaunchPlanForUser(rawGameDirectory, versionID string, additionalJvmA
 		if code == "" {
 			code = ErrorCodeVersionMetadata
 		}
-		return buildFailedPreview(versionID, code, code, outcome.reason, loadWarnings)
+		return s.buildFailedPreview(versionID, code, code, outcome.reason, loadWarnings)
 	}
 
 	plan, planErr := buildLaunchPlan(root, selfContainedResourceRoot(root), versionID, outcome.merged, additionalJvmArgs, additionalGameArgs)
@@ -261,10 +248,10 @@ func previewLaunchPlanForUser(rawGameDirectory, versionID string, additionalJvmA
 		if planErr.Message == messageClassPathEmpty {
 			warningCode = WarningCodeClassPathEmpty
 		}
-		return buildFailedPreview(versionID, planErr.Code, warningCode, planErr.Message, loadWarnings)
+		return s.buildFailedPreview(versionID, planErr.Code, warningCode, planErr.Message, loadWarnings)
 	}
 
-	preview := buildPreviewFromPlan(plan, versionID, outcome.merged.Type)
+	preview := s.buildPreviewFromPlan(plan, versionID, outcome.merged.Type)
 	// 附加的 warn 级提示不参与安全判定，只用于告知用户「加载阶段发生过什么」。
 	preview.Warnings = append(preview.Warnings, loadWarnings...)
 	preview.BlockingWarnings = filterBlockingWarnings(preview.Warnings)
@@ -301,8 +288,8 @@ func buildVersionLoadWarnings(normalizeWarnings, loadWarnings []string) []Argume
 //
 // 返回的三个值分别是：脱敏展示名（无记录时为空）、大版本号（0 表示未知）、
 // 是否来自历史校验缓存（D-16 要求 UI 据此提示「以最近一次校验为准」）。
-func describePreviewJava() (string, int, bool) {
-	snapshot := currentJavaValidation()
+func (s *Module) describePreviewJava() (string, int, bool) {
+	snapshot := s.currentJavaValidation()
 	if !snapshot.present || !snapshot.valid {
 		// 没有校验记录或上次校验失败：不猜版本，交给 UI 提示「未知」。
 		return "", 0, false

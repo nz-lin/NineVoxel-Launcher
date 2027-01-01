@@ -28,8 +28,8 @@ func writeJavaRequirementVersion(t *testing.T, coreRoot, versionID string, major
 func TestJavaRequirementResolvedFromEachInstanceCore(t *testing.T) {
 	restore := replaceLaunchResolvers(t)
 	defer restore()
-	oldCore := requiredJavaMajorForCore
-	defer func() { requiredJavaMajorForCore = oldCore }()
+	oldCore := testSvc.requiredJavaMajorForCore
+	defer func() { testSvc.requiredJavaMajorForCore = oldCore }()
 
 	base := t.TempDir()
 	coreA := filepath.Join(base, "instances", "inst-a", "core")
@@ -38,11 +38,11 @@ func TestJavaRequirementResolvedFromEachInstanceCore(t *testing.T) {
 	writeJavaRequirementVersion(t, coreB, "mc-21", 21)
 
 	// 兼容路径若被实例路径误用会直接失败：实例解析必须使用 CoreDirectory。
-	requiredJavaMajorFor = func(versionID string) int {
+	testSvc.requiredJavaMajorFor = func(versionID string) int {
 		t.Fatalf("带 CoreDirectory 的实例不应回退共享核心解析 Java 要求（version=%s）", versionID)
 		return 0
 	}
-	resolveInstanceLaunchConfig = func(instanceID string) (InstanceLaunchConfig, error) {
+	testSvc.resolveInstanceLaunchConfig = func(instanceID string) (InstanceLaunchConfig, error) {
 		switch instanceID {
 		case "inst-a":
 			return InstanceLaunchConfig{
@@ -58,20 +58,20 @@ func TestJavaRequirementResolvedFromEachInstanceCore(t *testing.T) {
 			return InstanceLaunchConfig{}, fmt.Errorf("unknown instance %s", instanceID)
 		}
 	}
-	launchSettingString = func(key, fallback string) string {
+	testSvc.launchSettingString = func(key, fallback string) string {
 		if key == settings.KeyLaunchJavaPath {
 			return ""
 		}
 		return fallback
 	}
-	launchSettingInt = func(string, int) int { return 4096 }
-	launchSettingBool = func(_ string, fallback bool) bool { return fallback }
+	testSvc.launchSettingInt = func(string, int) int { return 4096 }
+	testSvc.launchSettingBool = func(_ string, fallback bool) bool { return fallback }
 	requested := make([]int, 0, 2)
-	resolveJavaForMajor = func(major int) (string, error) {
+	testSvc.resolveJavaForMajor = func(major int) (string, error) {
 		requested = append(requested, major)
 		return fmt.Sprintf("/runtimes/java-%d/bin/java", major), nil
 	}
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		t.Fatal("应按实例核心声明的 Java 大版本自动匹配，不应回退到已选运行时")
 		return "", nil
 	}
@@ -80,14 +80,14 @@ func TestJavaRequirementResolvedFromEachInstanceCore(t *testing.T) {
 		instanceID string
 		wantMajor  int
 	}{{"inst-a", 17}, {"inst-b", 21}} {
-		readiness, appErr := ResolveInstanceJavaReadiness(testCase.instanceID)
+		readiness, appErr := testSvc.ResolveInstanceJavaReadiness(testCase.instanceID)
 		if appErr != nil {
 			t.Fatalf("%s 就绪检查失败: %v", testCase.instanceID, appErr)
 		}
 		if !readiness.Ready || readiness.RequiredJavaMajor != testCase.wantMajor || readiness.Source != JavaSourceAutoMajor {
 			t.Fatalf("%s 应报告 Java %d 自动匹配，实际 %+v", testCase.instanceID, testCase.wantMajor, readiness)
 		}
-		request, launchErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: testCase.instanceID})
+		request, launchErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: testCase.instanceID})
 		if launchErr != nil {
 			t.Fatalf("%s 启动请求解析失败: %s", testCase.instanceID, launchErr.Message)
 		}
@@ -106,14 +106,14 @@ func TestJavaRequirementResolvedFromEachInstanceCore(t *testing.T) {
 func TestJavaRequirementLegacyFallbackWithoutCoreDirectory(t *testing.T) {
 	restore := replaceLaunchResolvers(t)
 	defer restore()
-	oldCore := requiredJavaMajorForCore
-	defer func() { requiredJavaMajorForCore = oldCore }()
-	requiredJavaMajorForCore = func(coreRoot, versionID string) int {
+	oldCore := testSvc.requiredJavaMajorForCore
+	defer func() { testSvc.requiredJavaMajorForCore = oldCore }()
+	testSvc.requiredJavaMajorForCore = func(coreRoot, versionID string) int {
 		t.Fatalf("没有 CoreDirectory 时不应走实例核心解析: core=%s version=%s", coreRoot, versionID)
 		return 0
 	}
-	requiredJavaMajorFor = func(versionID string) int { return 8 }
-	if got := requiredJavaMajorForConfig(InstanceLaunchConfig{MCVersion: "legacy"}, "legacy"); got != 8 {
+	testSvc.requiredJavaMajorFor = func(versionID string) int { return 8 }
+	if got := testSvc.requiredJavaMajorForConfig(InstanceLaunchConfig{MCVersion: "legacy"}, "legacy"); got != 8 {
 		t.Fatalf("兼容路径应返回旧解析器结果 8，实际 %d", got)
 	}
 }
@@ -131,16 +131,16 @@ func TestMissingRequiredJavaMajorBlocksInsteadOfUsingHigherVersion(t *testing.T)
 		Installed:     true,
 	})
 	stubGlobalJava("")
-	requiredJavaMajorFor = func(string) int { return 17 }
-	resolveJavaForMajor = func(int) (string, error) {
+	testSvc.requiredJavaMajorFor = func(string) int { return 17 }
+	testSvc.resolveJavaForMajor = func(int) (string, error) {
 		return "", fmt.Errorf("未找到 Java 17 运行时")
 	}
-	resolveSelectedJavaRuntime = func() (string, error) {
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) {
 		t.Fatal("严格策略下缺少要求的大版本不得回退到已选的 Java 21")
 		return "/runtimes/java-21/bin/java", nil
 	}
 
-	readiness, appErr := ResolveInstanceJavaReadiness("inst-test")
+	readiness, appErr := testSvc.ResolveInstanceJavaReadiness("inst-test")
 	if appErr != nil {
 		t.Fatalf("就绪检查本身不应返回系统错误: %v", appErr)
 	}
@@ -150,7 +150,7 @@ func TestMissingRequiredJavaMajorBlocksInsteadOfUsingHigherVersion(t *testing.T)
 	if !strings.Contains(readiness.Message, "Java 17") {
 		t.Fatalf("就绪提示应明确需要 Java 17，实际 %q", readiness.Message)
 	}
-	request, launchErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, launchErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if launchErr == nil {
 		t.Fatalf("缺少 Java 17 时启动必须被阻止，实际返回请求 %+v", request)
 	}

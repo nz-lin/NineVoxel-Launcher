@@ -7,10 +7,10 @@ import (
 // Resolvers 聚合 launch 需要的外部依赖回调与解析器。
 //
 // launch 不能直接依赖 instance / runtime / account / database（存在依赖环或
-// 分层倒置），这些能力统一由装配层通过 Configure 注入。结构体字段语义：
-//   - 每个字段可独立缺省：nil 字段不覆盖已有值，便于不同装配阶段分步补齐；
+// 分层倒置），这些能力统一由组合根 internal/app 经 New(resolvers) 注入（原 Configure 包级注入已移除）。结构体字段语义：
+//   - 每个字段可独立缺省：nil 字段保持模块默认值；
 //   - 注入只发生在启动期，运行期只读；
-//   - 测试可直接改包级变量或多次 Configure。
+//   - 测试可直接构造 New(Resolvers{...}) 或替换返回实例的字段。
 type Resolvers struct {
 	// InstanceLaunch 解析实例的启动配置（游戏目录、核心参数等）。
 	InstanceLaunch func(instanceID string) (InstanceLaunchConfig, error)
@@ -32,41 +32,4 @@ type Resolvers struct {
 	LaunchOutcome func(instanceID, outcome string)
 	// DatabaseProvider 返回启动配置库连接。
 	DatabaseProvider database.Provider
-}
-
-// Configure 按字段覆盖方式应用依赖注入；nil 字段保持原值。
-//
-// 装配层可在不同阶段多次调用（例如 main 注入 PostLaunch、instance 服务
-// 构造时注入 PlaySession），最终效果等价于一次完整注入。
-func Configure(resolvers Resolvers) {
-	if resolvers.InstanceLaunch != nil {
-		resolveInstanceLaunchConfig = resolvers.InstanceLaunch
-	}
-	if resolvers.InstanceJava != nil {
-		resolveInstanceJavaConfig = resolvers.InstanceJava
-	}
-	if resolvers.JavaRuntimeByID != nil {
-		resolveJavaRuntimeByID = resolvers.JavaRuntimeByID
-	}
-	if resolvers.SelectedJavaRuntime != nil {
-		resolveSelectedJavaRuntime = resolvers.SelectedJavaRuntime
-	}
-	if resolvers.JavaForMajor != nil {
-		resolveJavaForMajor = resolvers.JavaForMajor
-	}
-	if resolvers.Identity != nil {
-		SetAccountIdentityResolver(resolvers.Identity)
-	}
-	if resolvers.PlaySession != nil {
-		playSessionRecorder = resolvers.PlaySession
-	}
-	if resolvers.PostLaunch != nil {
-		postLaunchHook = resolvers.PostLaunch
-	}
-	if resolvers.LaunchOutcome != nil {
-		launchOutcomeHook = resolvers.LaunchOutcome
-	}
-	if resolvers.DatabaseProvider != nil {
-		profileDatabaseProvider = resolvers.DatabaseProvider
-	}
 }

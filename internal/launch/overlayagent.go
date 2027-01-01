@@ -58,35 +58,18 @@ const (
 	overlaySettingsFileName = "overlay-settings.properties"
 )
 
-// overlayAgentVersionArg 是传给 Agent 的版本号（显示在覆盖层面板里）。
-//
-// 与 `${launcher_version}` 同源，均取自 buildinfo.Version。
-var overlayAgentVersionArg = "-Dninevoxel.overlay.version=" + launcherVersion
-
-// overlayConfigPathResolver 返回覆盖层设置文件的绝对路径（位于启动器数据根下）。
-//
-// 独立成变量便于测试替换数据根；解析失败时返回空串，此时不注入路径属性，
-// 覆盖层会退回用户主目录下的默认位置，仍然可以持久化。
-var overlayConfigPathResolver = func() string {
-	root, rootErr := resolveResourceRoot()
-	if rootErr != nil || strings.TrimSpace(root) == "" {
-		return ""
-	}
-	return filepath.Join(root, overlaySettingsFileName)
-}
-
 // inGameOverlayEnabled 读取设置 `launch.inGameOverlay`，决定本次启动是否注入覆盖层。
 //
 // 设置服务不可用时按默认开启处理（fallback true），与设置项默认值一致。
-func inGameOverlayEnabled() bool {
-	return launchSettingBool(settings.KeyLaunchInGameOverlay, true)
+func (s *Module) inGameOverlayEnabled() bool {
+	return s.launchSettingBool(settings.KeyLaunchInGameOverlay, true)
 }
 
 // inGameOverlayHotkey 读取设置 `launch.inGameOverlayHotkey`。
 //
 // 非法或缺失时回退到默认 Shift+Tab，避免脏设置导致覆盖层打不开。
-func inGameOverlayHotkey() string {
-	hotkey := strings.TrimSpace(launchSettingString(settings.KeyLaunchInGameOverlayHotkey, settings.DefaultInGameOverlayHotkey))
+func (s *Module) inGameOverlayHotkey() string {
+	hotkey := strings.TrimSpace(s.launchSettingString(settings.KeyLaunchInGameOverlayHotkey, settings.DefaultInGameOverlayHotkey))
 	if !settings.IsValidOverlayHotkey(hotkey) {
 		return settings.DefaultInGameOverlayHotkey
 	}
@@ -127,13 +110,13 @@ func prepareOverlayAgent() (string, func(), *Error) {
 // 而不是开头，是为了不改变既有参数顺序测试与 argfile 组装顺序。
 // jarPath 为空时原样返回（用于单元测试或不需要覆盖层的场景）。
 // 属性值统一 URL 编码，避免实例名、账号名中的空格/中文破坏参数解析或日志脱敏。
-func injectOverlayAgentArguments(args []string, jarPath string, plan *LaunchPlan) []string {
+func (s *Module) injectOverlayAgentArguments(args []string, jarPath string, plan *LaunchPlan) []string {
 	if jarPath == "" || len(args) == 0 {
 		return args
 	}
-	options := []string{"-javaagent:" + jarPath, overlayAgentVersionArg}
-	options = append(options, "-Dninevoxel.overlay.hotkey="+url.QueryEscape(inGameOverlayHotkey()))
-	if configPath := strings.TrimSpace(overlayConfigPathResolver()); configPath != "" {
+	options := []string{"-javaagent:" + jarPath, s.overlayAgentVersionArg}
+	options = append(options, "-Dninevoxel.overlay.hotkey="+url.QueryEscape(s.inGameOverlayHotkey()))
+	if configPath := strings.TrimSpace(s.overlayConfigPathResolver()); configPath != "" {
 		options = append(options, "-Dninevoxel.overlay.config="+url.QueryEscape(configPath))
 	}
 	if plan != nil {

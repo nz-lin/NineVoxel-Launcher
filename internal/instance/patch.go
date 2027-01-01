@@ -31,7 +31,7 @@ type SaveVersionPatchRequest struct {
 }
 
 // ReadVersionPatch 读取实例当前的版本声明覆盖。
-func (s *InstanceService) ReadVersionPatch(req IDRequest) (VersionPatchDocument, error) {
+func (s *instanceBackend) ReadVersionPatch(req IDRequest) (VersionPatchDocument, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
@@ -63,7 +63,7 @@ func (s *InstanceService) ReadVersionPatch(req IDRequest) (VersionPatchDocument,
 //
 // 写入前必须通过 launch 的合并校验：语法正确但语义非法的补丁会让实例
 // 直接无法启动，不能等到下次启动才发现。
-func (s *InstanceService) SaveVersionPatch(req SaveVersionPatchRequest) (VersionPatchDocument, error) {
+func (s *instanceBackend) SaveVersionPatch(req SaveVersionPatchRequest) (VersionPatchDocument, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {
@@ -106,7 +106,7 @@ func (s *InstanceService) SaveVersionPatch(req SaveVersionPatchRequest) (Version
 }
 
 // DeleteVersionPatch 删除实例的版本声明覆盖，恢复核心声明。
-func (s *InstanceService) DeleteVersionPatch(req IDRequest) (VersionPatchDocument, error) {
+func (s *instanceBackend) DeleteVersionPatch(req IDRequest) (VersionPatchDocument, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.openLocked(); err != nil {

@@ -1,7 +1,6 @@
 package launch
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 
@@ -54,72 +53,6 @@ type InstanceLaunchConfig struct {
 	Installed bool
 }
 
-// Resolver injection points are populated by internal/app before any launch.
-// Paths never cross the Wails service boundary.
-var (
-	resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) {
-		return InstanceLaunchConfig{}, errors.New("实例启动解析器尚未初始化")
-	}
-	resolveInstanceJavaConfig  func(string) (InstanceLaunchConfig, error)
-	resolveSelectedJavaRuntime = func() (string, error) {
-		return "", errors.New("Java 运行时解析器尚未初始化")
-	}
-	resolveJavaRuntimeByID = func(string) (string, error) {
-		return "", errors.New("Java 运行时解析器尚未初始化")
-	}
-	// resolveJavaForMajor 按版本要求的 Java 大版本挑选运行时。
-	//
-	// 未注入时为空，调用方必须判空：自动匹配是增强能力，缺失时退回
-	// 「已选运行时」，不能让启动直接失败。
-	resolveJavaForMajor func(int) (string, error)
-	// requiredJavaMajorFor 返回版本声明的 Java 大版本要求（0 表示未知）。
-	//
-	// 抽成变量是为了让「自动匹配」本身可测：真实实现要读核心根的版本 JSON，
-	// 单元测试不该为此准备一整份版本元数据。
-	requiredJavaMajorFor = requiredJavaMajorVersion
-	// requiredJavaMajorForCore 是实例路径的真实实现：读取实例自己 CoreDirectory
-	// 里的版本声明（含继承链）。非实例兼容路径仍使用上面的 requiredJavaMajorFor。
-	requiredJavaMajorForCore = requiredJavaMajorVersionAt
-	launchSettingString      = settings.StringSetting
-	launchSettingInt         = settings.IntSetting
-	launchSettingBool        = settings.BoolSetting
-)
-
-// SetInstanceLaunchResolver injects the local-first instance resolver.
-func SetInstanceLaunchResolver(resolver func(string) (InstanceLaunchConfig, error)) {
-	if resolver != nil {
-		resolveInstanceLaunchConfig = resolver
-	}
-}
-
-// SetInstanceJavaResolver 注入只读配置解析器，使 Java 预检不触发核心核验或迁移。
-func SetInstanceJavaResolver(resolver func(string) (InstanceLaunchConfig, error)) {
-	resolveInstanceJavaConfig = resolver
-}
-
-// SetJavaRuntimeResolvers injects runtime-ID and selected-runtime resolution.
-func SetJavaRuntimeResolvers(
-	byID func(string) (string, error),
-	selected func() (string, error),
-) {
-	if byID != nil {
-		resolveJavaRuntimeByID = byID
-	}
-	if selected != nil {
-		resolveSelectedJavaRuntime = selected
-	}
-}
-
-// SetJavaMajorResolver 注入「按版本要求的 Java 大版本挑选运行时」的解析器。
-//
-// 由 internal/app 在装配阶段绑定到 runtime 包：launch 不直接依赖 runtime，
-// 避免把运行时探测与下载带进启动参数组装的依赖链。
-func SetJavaMajorResolver(resolver func(int) (string, error)) {
-	if resolver != nil {
-		resolveJavaForMajor = resolver
-	}
-}
-
 // Java 来源取值，供启动前检查把「为什么能用」告诉界面。
 const (
 	// JavaSourceInstanceCustom 表示实例显式指定的 Java 可执行文件。
@@ -163,14 +96,14 @@ type JavaReadiness struct {
 //
 // 参数 instanceID 为实例标识。返回的 *Error 只在实例本身不可读时出现；
 // 「找不到 Java」通过 Ready=false 表达，不当作错误。
-func ResolveInstanceJavaReadiness(instanceID string) (JavaReadiness, *Error) {
+func (s *Module) ResolveInstanceJavaReadiness(instanceID string) (JavaReadiness, *Error) {
 	id := strings.TrimSpace(instanceID)
 	if id == "" {
 		return JavaReadiness{}, newInputError(ErrorCodeLaunchRequest, "请先选择要启动的实例。")
 	}
-	resolver := resolveInstanceJavaConfig
+	resolver := s.resolveInstanceJavaConfig
 	if resolver == nil {
-		resolver = resolveInstanceLaunchConfig
+		resolver = s.resolveInstanceLaunchConfig
 	}
 	config, err := resolver(id)
 	if err != nil {
@@ -180,7 +113,7 @@ func ResolveInstanceJavaReadiness(instanceID string) (JavaReadiness, *Error) {
 	readiness := JavaReadiness{
 		InstanceID:        id,
 		VersionID:         versionID,
-		RequiredJavaMajor: requiredJavaMajorForConfig(config, versionID),
+		RequiredJavaMajor: s.requiredJavaMajorForConfig(config, versionID),
 	}
 	if !config.Installed {
 		readiness.Source = JavaSourceMissing
@@ -188,7 +121,7 @@ func ResolveInstanceJavaReadiness(instanceID string) (JavaReadiness, *Error) {
 		return readiness, nil
 	}
 
-	_, source, javaErr := resolveJavaPath(config, versionID)
+	_, source, javaErr := s.resolveJavaPath(config, versionID)
 	readiness.Source = source
 	if javaErr != nil {
 		readiness.Message = javaErr.Message
@@ -213,10 +146,10 @@ func ResolveInstanceJavaReadiness(instanceID string) (JavaReadiness, *Error) {
 // 返回解析出的路径、来源标记与错误。错误只在「确实没有可用 Java」或
 // 「实例指定的运行时不可用」时出现；后者刻意不静默回退，否则用户会以为
 // 自己指定的 Java 生效了。
-func resolveJavaPath(config InstanceLaunchConfig, versionID string) (string, string, *Error) {
+func (s *Module) resolveJavaPath(config InstanceLaunchConfig, versionID string) (string, string, *Error) {
 	switch config.JavaMode {
 	case JavaManaged:
-		javaPath, javaErr := resolveJavaRuntimeByID(config.CustomJavaRuntimeID)
+		javaPath, javaErr := s.resolveJavaRuntimeByID(config.CustomJavaRuntimeID)
 		if javaErr != nil {
 			return "", JavaSourceMissing, newInputError(ErrorCodeLaunchRequest,
 				"实例指定的 Java 运行时不可用："+javaErr.Error())
@@ -228,13 +161,13 @@ func resolveJavaPath(config InstanceLaunchConfig, versionID string) (string, str
 		}
 	}
 
-	if globalPath := strings.TrimSpace(launchSettingString(settings.KeyLaunchJavaPath, "")); globalPath != "" {
+	if globalPath := strings.TrimSpace(s.launchSettingString(settings.KeyLaunchJavaPath, "")); globalPath != "" {
 		return globalPath, JavaSourceGlobalPath, nil
 	}
 
-	if resolveJavaForMajor != nil {
-		if major := requiredJavaMajorForConfig(config, versionID); major > 0 {
-			path, majorErr := resolveJavaForMajor(major)
+	if s.resolveJavaForMajor != nil {
+		if major := s.requiredJavaMajorForConfig(config, versionID); major > 0 {
+			path, majorErr := s.resolveJavaForMajor(major)
 			if majorErr == nil {
 				return path, JavaSourceAutoMajor, nil
 			}
@@ -245,7 +178,7 @@ func resolveJavaPath(config InstanceLaunchConfig, versionID string) (string, str
 		}
 	}
 
-	javaPath, javaErr := resolveSelectedJavaRuntime()
+	javaPath, javaErr := s.resolveSelectedJavaRuntime()
 	if javaErr != nil {
 		return "", JavaSourceMissing, newInputError(ErrorCodeLaunchRequest,
 			"未找到可用的 Java：请安装或指定一个 Java 运行时。")
@@ -260,13 +193,13 @@ func resolveJavaPath(config InstanceLaunchConfig, versionID string) (string, str
 // cannot override its game directory, version, Java or memory. Additional JVM
 // and game arguments supplied by the request are still appended and validated
 // by the existing argument pipeline.
-func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Error) {
+func (s *Module) resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Error) {
 	resolved := req
 	instanceID := strings.TrimSpace(resolved.InstanceID)
 	instanceCustomJVM := false
 	var launchConfig InstanceLaunchConfig
 	if instanceID != "" {
-		config, err := resolveInstanceLaunchConfig(instanceID)
+		config, err := s.resolveInstanceLaunchConfig(instanceID)
 		if err != nil {
 			return StartLaunchRequest{}, newInputError(ErrorCodeLaunchRequest, err.Error())
 		}
@@ -300,7 +233,7 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 		}
 
 		// Java：只有显式选择 managed / custom 时才覆盖全局。
-		javaPath, _, javaErr := resolveJavaPath(config, resolved.VersionID)
+		javaPath, _, javaErr := s.resolveJavaPath(config, resolved.VersionID)
 		if javaErr != nil {
 			return StartLaunchRequest{}, javaErr
 		}
@@ -308,7 +241,7 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 	}
 
 	if strings.TrimSpace(resolved.JavaPath) == "" {
-		javaPath, _, javaErr := resolveJavaPath(InstanceLaunchConfig{}, resolved.VersionID)
+		javaPath, _, javaErr := s.resolveJavaPath(InstanceLaunchConfig{}, resolved.VersionID)
 		if javaErr != nil {
 			return StartLaunchRequest{}, javaErr
 		}
@@ -317,7 +250,7 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 
 	memoryMB := resolved.MemoryMB
 	if memoryMB <= 0 {
-		memoryMB = launchSettingInt(settings.KeyLaunchMaxMemoryMb, defaultLaunchMemoryMB)
+		memoryMB = s.launchSettingInt(settings.KeyLaunchMaxMemoryMb, defaultLaunchMemoryMB)
 	}
 	if memoryMB <= 0 {
 		memoryMB = defaultLaunchMemoryMB
@@ -327,7 +260,7 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 			fmt.Sprintf("最大内存必须介于 %d MB 和 %d MB 之间。", minLaunchMemoryMB, maxLaunchMemoryMB))
 	}
 	// 全局最小内存下限：实例或全局取值低于该值时提升到下限，避免过小堆无法启动。
-	if minimumMB := launchSettingInt(settings.KeyLaunchMinMemoryMb, 0); minimumMB > minLaunchMemoryMB && memoryMB < minimumMB {
+	if minimumMB := s.launchSettingInt(settings.KeyLaunchMinMemoryMb, 0); minimumMB > minLaunchMemoryMB && memoryMB < minimumMB {
 		if minimumMB > maxLaunchMemoryMB {
 			minimumMB = maxLaunchMemoryMB
 		}
@@ -337,16 +270,16 @@ func resolveStartLaunchRequest(req StartLaunchRequest) (StartLaunchRequest, *Err
 	// 全局 JVM 预设：实例选择自定义参数时不叠加，避免覆盖用户意图。
 	// 预设参数按当前 Java 版本与堆上限裁决，不兼容时回退为 JVM 默认回收策略。
 	if !instanceCustomJVM {
-		javaMajor := resolvePresetJavaMajor(resolved.JavaPath, instanceID != "", launchConfig, resolved.VersionID)
+		javaMajor := s.resolvePresetJavaMajor(resolved.JavaPath, instanceID != "", launchConfig, resolved.VersionID)
 		presetArgs := jvmPresetArguments(
-			launchSettingString(settings.KeyLaunchJVMPreset, "standard"), javaMajor, memoryMB)
+			s.launchSettingString(settings.KeyLaunchJVMPreset, "standard"), javaMajor, memoryMB)
 		resolved.AdditionalJvmArgs = append(resolved.AdditionalJvmArgs, presetArgs...)
 	}
 	resolved.AdditionalJvmArgs = withMaxHeap(resolved.AdditionalJvmArgs, memoryMB)
 	// 全局窗口参数：实例未自定义时默认使用设置页持久化的全屏/分辨率。
-	fullscreen := launchSettingBool(settings.KeyLaunchFullscreen, false)
-	width := launchSettingInt(settings.KeyLaunchResolutionWidth, 854)
-	height := launchSettingInt(settings.KeyLaunchResolutionHeight, 480)
+	fullscreen := s.launchSettingBool(settings.KeyLaunchFullscreen, false)
+	width := s.launchSettingInt(settings.KeyLaunchResolutionWidth, 854)
+	height := s.launchSettingInt(settings.KeyLaunchResolutionHeight, 480)
 	if width < settings.MinLaunchResolutionWidth || width > settings.MaxLaunchResolutionWidth {
 		width = 854
 	}
@@ -416,12 +349,12 @@ func requiredJavaMajorVersion(versionID string) int {
 // requiredJavaMajorForConfig 选择 Java 要求解析根：实例启动/就绪检查有
 // CoreDirectory 时只读实例自己的 core；没有 CoreDirectory 的旧调用/测试夹具
 // 才退回原有的共享 resource root 兼容路径。
-func requiredJavaMajorForConfig(config InstanceLaunchConfig, versionID string) int {
+func (s *Module) requiredJavaMajorForConfig(config InstanceLaunchConfig, versionID string) int {
 	var major int
 	if coreRoot := strings.TrimSpace(config.CoreDirectory); coreRoot != "" {
-		major = requiredJavaMajorForCore(coreRoot, versionID)
+		major = s.requiredJavaMajorForCore(coreRoot, versionID)
 	} else {
-		major = requiredJavaMajorFor(versionID)
+		major = s.requiredJavaMajorFor(versionID)
 	}
 	if major > 0 {
 		return major

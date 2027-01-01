@@ -13,8 +13,8 @@ import (
 
 func setSourceMode(t *testing.T, mode source.Mode) {
 	t.Helper()
-	source.SetDefaultModeProvider(func() source.Mode { return mode })
-	t.Cleanup(func() { source.SetDefaultModeProvider(func() source.Mode { return source.ModeOfficial }) })
+	svc.selector.SetModeProvider(func() source.Mode { return mode })
+	t.Cleanup(func() { svc.selector.SetModeProvider(func() source.Mode { return source.ModeOfficial }) })
 }
 
 func TestManifestMirrorSourceModeAndProviderCaches(t *testing.T) {
@@ -35,7 +35,7 @@ func TestManifestMirrorSourceModeAndProviderCaches(t *testing.T) {
 	})
 
 	setSourceMode(t, source.ModeBMCLAPI)
-	status, appErr := RefreshManifest()
+	status, appErr := svc.RefreshManifest()
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
@@ -54,7 +54,7 @@ func TestManifestMirrorSourceModeAndProviderCaches(t *testing.T) {
 
 	// 切回官方模式时必须读官方槽，而不是吞掉 BMCL 槽。
 	setSourceMode(t, source.ModeOfficial)
-	status, appErr = RefreshManifest()
+	status, appErr = svc.RefreshManifest()
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
@@ -84,9 +84,9 @@ func TestManifestAutoFallbackToMirror(t *testing.T) {
 		manifestMirrorClientFactory = originalMirror
 	})
 	setSourceMode(t, source.ModeAuto)
-	source.DefaultSelector().Reset()
+	svc.selector.Reset()
 
-	status, appErr := RefreshManifest()
+	status, appErr := svc.RefreshManifest()
 	if appErr != nil {
 		t.Fatal(appErr)
 	}
@@ -103,7 +103,7 @@ func TestVersionJSONCandidatePrioritization(t *testing.T) {
 	}
 	// 版本 JSON 候选仍必须通过官方 URL 白名单校验。
 	entry := manifestVersion{id: "1", url: "https://evil.example/1.json", sha1: strings.Repeat("a", 40)}
-	if _, _, err := downloadVersionJSONForManifest(t.Context(), entry, source.ProviderOfficial); err == nil {
+	if _, _, err := svc.downloadVersionJSONForManifest(t.Context(), entry, source.ProviderOfficial); err == nil {
 		t.Fatal("evil URL should be rejected before requests")
 	}
 }
@@ -136,7 +136,7 @@ func TestVersionJSONMirrorUsesSameProviderManifestHash(t *testing.T) {
 		id: "1.21.1", url: "https://piston-meta.mojang.com/v1/packages/1/1.21.1.json",
 		sha1: hashSHA1Hex(body), size: int64(len(body)),
 	}
-	raw, provider, err := downloadVersionJSONForManifest(context.Background(), entry, source.ProviderBMCLAPI)
+	raw, provider, err := svc.downloadVersionJSONForManifest(context.Background(), entry, source.ProviderBMCLAPI)
 	if err != nil || provider != source.ProviderBMCLAPI || string(raw) != string(body) {
 		t.Fatalf("mirror version json = %q provider=%q err=%v", raw, provider, err)
 	}

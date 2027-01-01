@@ -14,9 +14,6 @@ func TestLaunchVerificationCancelsBackgroundAndRunsOnce(t *testing.T) {
 	s := testService(t)
 	redirectLaunchDataRoot(t, s)
 	item, _, library := setupLargeCoreInstance(t, s, "启动优先核验", 8)
-	previousService := defaultInstanceService
-	defaultInstanceService = s
-	t.Cleanup(func() { defaultInstanceService = previousService })
 
 	started := make(chan struct{})
 	var calls atomic.Int32
@@ -40,7 +37,7 @@ func TestLaunchVerificationCancelsBackgroundAndRunsOnce(t *testing.T) {
 		t.Fatal("后台核验未启动")
 	}
 
-	config, err := ResolveLaunchConfigForStart(item.ID)
+	config, err := s.ResolveLaunchConfigForStart(item.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +58,7 @@ func TestLaunchVerificationCancelsBackgroundAndRunsOnce(t *testing.T) {
 	}
 	// 删除库后：正式启动发现缺文件会尝试自动补全；测试环境没有可用的版本
 	// 下载缓存，补全失败必须明确报错，而不是继续启动。
-	if _, err = ResolveLaunchConfigForStart(item.ID); err == nil {
+	if _, err = s.ResolveLaunchConfigForStart(item.ID); err == nil {
 		t.Fatal("缺文件且自动补全失败时启动应返回明确错误")
 	}
 	if calls.Load() < 3 {

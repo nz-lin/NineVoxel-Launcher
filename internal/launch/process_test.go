@@ -277,7 +277,7 @@ func TestStartGameProcessRejectsTooLongArguments(t *testing.T) {
 	plan := minimalPlan(t.TempDir(), []string{longEntry, longEntry})
 	plan.JavaMajorVersion = 8
 
-	_, err := StartGameProcess(plan, "C:\\fake\\java.exe")
+	_, err := testSvc.StartGameProcess(plan, "C:\\fake\\java.exe")
 	if err == nil {
 		t.Fatal("超长参数期望返回错误")
 	}
@@ -297,7 +297,7 @@ func TestStartGameProcessRejectsMissingWorkDir(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "gone")
 	plan := minimalPlan(missing, []string{"client.jar"})
 
-	_, err := StartGameProcess(plan, "C:\\fake\\java.exe")
+	_, err := testSvc.StartGameProcess(plan, "C:\\fake\\java.exe")
 	if err == nil {
 		t.Fatal("工作目录缺失期望返回错误")
 	}
@@ -308,7 +308,7 @@ func TestStartGameProcessRejectsMissingWorkDir(t *testing.T) {
 
 // TestStartGameProcessRejectsNilPlan 验证 nil 计划被拒绝（不 panic）。
 func TestStartGameProcessRejectsNilPlan(t *testing.T) {
-	_, err := StartGameProcess(nil, "C:\\fake\\java.exe")
+	_, err := testSvc.StartGameProcess(nil, "C:\\fake\\java.exe")
 	if err == nil {
 		t.Fatal("nil 计划期望返回错误")
 	}

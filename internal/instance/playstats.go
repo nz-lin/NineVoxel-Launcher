@@ -11,7 +11,7 @@ import (
 // 仍可读取；启动失败（进程未创建）不会调用本函数，因此不会污染统计。
 
 // RecordPlaySession 记录一次已结束的游戏会话。
-func (s *InstanceService) RecordPlaySession(record launch.PlaySessionRecord) error {
+func (s *instanceBackend) RecordPlaySession(record launch.PlaySessionRecord) error {
 	instanceID := strings.TrimSpace(record.InstanceID)
 	if instanceID == "" || record.StartedAtMs <= 0 || record.EndedAtMs < record.StartedAtMs {
 		return nil

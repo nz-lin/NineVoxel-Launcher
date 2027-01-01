@@ -27,7 +27,7 @@ func captureFinalCommand(t *testing.T, config InstanceLaunchConfig) ([]string, s
 	config.MCVersion = "t"
 	config.JavaMode = JavaFollowGlobal
 	config.Installed = true
-	resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) { return config, nil }
+	testSvc.resolveInstanceLaunchConfig = func(string) (InstanceLaunchConfig, error) { return config, nil }
 
 	var capturedName string
 	var capturedArgs []string
@@ -44,15 +44,15 @@ func captureFinalCommand(t *testing.T, config InstanceLaunchConfig) ([]string, s
 	}
 	t.Cleanup(func() { newOSCommand = oldCommand })
 
-	request, appErr := resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
+	request, appErr := testSvc.resolveStartLaunchRequest(StartLaunchRequest{InstanceID: "inst-test"})
 	if appErr != nil {
 		t.Fatalf("解析启动请求失败: %s", appErr.Message)
 	}
-	plan, planErr := buildPlanForLaunch(request)
+	plan, planErr := testSvc.buildPlanForLaunch(request)
 	if planErr != nil {
 		t.Fatalf("构建启动计划失败: %s", planErr.Message)
 	}
-	process, startErr := StartGameProcess(plan, request.JavaPath)
+	process, startErr := testSvc.StartGameProcess(plan, request.JavaPath)
 	if startErr != nil {
 		t.Fatalf("启动参数进程失败: %s", startErr.Message)
 	}
@@ -69,13 +69,13 @@ func stubFinalCommandSettings(t *testing.T) {
 	t.Helper()
 	restore := replaceLaunchResolvers(t)
 	t.Cleanup(restore)
-	oldValidate := validateJavaPathForLaunch
-	validateJavaPathForLaunch = func(string) JavaValidationResult {
+	oldValidate := testSvc.validateJavaPathForLaunch
+	testSvc.validateJavaPathForLaunch = func(string) JavaValidationResult {
 		return JavaValidationResult{Valid: true, MajorVersion: 21}
 	}
-	t.Cleanup(func() { validateJavaPathForLaunch = oldValidate })
-	resolveSelectedJavaRuntime = func() (string, error) { return "/fake/java", nil }
-	launchSettingString = func(key, fallback string) string {
+	t.Cleanup(func() { testSvc.validateJavaPathForLaunch = oldValidate })
+	testSvc.resolveSelectedJavaRuntime = func() (string, error) { return "/fake/java", nil }
+	testSvc.launchSettingString = func(key, fallback string) string {
 		switch key {
 		case settings.KeyLaunchJavaPath:
 			return ""
@@ -85,7 +85,7 @@ func stubFinalCommandSettings(t *testing.T) {
 			return fallback
 		}
 	}
-	launchSettingInt = func(key string, fallback int) int {
+	testSvc.launchSettingInt = func(key string, fallback int) int {
 		switch key {
 		case settings.KeyLaunchMaxMemoryMb:
 			return 8192
@@ -99,7 +99,7 @@ func stubFinalCommandSettings(t *testing.T) {
 			return fallback
 		}
 	}
-	launchSettingBool = func(key string, fallback bool) bool {
+	testSvc.launchSettingBool = func(key string, fallback bool) bool {
 		if key == settings.KeyLaunchFullscreen {
 			return true
 		}
@@ -144,13 +144,13 @@ func TestInstanceCustomMemoryAndJVMReachActualExecCommand(t *testing.T) {
 // 全局 JVM 预设、全屏与分辨率同样进入真实启动计划/参数。
 func TestGlobalMemoryPresetFullscreenResolutionReachFinalCommand(t *testing.T) {
 	stubFinalCommandSettings(t)
-	launchSettingString = func(key, fallback string) string {
+	testSvc.launchSettingString = func(key, fallback string) string {
 		if key == settings.KeyLaunchJVMPreset {
 			return "zgc"
 		}
 		return fallback
 	}
-	launchSettingInt = func(key string, fallback int) int {
+	testSvc.launchSettingInt = func(key string, fallback int) int {
 		switch key {
 		case settings.KeyLaunchMaxMemoryMb:
 			return 6144

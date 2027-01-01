@@ -71,9 +71,9 @@ func installFakeOverlayDownloader(t *testing.T) *int {
 		"libjinput-osx-amd64.jnilib": nil,
 	})
 
-	original := fetchOverlayArtifact
-	t.Cleanup(func() { fetchOverlayArtifact = original })
-	fetchOverlayArtifact = func(_ context.Context, item *lwjgl2arm64.Download, target string) error {
+	original := testSvc.fetchOverlayArtifact
+	t.Cleanup(func() { testSvc.fetchOverlayArtifact = original })
+	testSvc.fetchOverlayArtifact = func(_ context.Context, item *lwjgl2arm64.Download, target string) error {
 		*calls++
 		var payload []byte
 		switch {
@@ -95,17 +95,17 @@ func installFakeOverlayDownloader(t *testing.T) *int {
 func overrideOverlayDataRoot(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	orig := lwjgl2OverlayDataRoot
-	t.Cleanup(func() { lwjgl2OverlayDataRoot = orig })
-	lwjgl2OverlayDataRoot = func() (string, *Error) { return dir, nil }
+	orig := testSvc.lwjgl2OverlayDataRoot
+	t.Cleanup(func() { testSvc.lwjgl2OverlayDataRoot = orig })
+	testSvc.lwjgl2OverlayDataRoot = func() (string, *Error) { return dir, nil }
 	return dir
 }
 
 func overrideGlobalModeSetting(t *testing.T, value string) {
 	t.Helper()
-	orig := launchSettingString
-	t.Cleanup(func() { launchSettingString = orig })
-	launchSettingString = func(key, fallback string) string {
+	orig := testSvc.launchSettingString
+	t.Cleanup(func() { testSvc.launchSettingString = orig })
+	testSvc.launchSettingString = func(key, fallback string) string {
 		if key == settings.KeyLaunchLWJGL2Arm64Mode {
 			if value == "" {
 				return fallback
@@ -241,7 +241,7 @@ func TestLWJGL2Arm64OverlayModesAndCoreImmutability(t *testing.T) {
 
 	// 1. off：返回 nil，不下载，计划与官方原版一致。
 	overrideGlobalModeSetting(t, "off")
-	offOverlay, err := prepareLWJGL2Arm64Overlay(ctx, "global", arm64Java, libraries)
+	offOverlay, err := testSvc.prepareLWJGL2Arm64Overlay(ctx, "global", arm64Java, libraries)
 	if err != nil || offOverlay != nil {
 		t.Fatalf("off 不应启用叠加层: overlay=%v err=%v", offOverlay, err)
 	}
@@ -261,7 +261,7 @@ func TestLWJGL2Arm64OverlayModesAndCoreImmutability(t *testing.T) {
 
 	// 2. auto + x86_64 Java：不注入（即使本机是 Apple Silicon）。
 	overrideGlobalModeSetting(t, "auto")
-	autoX64Overlay, err := prepareLWJGL2Arm64Overlay(ctx, "global", x64Java, libraries)
+	autoX64Overlay, err := testSvc.prepareLWJGL2Arm64Overlay(ctx, "global", x64Java, libraries)
 	if err != nil || autoX64Overlay != nil {
 		t.Fatalf("auto + x64 Java 不应注入: overlay=%v err=%v", autoX64Overlay, err)
 	}
@@ -270,14 +270,14 @@ func TestLWJGL2Arm64OverlayModesAndCoreImmutability(t *testing.T) {
 	}
 
 	// 3. on + x86_64 Java：明确报错且不下载、不崩 JVM。
-	onX64Overlay, onErr := prepareLWJGL2Arm64Overlay(ctx, "on", x64Java, libraries)
+	onX64Overlay, onErr := testSvc.prepareLWJGL2Arm64Overlay(ctx, "on", x64Java, libraries)
 	if onErr == nil || onX64Overlay != nil || !strings.Contains(onErr.Message, "x86_64") {
 		t.Fatalf("on + x64 Java 应返回可读架构错误: overlay=%v err=%+v", onX64Overlay, onErr)
 	}
 
 	// 4. auto + arm64 Java：从 Overlay 注入 3 个 jar 与 natives 目录，core 无感。
 	overrideGlobalModeSetting(t, "auto")
-	overlay, err := prepareLWJGL2Arm64Overlay(ctx, "global", arm64Java, libraries)
+	overlay, err := testSvc.prepareLWJGL2Arm64Overlay(ctx, "global", arm64Java, libraries)
 	if err != nil || overlay == nil {
 		t.Fatalf("auto + arm64 Java 应启用叠加层: overlay=%v err=%+v", overlay, err)
 	}
@@ -355,14 +355,14 @@ func TestLWJGL2Arm64OverlayModesAndCoreImmutability(t *testing.T) {
 	}
 
 	// 第二次准备走就绪标记，不再重复下载。
-	overlayAgain, err := prepareLWJGL2Arm64Overlay(ctx, "global", arm64Java, libraries)
+	overlayAgain, err := testSvc.prepareLWJGL2Arm64Overlay(ctx, "global", arm64Java, libraries)
 	if err != nil || overlayAgain == nil || *fetchCalls != 5 {
 		t.Fatalf("就绪后二次调用不应重复下载: calls=%d err=%v", *fetchCalls, err)
 	}
 
 	// 5. 切回 off，再次构建计划应与第一次 off 完全一致（内存无残留）。
 	overrideGlobalModeSetting(t, "off")
-	backToOffOverlay, err := prepareLWJGL2Arm64Overlay(ctx, "global", arm64Java, libraries)
+	backToOffOverlay, err := testSvc.prepareLWJGL2Arm64Overlay(ctx, "global", arm64Java, libraries)
 	if err != nil || backToOffOverlay != nil {
 		t.Fatalf("切回 off 仍返回了叠加层")
 	}
@@ -395,7 +395,7 @@ func TestLWJGL2Arm64OverlayIgnoresLWJGL3AndSHA1Mismatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	lwjgl3Libs := []libraryJSON{{Name: "org.lwjgl:lwjgl:3.3.3"}, {Name: "org.lwjgl:lwjgl-platform:3.3.3"}}
-	overlay, err := prepareLWJGL2Arm64Overlay(ctx, "global", javaPath, lwjgl3Libs)
+	overlay, err := testSvc.prepareLWJGL2Arm64Overlay(ctx, "global", javaPath, lwjgl3Libs)
 	if err != nil || overlay != nil {
 		t.Fatalf("LWJGL3 版本不应注入 Overlay: overlay=%v err=%v", overlay, err)
 	}

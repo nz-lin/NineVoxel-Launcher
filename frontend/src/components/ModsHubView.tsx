@@ -27,7 +27,7 @@ import { AppSelect } from './AppSelect';
 import { loaderDisplayName } from '../types/loader';
 import { ContentTaskPanel } from './ContentTaskPanel';
 
-interface ModsHubViewProps {
+export interface ModsHubViewProps {
   /** 进入工坊时的初始目标实例（通常是全局当前实例或发起跳转的详情实例）。 */
   currentInstance: Instance;
   /** 可安装的目标实例列表；传入后允许在工坊内直接切换目标，不改动启动实例。 */

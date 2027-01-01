@@ -8,8 +8,8 @@ import (
 // verificationScheduler 是核心核验的全局有界队列与派发器。
 //
 // 它只负责排队、批处理暂缓、并发窗口与 worker 生命周期计数，不持有缓存
-// 与实例状态；扫描实现由 run 回调注入（InstanceService.runCoreVerification）。
-// 队列锁独立于 InstanceService.mu，派发与执行不阻塞实例域操作。
+// 与实例状态；扫描实现由 run 回调注入（instanceBackend.runCoreVerification）。
+// 队列锁独立于 instanceBackend.mu，派发与执行不阻塞实例域操作。
 type verificationScheduler struct {
 	mu      sync.Mutex
 	ctx     context.Context

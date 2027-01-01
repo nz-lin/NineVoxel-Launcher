@@ -32,13 +32,13 @@ func fetchRuntimeMetadataDocument(
 	maxBytes int64,
 	category source.Category,
 	accept metadataAccept,
+	selector *source.Selector,
 ) ([]byte, source.ProviderID, bool, error) {
 	if err := validateMetadataURL(endpoint); err != nil {
 		return nil, "", false, errors.New("加载器元数据地址不受信任。")
 	}
-	selector := source.DefaultSelector()
 	candidates := selector.Order(source.Locate(endpoint, selector.Mode()), category)
-	return fetchRuntimeMetadataCandidates(ctx, root, kind, minecraftVersion, name, endpoint, maxBytes, category, candidates, accept)
+	return fetchRuntimeMetadataCandidates(ctx, root, kind, minecraftVersion, name, endpoint, maxBytes, category, candidates, accept, selector)
 }
 
 func fetchRuntimeMetadataCandidates(
@@ -50,8 +50,8 @@ func fetchRuntimeMetadataCandidates(
 	category source.Category,
 	candidates []source.Location,
 	accept metadataAccept,
+	selector *source.Selector,
 ) ([]byte, source.ProviderID, bool, error) {
-	selector := source.DefaultSelector()
 	type cacheCandidate struct {
 		abs      string
 		provider source.ProviderID
@@ -101,7 +101,7 @@ func fetchRuntimeMetadataCandidates(
 		}
 		if err != nil {
 			lastErr = err
-			markLoaderMetadataFailure(location.Provider, category, err)
+			markLoaderMetadataFailure(location.Provider, category, err, selector)
 			continue
 		}
 		selector.MarkSuccess(location.Provider, category)
@@ -221,7 +221,7 @@ func fetchMetadataBytesAt(ctx context.Context, endpoint string, maxBytes int64, 
 	return body, nil
 }
 
-func markLoaderMetadataFailure(provider source.ProviderID, category source.Category, err error) {
+func markLoaderMetadataFailure(provider source.ProviderID, category source.Category, err error, selector *source.Selector) {
 	if provider == "" || err == nil {
 		return
 	}
@@ -229,7 +229,7 @@ func markLoaderMetadataFailure(provider source.ProviderID, category source.Categ
 	if errors.As(err, &statusErr) {
 		switch {
 		case statusErr.status >= 500:
-			source.DefaultSelector().MarkFailure(provider, category, 0)
+			selector.MarkFailure(provider, category, 0)
 		case statusErr.status == 429 || statusErr.status == 403:
 			// metadataHTTPStatusError 不携带 Retry-After；不触发长冷却。
 		}
@@ -238,7 +238,7 @@ func markLoaderMetadataFailure(provider source.ProviderID, category source.Categ
 	// 连接失败、超时或响应解析失败：按网络/超时类失败冷却。
 	if !strings.Contains(err.Error(), "格式") && !strings.Contains(err.Error(), "无效") &&
 		!strings.Contains(err.Error(), "超出允许大小") && !strings.Contains(err.Error(), "为空") {
-		source.DefaultSelector().MarkFailure(provider, category, 0)
+		selector.MarkFailure(provider, category, 0)
 	}
 }
 
@@ -301,8 +301,7 @@ func acceptSHA1Body(body []byte, _ source.ProviderID) error {
 //
 // BMCLAPI 使用 /forge/promos 的 {name, build.version} 数组适配器，官方使用
 // promotions_slim.json；只用于推荐/排序，不信任其中的任何 hash。
-func fetchForgePromotions(ctx context.Context, root string, kind Kind, minecraftVersion string) (forgePromotions, source.ProviderID, bool, error) {
-	selector := source.DefaultSelector()
+func fetchForgePromotions(ctx context.Context, root string, kind Kind, minecraftVersion string, selector *source.Selector) (forgePromotions, source.ProviderID, bool, error) {
 	mode := selector.Mode()
 	locations := make([]source.Location, 0, 2)
 	official := source.Location{URL: forgePromotionsURL, Provider: source.ProviderOfficial}
@@ -327,6 +326,7 @@ func fetchForgePromotions(ctx context.Context, root string, kind Kind, minecraft
 	body, provider, stale, err := fetchRuntimeMetadataCandidates(
 		ctx, root, kind, minecraftVersion, "promotions", forgePromotionsURL,
 		metadataMaxSmallBytes, source.CategoryMetadata, locations, accept,
+		selector,
 	)
 	if err != nil {
 		return nil, "", stale, err

@@ -852,12 +852,12 @@ func (p *installPlan) toDTO() InstallPlanDTO {
 // （含继承链）→ 构建安装计划 → 组装 DTO。
 // 元数据不可信时返回 VERSION_JSON_001；数据根不可用时返回 VERSION_LAYOUT_001；
 // 清单缓存不可用（无法得知下载地址）时返回可重试的 VERSION_MANIFEST_001。
-func getVersionDetail(req VersionDetailRequest) (VersionDetail, *AppError) {
-	root, rootErr := resolveDataRoot()
+func (s *Service) getVersionDetail(req VersionDetailRequest) (VersionDetail, *AppError) {
+	root, rootErr := s.resolveDataRoot()
 	if rootErr != nil {
 		return VersionDetail{}, rootErr
 	}
-	if ensureErr := ensureVersionMetadata(root, req.VersionID); ensureErr != nil {
+	if ensureErr := s.ensureVersionMetadata(root, req.VersionID); ensureErr != nil {
 		return VersionDetail{}, ensureErr
 	}
 	plan, planErr := buildInstallPlan(root, req.VersionID)
@@ -880,12 +880,12 @@ func getVersionDetail(req VersionDetailRequest) (VersionDetail, *AppError) {
 //
 // 与 getVersionDetail 共用同一构建流程（含「确保元数据就位」这一步），
 // 保证详情页与计划页看到同一个 plan_hash。
-func resolveInstallPlan(req ResolveInstallPlanRequest) (InstallPlanDTO, *AppError) {
-	root, rootErr := resolveDataRoot()
+func (s *Service) resolveInstallPlan(req ResolveInstallPlanRequest) (InstallPlanDTO, *AppError) {
+	root, rootErr := s.resolveDataRoot()
 	if rootErr != nil {
 		return InstallPlanDTO{}, rootErr
 	}
-	if ensureErr := ensureVersionMetadata(root, req.VersionID); ensureErr != nil {
+	if ensureErr := s.ensureVersionMetadata(root, req.VersionID); ensureErr != nil {
 		return InstallPlanDTO{}, ensureErr
 	}
 	plan, planErr := buildInstallPlan(root, req.VersionID)
