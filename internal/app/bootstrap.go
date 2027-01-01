@@ -435,8 +435,8 @@ const (
 	// appName 为应用名称，必须在所有平台保持一致。
 	appName = "NineVoxel Launcher"
 
-	// appDescription 为应用描述，用于默认关于窗口与平台元数据。
-	// 与 build/config.yml 的 info.description 保持一致。
+	// appDescription 为应用描述，用于默认关于窗口与平台元数据；
+	// 对应 build/config.yml 的 info.comments，展示名由 appName 承担。
 	appDescription = "跨平台 Minecraft Java Edition 桌面启动器"
 )
 

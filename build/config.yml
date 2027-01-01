@@ -8,9 +8,11 @@ info:
   companyName: "NineVoxel" # The name of the company
   productName: "NineVoxel Launcher" # The name of the application
   productIdentifier: "com.ninevoxel.launcher" # The unique product identifier
-  description: "跨平台 Minecraft Java Edition 桌面启动器" # The application description
+  # Windows 任务管理器/文件属性的进程名称取自版本资源 FileDescription，
+  # 由 Wails 用此处 description 生成，因此这里保持产品展示名，描述文案放 comments。
+  description: "NineVoxel Launcher" # The application description
   copyright: "Copyright (c) 2026 NineVoxel" # Copyright text
-  comments: "NineVoxel Launcher 0.1.0" # Comments
+  comments: "跨平台 Minecraft Java Edition 桌面启动器" # Comments
   version: "0.1.0" # The application version
   # cfBundleIconName: "appicon" # The macOS icon name in Assets.car icon bundles (optional)
   #                               # Should match the name of your .icon file without the extension

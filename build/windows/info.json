@@ -6,10 +6,10 @@
 		"0409": {
 			"ProductVersion": "0.1.0",
 			"CompanyName": "NineVoxel",
-			"FileDescription": "跨平台 Minecraft Java Edition 桌面启动器",
+			"FileDescription": "NineVoxel Launcher",
 			"LegalCopyright": "Copyright (c) 2026 NineVoxel",
 			"ProductName": "NineVoxel Launcher",
-			"Comments": "NineVoxel Launcher 0.1.0"
+			"Comments": "跨平台 Minecraft Java Edition 桌面启动器"
 		}
 	}
 }
