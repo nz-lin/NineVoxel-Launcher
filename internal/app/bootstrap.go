@@ -436,7 +436,8 @@ const (
 	appName = "NineVoxel Launcher"
 
 	// appDescription 为应用描述，用于默认关于窗口与平台元数据。
-	appDescription = "Minecraft Java Edition 桌面启动器工程基础"
+	// 与 build/config.yml 的 info.description 保持一致。
+	appDescription = "跨平台 Minecraft Java Edition 桌面启动器"
 )
 
 // Bootstrap 汇总装配所需的输入。
