@@ -900,6 +900,7 @@ export default function App() {
       totalMemoryMb: appRuntime.appInfo?.totalMemoryMb,
       selectedInstanceId: currentInstanceId,
       selectedInstanceName: currentInstance?.name,
+      appVersion: appRuntime.appInfo?.appVersion,
     },
   };
 

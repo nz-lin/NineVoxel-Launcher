@@ -217,3 +217,14 @@ tasks:
     preconditions:
       - sh: docker info > /dev/null 2>&1
         msg: "Docker is required. Please install Docker first."
+
+  generate:licenses:
+    summary: Generates licenses/ and THIRD_PARTY_NOTICES.md from Go modules, frontend production dependencies and the overlay agent jar
+    run: once
+    cmds:
+      - go run ./cmd/licensegen
+
+  check:licenses:
+    summary: Verifies committed license artifacts match `go run ./cmd/licensegen` output
+    cmds:
+      - go run ./cmd/licensegen -check

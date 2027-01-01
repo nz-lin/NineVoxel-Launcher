@@ -1,19 +1,70 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { LauncherSettings } from '../types/launcher'
+import type { LegalOverview } from '../types/legal'
 
 vi.mock('../services/instance', () => ({
   instanceService: {},
   subscribeCoreRebuildProgress: vi.fn(() => () => {}),
 }))
 
-const { mockListVersions } = vi.hoisted(() => ({ mockListVersions: vi.fn() }))
+const { mockListVersions, mockFetchLegalOverview, mockOpenExternalUrl } = vi.hoisted(() => ({
+  mockListVersions: vi.fn(),
+  mockFetchLegalOverview: vi.fn(),
+  mockOpenExternalUrl: vi.fn(),
+}))
 vi.mock('../services/runtime', () => ({
   runtimeService: { listVersions: mockListVersions },
 }))
 
+// 「关于与许可」在页签选中时才挂载，测试中统一 mock 许可服务，避免加载真实 Wails 绑定。
+vi.mock('../services/legal', () => ({
+  fetchLegalOverview: (...args: unknown[]) => mockFetchLegalOverview(...args),
+}))
+
+// AboutSection 的外链打开函数依赖 @wailsio/runtime，测试中替换为可断言的 mock。
+vi.mock('../services/window', () => ({
+  openExternalUrl: (...args: unknown[]) => mockOpenExternalUrl(...args),
+}))
+
 import { SettingsView } from './SettingsView'
 import type { JavaRuntimePanelProps } from './JavaRuntimePanel'
+
+/** 构造一份最小可用的许可快照，包含项目 LICENSE 与第三方声明两份文档。 */
+function legalOverviewFixture(): LegalOverview {
+  return {
+    components: [
+      {
+        id: 'java/asm',
+        group: 'java',
+        name: 'ASM',
+        version: '9.9.1',
+        license: 'BSD-3-Clause',
+        licenseFiles: ['licenses/java/asm/LICENSE-ASM.txt'],
+      },
+    ],
+    documents: [
+      {
+        path: 'LICENSE',
+        title: 'NineVoxel Launcher 许可（MIT）',
+        group: 'project',
+        content: 'MIT LICENSE TEXT\n\nPermission is hereby granted, free of charge.',
+      },
+      {
+        path: 'THIRD_PARTY_NOTICES.md',
+        title: '第三方声明与组件清单',
+        group: 'notice',
+        content: 'THIRD PARTY NOTICES BODY',
+      },
+      {
+        path: 'licenses/java/asm/LICENSE-ASM.txt',
+        title: 'ASM 许可（BSD-3-Clause）',
+        group: 'java',
+        content: 'ASM LICENSE FULL TEXT',
+      },
+    ],
+  }
+}
 
 /** 构造完整设置项（新开放字段均有值）。 */
 function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSettings {
@@ -83,7 +134,14 @@ describe('SettingsView 真实能力与未持久化提示', () => {
     const tablist = screen.getByRole('tablist', { name: '全局设置分类' })
     expect(tablist.getAttribute('aria-orientation')).toBeNull()
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
-    expect(tabs).toEqual(['运行与启动', 'Java 环境', '下载源', '界面外观', '存储与维护'])
+    expect(tabs).toEqual([
+      '运行与启动',
+      'Java 环境',
+      '下载源',
+      '界面外观',
+      '存储与维护',
+      '关于与许可',
+    ])
     expect(screen.getByRole('tab', { name: '运行与启动' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getByText('内存与 JVM')).toBeTruthy()
     expect(screen.getByText('启动选项')).toBeTruthy()
@@ -250,5 +308,40 @@ describe('SettingsView 真实能力与未持久化提示', () => {
     fireEvent.click(system)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ theme: 'system' }))
     expect(screen.getByRole('radio', { name: '跟随系统' }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('关于与许可：初始不请求许可服务，切到页签后显示版本并可打开许可弹窗，Esc 关闭', async () => {
+    mockFetchLegalOverview.mockResolvedValue(legalOverviewFixture())
+    renderSettings(vi.fn(), [], { appVersion: '1.2.3' })
+
+    // 默认停留在「运行与启动」，关于页签未挂载，不应发起许可快照请求。
+    expect(mockFetchLegalOverview).not.toHaveBeenCalled()
+
+    openSection('关于与许可')
+    expect(await screen.findByText('v1.2.3')).toBeTruthy()
+    expect(await screen.findByText('第三方组件与许可')).toBeTruthy()
+    expect(mockFetchLegalOverview).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'NineVoxel Launcher 许可（MIT）' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'NineVoxel Launcher 许可（MIT）',
+    })
+    expect(dialog.textContent).toContain('MIT LICENSE TEXT')
+    expect(dialog.textContent).toContain('LICENSE')
+
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByText('v1.2.3')).toBeTruthy()
+  })
+
+  it('关于与许可：未传入版本号时显示 v—，第三方声明入口可打开声明全文', async () => {
+    mockFetchLegalOverview.mockResolvedValue(legalOverviewFixture())
+    renderSettings()
+    openSection('关于与许可')
+
+    expect(await screen.findByText('v—')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '第三方声明' }))
+    const dialog = await screen.findByRole('dialog', { name: '第三方声明与组件清单' })
+    expect(dialog.textContent).toContain('THIRD PARTY NOTICES BODY')
   })
 })

@@ -8,6 +8,7 @@ import { JavaSection } from './settings/JavaSection';
 import { DownloadSection } from './settings/DownloadSection';
 import { AppearanceSection } from './settings/AppearanceSection';
 import { StorageSection } from './settings/StorageSection';
+import { AboutSection } from './settings/AboutSection';
 import { useCoreMaintenance } from './settings/useCoreMaintenance';
 
 export interface SettingsViewProps {
@@ -32,11 +33,13 @@ export interface SettingsViewProps {
   selectedInstanceId?: string;
   /** 当前选中实例名称；用于重建确认框明确指向哪个实例。 */
   selectedInstanceName?: string;
+  /** 启动器版本号；「关于与许可」页签展示，缺失时显示 v—。 */
+  appVersion?: string;
 }
 
 /**
  * 全局设置壳组件：
- * - 5 个子菜单：运行与启动 / Java 环境 / 下载源 / 界面外观 / 存储与维护；
+ * - 6 个子菜单：运行与启动 / Java 环境 / 下载源 / 界面外观 / 存储与维护 / 关于与许可；
  * - 导航布局默认顶部页签（`settingsNavMode = 'tabs'`），可在「界面外观」内切换为左侧二级子菜单并持久化；
  * - 切到左侧二级子菜单后停留在「界面外观」，方便立即切回。
  */
@@ -54,6 +57,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   totalMemoryMb,
   selectedInstanceId,
   selectedInstanceName,
+  appVersion,
 }) => {
   const [localSettings, setLocalSettings] = useState<LauncherSettings>(settings);
   const [activeSection, setActiveSection] = useState<SettingsSectionId>('launch');
@@ -142,6 +146,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         );
       case 'storage':
         return <StorageSection onOpenFolder={onOpenFolder} maintenance={maintenance} />;
+      case 'about':
+        return <AboutSection appVersion={appVersion} />;
     }
   };
 

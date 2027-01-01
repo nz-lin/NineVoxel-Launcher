@@ -171,6 +171,12 @@ tasks:
         fi
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
+      # F-01：随 .app 打包第三方许可声明与各依赖许可原文；必须在 codesign 之前完成，
+      # 使签名覆盖 Resources 内全部新增文件。LICENSE 与声明放 Resources 根，
+      # licenses 目录整体复制到 Resources/licenses，保留 go/、frontend/ 等子目录结构。
+      - cp "LICENSE" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/"
+      - cp "THIRD_PARTY_NOTICES.md" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/"
+      - cp -R "licenses" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/"
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'
 
   codesign:adhoc:

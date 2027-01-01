@@ -81,6 +81,8 @@ func newApplication(initialTheme string) *application.App {
 	services := []application.Service{
 		application.NewService(appService),
 		application.NewService(newLogService(logging.Default)),
+		// 许可文本服务只读嵌入文件，供设置页「关于与许可」展示完整许可信息。
+		application.NewService(&LegalService{}),
 	}
 
 	wailsApp := application.New(app.Options(app.Bootstrap{

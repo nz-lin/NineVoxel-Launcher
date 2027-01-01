@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "id": "go/github.com/adrg/xdg",
+      "group": "go",
+      "name": "github.com/adrg/xdg",
+      "version": "v0.5.3",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/go/github.com/adrg/xdg/LICENSE"
+      ]
+    },
+    {
+      "id": "go/github.com/coder/websocket",
+      "group": "go",
+      "name": "github.com/coder/websocket",
+      "version": "v1.8.14",
+      "license": "ISC",
+      "licenseFiles": [
+        "licenses/go/github.com/coder/websocket/LICENSE.txt"
+      ]
+    },
+    {
+      "id": "go/github.com/dustin/go-humanize",
+      "group": "go",
+      "name": "github.com/dustin/go-humanize",
+      "version": "v1.1.0",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/go/github.com/dustin/go-humanize/LICENSE"
+      ]
+    },
+    {
+      "id": "go/github.com/go-ole/go-ole",
+      "group": "go",
+      "name": "github.com/go-ole/go-ole",
+      "version": "v1.3.0",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/go/github.com/go-ole/go-ole/LICENSE"
+      ]
+    },
+    {
+      "id": "go/github.com/godbus/dbus/v5",
+      "group": "go",
+      "name": "github.com/godbus/dbus/v5",
+      "version": "v5.2.2",
+      "license": "BSD-2-Clause",
+      "licenseFiles": [
+        "licenses/go/github.com/godbus/dbus/v5/LICENSE"
+      ]
+    },
+    {
+      "id": "go/github.com/google/uuid",
+      "group": "go",
+      "name": "github.com/google/uuid",
+      "version": "v1.6.0",
+      "license": "BSD-3-Clause",
+      "licenseFiles": [
+        "licenses/go/github.com/google/uuid/LICENSE"
+      ]
+    },
+    {
+      "id": "go/github.com/mattn/go-colorable",
+      "group": "go",
+      "name": "github.com/mattn/go-colorable",
+      "version": "v0.1.14",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/go/github.com/mattn/go-colorable/LICENSE"
+      ]
+    },
+    {
+      "id": "go/github.com/mattn/go-isatty",
+      "group": "go",
+      "name": "github.com/mattn/go-isatty",
+      "version": "v0.0.24",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/go/github.com/mattn/go-isatty/LICENSE"
+      ]
+    },
+    {
+      "id": "go/github.com/ncruces/go-strftime",
+      "group": "go",
+      "name": "github.com/ncruces/go-strftime",
+      "version": "v1.1.0",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/go/github.com/ncruces/go-strftime/LICENSE"
+      ]
+    },
+    {
+      "id": "go/github.com/remyoudompheng/bigfft",
+      "group": "go",
+      "name": "github.com/remyoudompheng/bigfft",
+      "version": "v0.0.0-20230129092748-24d4a6f8daec",
+      "license": "BSD-3-Clause",
+      "licenseFiles": [
+        "licenses/go/github.com/remyoudompheng/bigfft/LICENSE"
+      ]
+    },
+    {
+      "id": "go/github.com/wailsapp/wails/v3",
+      "group": "go",
+      "name": "github.com/wailsapp/wails/v3",
+      "version": "v3.0.0",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/go/github.com/wailsapp/wails/v3/LICENSE",
+        "licenses/go/github.com/wailsapp/wails/v3/internal/go-common-file-dialog/LICENSE",
+        "licenses/go/github.com/wailsapp/wails/v3/internal/webview2/webviewloader/LICENSE"
+      ]
+    },
+    {
+      "id": "go/golang.org/x/sys",
+      "group": "go",
+      "name": "golang.org/x/sys",
+      "version": "v0.49.0",
+      "license": "BSD-3-Clause",
+      "licenseFiles": [
+        "licenses/go/golang.org/x/sys/LICENSE",
+        "licenses/go/golang.org/x/sys/PATENTS"
+      ]
+    },
+    {
+      "id": "go/modernc.org/libc",
+      "group": "go",
+      "name": "modernc.org/libc",
+      "version": "v1.79.0",
+      "license": "BSD-3-Clause",
+      "licenseFiles": [
+        "licenses/go/modernc.org/libc/LICENSE",
+        "licenses/go/modernc.org/libc/LICENSE-3RD-PARTY.md"
+      ]
+    },
+    {
+      "id": "go/modernc.org/mathutil",
+      "group": "go",
+      "name": "modernc.org/mathutil",
+      "version": "v1.7.1",
+      "license": "BSD-3-Clause",
+      "licenseFiles": [
+        "licenses/go/modernc.org/mathutil/LICENSE"
+      ]
+    },
+    {
+      "id": "go/modernc.org/memory",
+      "group": "go",
+      "name": "modernc.org/memory",
+      "version": "v1.12.1",
+      "license": "BSD-3-Clause",
+      "licenseFiles": [
+        "licenses/go/modernc.org/memory/LICENSE",
+        "licenses/go/modernc.org/memory/LICENSE-GO",
+        "licenses/go/modernc.org/memory/LICENSE-LOGO",
+        "licenses/go/modernc.org/memory/LICENSE-MMAP-GO"
+      ]
+    },
+    {
+      "id": "go/modernc.org/sqlite",
+      "group": "go",
+      "name": "modernc.org/sqlite",
+      "version": "v1.61.0",
+      "license": "BSD-3-Clause",
+      "licenseFiles": [
+        "licenses/go/modernc.org/sqlite/LICENSE",
+        "licenses/go/modernc.org/sqlite/LICENSE-3RD-PARTY.md",
+        "licenses/go/modernc.org/sqlite/LICENSE-SQLITE",
+        "licenses/go/modernc.org/sqlite/LICENSE-SQLITE_VEC"
+      ]
+    },
+    {
+      "id": "frontend/@fontsource/jetbrains-mono",
+      "group": "frontend",
+      "name": "@fontsource/jetbrains-mono",
+      "version": "5.2.8",
+      "license": "OFL-1.1",
+      "licenseFiles": [
+        "licenses/frontend/@fontsource/jetbrains-mono/LICENSE"
+      ]
+    },
+    {
+      "id": "frontend/@fontsource/plus-jakarta-sans",
+      "group": "frontend",
+      "name": "@fontsource/plus-jakarta-sans",
+      "version": "5.2.8",
+      "license": "OFL-1.1",
+      "licenseFiles": [
+        "licenses/frontend/@fontsource/plus-jakarta-sans/LICENSE"
+      ]
+    },
+    {
+      "id": "frontend/@wailsio/runtime",
+      "group": "frontend",
+      "name": "@wailsio/runtime",
+      "version": "3.0.0",
+      "license": "MIT",
+      "note": "该 npm 包未随附 LICENSE 文件；许可文本回退复制自同源 Wails v3 仓库的 Go 模块 github.com/wailsapp/wails/v3 v3.0.0 根目录 LICENSE，Wails v3 以 MIT 许可发布。",
+      "licenseFiles": [
+        "licenses/frontend/@wailsio/runtime/LICENSE"
+      ]
+    },
+    {
+      "id": "frontend/lucide-react",
+      "group": "frontend",
+      "name": "lucide-react",
+      "version": "0.546.0",
+      "license": "ISC AND MIT",
+      "licenseFiles": [
+        "licenses/frontend/lucide-react/LICENSE"
+      ]
+    },
+    {
+      "id": "frontend/react",
+      "group": "frontend",
+      "name": "react",
+      "version": "19.3.1",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/frontend/react/LICENSE"
+      ]
+    },
+    {
+      "id": "frontend/react-dom",
+      "group": "frontend",
+      "name": "react-dom",
+      "version": "19.3.1",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/frontend/react-dom/LICENSE"
+      ]
+    },
+    {
+      "id": "frontend/scheduler",
+      "group": "frontend",
+      "name": "scheduler",
+      "version": "0.28.0",
+      "license": "MIT",
+      "licenseFiles": [
+        "licenses/frontend/scheduler/LICENSE"
+      ]
+    },
+    {
+      "id": "java/asm",
+      "group": "java",
+      "name": "ASM",
+      "version": "9.9.1",
+      "license": "BSD-3-Clause",
+      "licenseFiles": [
+        "licenses/java/asm/LICENSE-ASM.txt"
+      ]
+    }
+  ]
+}
