@@ -1,4 +1,4 @@
-import ninevoxelHero from '../assets/images/ninevoxel_hero_bg_1793533498523.jpg';
+import defaultHeroImage from '../assets/images/hero-default.jpg';
 import React, { useEffect, useRef, useState } from 'react';
 import { formatJavaRequirement } from '../utils/javaRequirement';
 import {
@@ -83,6 +83,10 @@ export interface LaunchViewProps {
   onDismissLaunchError?: () => void;
   /** 打开当前实例的校验与修复入口；缺省时跳到实例页。 */
   onRepairInstance?: (instance: Instance) => void;
+  /** 启动页主视觉地址：来自设置中的壁纸选择（内置暗色 / 亮色或自定义图片）。 */
+  heroImage?: string;
+  /** 主视觉明暗倾向：浅色画面使用浅色遮罩与深色文字，保证可读性。 */
+  heroTone?: 'dark' | 'light';
 }
 
 export const LaunchView: React.FC<LaunchViewProps> = ({
@@ -102,10 +106,23 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
   onNavigateTab,
   onOpenFolder,
   onDismissLaunchError,
-  onRepairInstance
+  onRepairInstance,
+  heroImage = defaultHeroImage,
+  heroTone = 'dark'
 }) => {
   const [selectorOpen, setSelectorOpen] = useState(false);
   const selectorRef = useRef<HTMLDivElement>(null);
+  /** 壁纸加载失败时回退到内置暗色主视觉，避免首屏出现破图。 */
+  const [heroImageFailed, setHeroImageFailed] = useState(false);
+  const heroSource = currentInstance.bannerUrl || heroImage || defaultHeroImage;
+
+  useEffect(() => {
+    setHeroImageFailed(false);
+  }, [heroSource]);
+
+  const resolvedHeroSource = heroImageFailed ? defaultHeroImage : heroSource;
+  // 实例自带 banner 沿用旧版深色遮罩；其余按壁纸实际明暗选择遮罩与文字配色。
+  const isLightHero = !currentInstance.bannerUrl && !heroImageFailed && heroTone === 'light';
 
   // 下拉选择器支持 Esc 与点击外部关闭，避免只能再次点击触发按钮收起。
   useModalEscape(selectorOpen, () => setSelectorOpen(false), ESCAPE_LAYER_PRIORITY.dropdown);
@@ -223,21 +240,43 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
     }
   ];
 
+  // 主视觉上的文字配色随壁纸明暗切换：亮色壁纸使用深色文字与浅色遮罩，暗色壁纸沿用浅色文字。
+  const heroSecondaryText = isLightHero ? 'text-slate-700' : 'text-neutral-300';
+  const heroPrimaryText = isLightHero ? 'text-slate-900' : 'text-neutral-100';
+  const heroTitleText = isLightHero ? 'text-slate-900' : 'text-white';
+  const heroAccentText = isLightHero ? 'text-emerald-700' : 'text-emerald-400';
+  const heroBodyText = isLightHero ? 'text-slate-700' : 'text-neutral-200';
+
   return (
     <div className="flex-1 overflow-y-auto bg-slate-100 dark:bg-neutral-950 flex flex-col transition-colors duration-150">
       {/* Hero Banner Area */}
       <div className="relative h-[340px] w-full overflow-hidden shrink-0 select-none">
         {/* Background image with fallback */}
         <img
-          src={currentInstance.bannerUrl || ninevoxelHero}
+          src={resolvedHeroSource}
           alt={currentInstance.name}
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center filter brightness-[0.8] contrast-[1.05]"
+          onError={() => setHeroImageFailed(true)}
+          className={`w-full h-full object-cover object-center transition-[filter] duration-200 ${
+            isLightHero ? 'brightness-[0.98] contrast-[1.02]' : 'brightness-[0.8] contrast-[1.05]'
+          }`}
         />
 
-        {/* Gradient Scrim for WCAG AA readability */}
-        <div className="absolute inset-0 bg-gradient-to-t from-neutral-950/92 via-neutral-950/62 to-transparent dark:from-neutral-950 dark:via-neutral-950/65" />
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/80 dark:from-neutral-950/80 via-transparent to-transparent" />
+        {/* Gradient Scrim for WCAG AA readability：按主视觉明暗切换浅色 / 深色遮罩 */}
+        <div
+          className={`absolute inset-0 ${
+            isLightHero
+              ? 'bg-gradient-to-t from-white/95 via-white/58 to-transparent'
+              : 'bg-gradient-to-t from-neutral-950/92 via-neutral-950/62 to-transparent'
+          }`}
+        />
+        <div
+          className={`absolute inset-0 ${
+            isLightHero
+              ? 'bg-gradient-to-r from-white/88 via-white/24 to-transparent'
+              : 'bg-gradient-to-r from-slate-950/80 via-transparent to-transparent'
+          }`}
+        />
 
         {/* Top Floating Selector Overlay */}
         <div className="absolute top-5 left-8 z-30">
@@ -310,44 +349,44 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
         {/* Hero Content Information */}
         <div className="absolute bottom-6 left-8 right-8 flex flex-col md:flex-row md:items-end justify-between gap-6 z-20">
           <div className="space-y-2 max-w-2xl">
-            <div className="flex items-center gap-2 text-xs text-neutral-300">
-              <span className="font-semibold text-emerald-400 uppercase tracking-wide">
+            <div className={`flex items-center gap-2 text-xs ${heroSecondaryText}`}>
+              <span className={`font-semibold uppercase tracking-wide ${heroAccentText}`}>
                 {currentInstance.loader === 'vanilla'
                   ? `原版 VANILLA ${currentInstance.loaderVersion || ''}`.trim()
                   : `${currentInstance.loader.toUpperCase()} LOADER ${currentInstance.loaderVersion}`}
               </span>
               <span>·</span>
-              <span className="text-neutral-200">MC {currentInstance.mcVersion}</span>
+              <span className={heroPrimaryText}>MC {currentInstance.mcVersion}</span>
               <span>·</span>
               <span>累计游玩 {Math.floor(currentInstance.playTimeMinutes / 60)}小时{currentInstance.playTimeMinutes % 60}分</span>
             </div>
 
-            <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight text-balance drop-shadow-sm">
+            <h1 className={`text-2xl md:text-3xl font-extrabold tracking-tight text-balance ${heroTitleText} ${isLightHero ? '' : 'drop-shadow-sm'}`}>
               {currentInstance.name}
             </h1>
 
-            <p className="text-xs md:text-sm text-neutral-200 line-clamp-2 leading-relaxed drop-shadow-xs">
+            <p className={`text-xs md:text-sm line-clamp-2 leading-relaxed ${heroBodyText} ${isLightHero ? '' : 'drop-shadow-xs'}`}>
               {currentInstance.description}
             </p>
 
             {/* Micro spec tags */}
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-neutral-300">
-                <span className="text-neutral-100 font-medium" title="该版本要求的 Java 版本">Java 要求：{formatJavaRequirement(currentInstance.javaVersion)}</span>
+            <div className={`flex flex-wrap items-center gap-3 pt-1 text-xs ${heroSecondaryText}`}>
+                <span className={`${heroPrimaryText} font-medium`} title="该版本要求的 Java 版本">Java 要求：{formatJavaRequirement(currentInstance.javaVersion)}</span>
               <span>/</span>
-              <span className="text-neutral-100 font-medium">
+              <span className={`${heroPrimaryText} font-medium`}>
                 内存：{formatMemoryDisplay(memoryDisplay)}
                 {memoryDisplay.followsGlobal && memoryDisplay.known && (
-                  <span className="text-neutral-200 font-medium">（全局）</span>
+                  <span className={`${heroSecondaryText} font-medium`}>（全局）</span>
                 )}
               </span>
               <span>/</span>
-                  <span className="text-neutral-100 font-medium">共 {currentInstance.modsCount} 个模组</span>
+                  <span className={`${heroPrimaryText} font-medium`}>共 {currentInstance.modsCount} 个模组</span>
               <span>/</span>
               <button
                 onClick={() => onOpenFolder(currentInstance.id)}
-                className="text-neutral-200 hover:text-white flex items-center gap-1 transition-colors cursor-pointer underline underline-offset-2"
+                className={`${heroBodyText} ${isLightHero ? 'hover:text-slate-950' : 'hover:text-white'} flex items-center gap-1 transition-colors cursor-pointer underline underline-offset-2`}
               >
-                <FolderOpen className="w-3 h-3 text-neutral-300" /> 打开目录
+                <FolderOpen className={`w-3 h-3 ${heroSecondaryText}`} /> 打开目录
               </button>
             </div>
           </div>
@@ -402,19 +441,26 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             )}
 
             {isRunning && (
-              <p className="max-w-sm text-right text-xs text-neutral-200 dark:text-neutral-300">
+              <p className={`max-w-sm text-right text-xs ${heroBodyText}`}>
                 游戏进程已启动；若游戏窗口尚未出现，请稍候。
               </p>
             )}
 
             {anotherInstanceActive && isInstalled && (
-              <p className="max-w-sm text-right text-xs text-neutral-200 dark:text-neutral-300">
+              <p className={`max-w-sm text-right text-xs ${heroBodyText}`}>
                 另一个实例正在运行或启动中，请先退出后再启动此实例。
               </p>
             )}
 
             {installFailed && (
-              <p role="alert" className="max-w-sm text-right text-xs text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5 break-words">
+              <p
+                role="alert"
+                className={`max-w-sm text-right text-xs rounded-lg px-2.5 py-1.5 break-words ${
+                  isLightHero
+                    ? 'text-rose-700 bg-rose-50/95 border border-rose-200'
+                    : 'text-rose-200 bg-rose-950/70 border border-rose-800/60'
+                }`}
+              >
                 安装失败{currentInstance.installationError ? `：${currentInstance.installationError}` : '，请重试安装。'}
               </p>
             )}
@@ -422,17 +468,25 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             {launchError && (
               <div
                 role="alert"
-                className="max-w-sm rounded-lg border border-rose-700/70 bg-rose-950/85 px-3 py-2 text-left text-xs text-rose-100 shadow-lg"
+                className={`max-w-sm rounded-lg border px-3 py-2 text-left text-xs shadow-lg ${
+                  isLightHero
+                    ? 'border-rose-200 bg-rose-50/95 text-rose-700'
+                    : 'border-rose-700/70 bg-rose-950/85 text-rose-100'
+                }`}
               >
                 <div className="flex items-start gap-1.5">
-                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-300" />
+                  <AlertCircle className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${isLightHero ? 'text-rose-600' : 'text-rose-300'}`} />
                   <span className="break-words">{launchError}</span>
                 </div>
                 <div className="mt-2 flex flex-wrap justify-end gap-1.5">
                   <button
                     type="button"
                     onClick={() => onNavigateTab('console')}
-                    className="rounded-md border border-rose-300/30 bg-rose-900/60 px-2 py-1 font-medium text-rose-100 hover:bg-rose-800/70 cursor-pointer"
+                    className={`rounded-md border px-2 py-1 font-medium cursor-pointer ${
+                      isLightHero
+                        ? 'border-rose-300/60 bg-rose-100/80 text-rose-700 hover:bg-rose-200/80'
+                        : 'border-rose-300/30 bg-rose-900/60 text-rose-100 hover:bg-rose-800/70'
+                    }`}
                   >
                     查看日志
                   </button>
@@ -442,7 +496,11 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                       if (onRepairInstance) onRepairInstance(currentInstance);
                       else onNavigateTab('instances');
                     }}
-                    className="rounded-md border border-rose-300/30 bg-rose-900/60 px-2 py-1 font-medium text-rose-100 hover:bg-rose-800/70 cursor-pointer"
+                    className={`rounded-md border px-2 py-1 font-medium cursor-pointer ${
+                      isLightHero
+                        ? 'border-rose-300/60 bg-rose-100/80 text-rose-700 hover:bg-rose-200/80'
+                        : 'border-rose-300/30 bg-rose-900/60 text-rose-100 hover:bg-rose-800/70'
+                    }`}
                   >
                     校验并修复
                   </button>
@@ -450,7 +508,11 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
                     <button
                       type="button"
                       onClick={onDismissLaunchError}
-                      className="rounded-md px-2 py-1 text-rose-200 hover:bg-rose-900/70 cursor-pointer"
+                      className={`rounded-md px-2 py-1 cursor-pointer ${
+                        isLightHero
+                          ? 'text-rose-600 hover:bg-rose-100/80'
+                          : 'text-rose-200 hover:bg-rose-900/70'
+                      }`}
                     >
                       关闭
                     </button>
@@ -460,16 +522,29 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
             )}
 
             {needsRepair && (
-              <p role="alert" className="max-w-sm text-right text-xs text-rose-200 bg-rose-950/70 border border-rose-800/60 rounded-lg px-2.5 py-1.5">
+              <p
+                role="alert"
+                className={`max-w-sm text-right text-xs rounded-lg px-2.5 py-1.5 ${
+                  isLightHero
+                    ? 'text-rose-700 bg-rose-50/95 border border-rose-200'
+                    : 'text-rose-200 bg-rose-950/70 border border-rose-800/60'
+                }`}
+              >
                 核心文件{installState === 'incomplete' ? '不完整' : '已损坏'}
                 {(currentInstance.verificationProblemCount ?? 0) > 0 ? `（${currentInstance.verificationProblemCount} 个异常）` : ''}。请到实例详情执行「校验并修复」，或重新安装。
               </p>
             )}
 
-            <div className="inline-flex items-center gap-1.5 rounded-md bg-slate-950/70 px-2.5 py-1 text-xs text-neutral-200 shadow-xs backdrop-blur-xs">
+            <div
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs shadow-xs backdrop-blur-xs ${
+                isLightHero
+                  ? 'bg-white/85 text-slate-700 border border-white/70'
+                  : 'bg-slate-950/70 text-neutral-200'
+              }`}
+            >
               <span>登录身份：</span>
-              <span className="font-semibold text-white">{currentAccount.username}</span>
-              <span className="text-neutral-300">({currentAccount.type === 'microsoft' ? '微软' : currentAccount.type === 'third_party' ? '第三方账号' : '离线'})</span>
+              <span className={`font-semibold ${isLightHero ? 'text-slate-900' : 'text-white'}`}>{currentAccount.username}</span>
+              <span className={heroSecondaryText}>({currentAccount.type === 'microsoft' ? '微软' : currentAccount.type === 'third_party' ? '第三方账号' : '离线'})</span>
             </div>
           </div>
         </div>

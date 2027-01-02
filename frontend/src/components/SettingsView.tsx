@@ -40,7 +40,7 @@ export interface SettingsViewProps {
 /**
  * 全局设置壳组件：
  * - 6 个子菜单：运行与启动 / Java 环境 / 下载源 / 界面外观 / 存储与维护 / 关于与许可；
- * - 导航布局默认顶部页签（`settingsNavMode = 'tabs'`），可在「界面外观」内切换为左侧二级子菜单并持久化；
+ * - 导航布局默认顶部页签（`settingsNavMode = 'tabs'`），壁纸与导航布局可在「界面外观」内切换并持久化；
  * - 切到左侧二级子菜单后停留在「界面外观」，方便立即切回。
  */
 export const SettingsView: React.FC<SettingsViewProps> = ({

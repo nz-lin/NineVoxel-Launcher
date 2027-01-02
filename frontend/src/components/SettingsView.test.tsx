@@ -89,6 +89,10 @@ function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSet
     skipFileCheck: false,
     inGameOverlay: true,
     inGameOverlayHotkey: 'Shift+Tab',
+    wallpaperMode: 'auto',
+    customWallpaper: '',
+    customWallpaperName: '',
+    customWallpaperTone: 'light',
     ...overrides,
   }
 }
@@ -308,6 +312,39 @@ describe('SettingsView 真实能力与未持久化提示', () => {
     fireEvent.click(system)
     expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ theme: 'system' }))
     expect(screen.getByRole('radio', { name: '跟随系统' }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('界面外观支持壁纸切换，且自定义壁纸可启用与移除', () => {
+    const onUpdate = renderSettings()
+    openSection('界面外观')
+    expect(screen.getByRole('radio', { name: '跟随主题' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('radio', { name: '暗色主视觉' }).getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(screen.getByRole('radio', { name: '亮色主视觉' }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ wallpaperMode: 'light' }))
+    fireEvent.click(screen.getByRole('radio', { name: '跟随主题' }))
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({ wallpaperMode: 'auto' }))
+  })
+
+  it('已有自定义壁纸时可切换为自定义壁纸或移除', () => {
+    const onUpdate = renderSettings(vi.fn(), [], {
+      settings: settingsFixture({
+        wallpaperMode: 'auto',
+        customWallpaper: 'data:image/jpeg;base64,AAAA',
+        customWallpaperName: 'mine.jpg',
+        customWallpaperTone: 'dark',
+      }),
+    })
+    openSection('界面外观')
+    expect(screen.getByAltText('自定义壁纸预览')).toBeTruthy()
+    expect(screen.getByText(/mine\.jpg/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /使用自定义壁纸/ }))
+    expect(onUpdate).toHaveBeenCalledWith(expect.objectContaining({ wallpaperMode: 'custom' }))
+    fireEvent.click(screen.getByRole('button', { name: /移除/ }))
+    expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+      wallpaperMode: 'auto',
+      customWallpaper: '',
+      customWallpaperName: '',
+    }))
   })
 
   it('关于与许可：初始不请求许可服务，切到页签后显示版本并可打开许可弹窗，Esc 关闭', async () => {
