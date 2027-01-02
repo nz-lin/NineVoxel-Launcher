@@ -1,4 +1,4 @@
-import ninevoxelHero from '../assets/images/ninevoxel_hero_bg_1793533498523.jpg';
+import defaultHeroImage from '../assets/images/hero-default.jpg';
 import React, { useEffect, useRef, useState } from 'react';
 import { formatJavaRequirement } from '../utils/javaRequirement';
 import {
@@ -229,7 +229,7 @@ export const LaunchView: React.FC<LaunchViewProps> = ({
       <div className="relative h-[340px] w-full overflow-hidden shrink-0 select-none">
         {/* Background image with fallback */}
         <img
-          src={currentInstance.bannerUrl || ninevoxelHero}
+          src={currentInstance.bannerUrl || defaultHeroImage}
           alt={currentInstance.name}
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover object-center filter brightness-[0.8] contrast-[1.05]"

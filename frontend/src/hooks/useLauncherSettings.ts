@@ -6,7 +6,7 @@
  */
 import { errorMessage } from '../services/errors'
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { INITIAL_SETTINGS } from '../data/mockData';
+import { INITIAL_SETTINGS } from '../data/defaultSettings';
 import type { LauncherSettings } from '../types/launcher';
 import {
   SETTINGS_KEY,
