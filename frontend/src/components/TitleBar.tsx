@@ -1,6 +1,7 @@
 import React from 'react';
 import { Window } from '@wailsio/runtime';
 import { Minus, Square, X, Download, Terminal, Cpu, Coffee, Sun, Moon } from 'lucide-react';
+import { NineVoxelMark } from './NineVoxelMark';
 import { Instance, Account, DownloadTask } from '../types/launcher';
 
 import { resolveMemoryDisplay, formatMemoryDisplay } from '../services/memory';
@@ -53,15 +54,8 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       {/* Left: Brand & Instance Breadcrumb */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2">
-          {/* Ninevoxel stylized logo: 3x3 cubic voxel cluster */}
-          <div className="w-5 h-5 bg-gradient-to-br from-emerald-500 to-teal-600 rounded flex items-center justify-center shadow-xs shadow-emerald-500/20">
-            <div className="grid grid-cols-2 gap-0.5 w-3 h-3">
-              <span className="bg-white/90 dark:bg-neutral-950/80 rounded-[1px]"></span>
-              <span className="bg-white/40 dark:bg-neutral-950/40 rounded-[1px]"></span>
-              <span className="bg-white/40 dark:bg-neutral-950/40 rounded-[1px]"></span>
-              <span className="bg-white/90 rounded-[1px]"></span>
-            </div>
-          </div>
+          {/* 与打包应用图标一致的 NineVoxel 品牌标记。 */}
+          <NineVoxelMark className="w-5 h-5 shrink-0" />
           <span className="font-bold tracking-tight text-slate-900 dark:text-neutral-100 text-sm">Ninevoxel</span>
           <span className="text-slate-500 dark:text-neutral-400 font-mono text-xs">
             {/* 版本号来自后端 AppService.Snapshot()；取不到时显示占位，不写死假版本。 */}
