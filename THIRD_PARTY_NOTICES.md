@@ -38,7 +38,7 @@ MicrosoftEdgeWebview2Setup.exe /silent /install
 
 ## 桌面壳与构建模板
 
-- **Wails v3**（MIT，Copyright (c) 2018-Present Lea Anthony）— 桌面应用框架及 `build/` 目录下的平台打包模板，其 Go 模块许可文本见 `licenses/go/github.com/wailsapp/wails/v3/LICENSE`。
+- **Wails v3**（MIT，Copyright (c) 2018-Present Lea Anthony）— 桌面应用框架及 `build/` 目录下的平台打包模板，其 Go 模块许可文本见 `licenses/go/github.com/wailsapp/wails/v3/LICENSE`。本项目仅将 Wails 作为构建框架使用，模板默认的应用图标、DMG 背景与磁盘图标均已替换为 NineVoxel 自有品牌素材，与 Wails 项目无隶属或背书关系。
 - `build/linux/appimage/build.sh`：Copyright (c) 2018-Present Lea Anthony，文件头保留 `SPDX-License-Identifier: MIT`。
 - `build/windows/nsis/wails_tools.nsh` 中的 `APP_ASSOCIATE` 与 `APP_UNASSOCIATE` 宏改写自 nikku 的 gist（<https://gist.github.com/nikku/281d0ef126dbc215dd58bfd5b3a5cd5b>），原文件注释保留了完整出处说明。
 

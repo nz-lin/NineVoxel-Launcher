@@ -109,7 +109,9 @@ func renderWebView2Section(builder *strings.Builder) {
 func renderBuildTemplatesSection(builder *strings.Builder) {
 	builder.WriteString("## 桌面壳与构建模板\n\n")
 	builder.WriteString("- **Wails v3**（MIT，Copyright (c) 2018-Present Lea Anthony）— 桌面应用框架及 `build/` 目录下的平台打包模板，")
-	builder.WriteString("其 Go 模块许可文本见 `licenses/go/github.com/wailsapp/wails/v3/LICENSE`。\n")
+	builder.WriteString("其 Go 模块许可文本见 `licenses/go/github.com/wailsapp/wails/v3/LICENSE`。")
+	builder.WriteString("本项目仅将 Wails 作为构建框架使用，模板默认的应用图标、DMG 背景与磁盘图标均已替换为 NineVoxel 自有品牌素材，")
+	builder.WriteString("与 Wails 项目无隶属或背书关系。\n")
 	builder.WriteString("- `build/linux/appimage/build.sh`：Copyright (c) 2018-Present Lea Anthony，文件头保留 ")
 	builder.WriteString("`SPDX-License-Identifier: MIT`。\n")
 	builder.WriteString("- `build/windows/nsis/wails_tools.nsh` 中的 `APP_ASSOCIATE` 与 `APP_UNASSOCIATE` 宏改写自 ")
