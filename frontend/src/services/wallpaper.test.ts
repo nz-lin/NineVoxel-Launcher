@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_WALLPAPER_PREFERENCE,
+  MAX_WALLPAPER_ZOOM,
+  WALLPAPER_ASPECT_RATIO,
   WALLPAPER_STORAGE_KEY,
+  computeWallpaperTransform,
   loadWallpaperPreference,
+  loadWallpaperSource,
   normalizeWallpaperPreference,
   saveWallpaperPreference,
 } from './wallpaper';
@@ -53,6 +57,66 @@ describe('壁纸偏好归一化与本机持久化', () => {
     })
     expect(() => saveWallpaperPreference(DEFAULT_WALLPAPER_PREFERENCE)).toThrow(/壁纸设置保存失败/)
     spy.mockRestore()
+  })
+
+  it('读取自定义壁纸源时拒绝非图片文件', async () => {
+    await expect(
+      loadWallpaperSource(new File(['notes'], 'notes.txt', { type: 'text/plain' })),
+    ).rejects.toThrow('请选择 PNG、JPG、WebP 等图片文件。')
+  })
+})
+
+describe('computeWallpaperTransform 裁剪取景换算', () => {
+  it('16:9 原图在最小缩放下完整使用整张图片', () => {
+    const layout = computeWallpaperTransform(1920, 1080, 1, 0, 0)
+    expect(layout.displayWidth).toBeCloseTo(1)
+    expect(layout.displayHeight).toBeCloseTo(1)
+    expect(layout.crop).toEqual({ x: 0, y: 0, width: 1920, height: 1080 })
+    expect(layout.crop.width / layout.crop.height).toBeCloseTo(WALLPAPER_ASPECT_RATIO)
+  })
+
+  it('竖图默认居中裁出 16:9，允许上下拖动选择区域', () => {
+    const center = computeWallpaperTransform(1080, 1920, 1, 0, 0)
+    expect(center.crop.width).toBeCloseTo(1080)
+    expect(center.crop.height).toBeCloseTo(607.5)
+    expect(center.crop.x).toBeCloseTo(0)
+    expect(center.crop.y).toBeCloseTo(656.25)
+    expect(center.crop.width / center.crop.height).toBeCloseTo(WALLPAPER_ASPECT_RATIO)
+    expect(center.maxOffsetY).toBeGreaterThan(0)
+
+    const top = computeWallpaperTransform(1080, 1920, 1, 0, center.maxOffsetY)
+    expect(top.crop.y).toBeCloseTo(0)
+    const bottom = computeWallpaperTransform(1080, 1920, 1, 0, -center.maxOffsetY)
+    expect(bottom.crop.y + bottom.crop.height).toBeCloseTo(1920)
+  })
+
+  it('超宽全景图可左右框选，并限制越界拖动', () => {
+    const left = computeWallpaperTransform(3840, 1080, 1, 0.5, 0)
+    expect(left.displayWidth).toBeCloseTo(2)
+    expect(left.crop).toEqual({ x: 0, y: 0, width: 1920, height: 1080 })
+
+    const right = computeWallpaperTransform(3840, 1080, 1, -0.5, 0)
+    expect(right.crop.x).toBeCloseTo(1920)
+
+    const clamped = computeWallpaperTransform(3840, 1080, 1, 99, 0)
+    expect(clamped.offsetX).toBeCloseTo(clamped.maxOffsetX)
+    expect(clamped.crop.x).toBeCloseTo(0)
+  })
+
+  it('放大后裁剪区域缩小并围绕当前中心偏移，缩放值限制在合法范围', () => {
+    const zoomed = computeWallpaperTransform(1920, 1080, 2, 0, 0)
+    expect(zoomed.displayWidth).toBeCloseTo(2)
+    expect(zoomed.displayHeight).toBeCloseTo(2)
+    expect(zoomed.crop.width).toBeCloseTo(960)
+    expect(zoomed.crop.height).toBeCloseTo(540)
+    expect(zoomed.crop.x).toBeCloseTo(480)
+    expect(zoomed.crop.y).toBeCloseTo(270)
+
+    const shifted = computeWallpaperTransform(1920, 1080, 2, 0.5, -0.5)
+    expect(shifted.crop.x).toBeCloseTo(0)
+    expect(shifted.crop.y).toBeCloseTo(540)
+    expect(computeWallpaperTransform(1920, 1080, 0.2, 0, 0).displayWidth).toBeCloseTo(1)
+    expect(computeWallpaperTransform(1920, 1080, 99, 0, 0).displayWidth).toBeCloseTo(MAX_WALLPAPER_ZOOM)
   })
 })
 
