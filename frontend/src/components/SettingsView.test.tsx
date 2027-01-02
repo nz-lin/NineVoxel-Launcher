@@ -88,6 +88,7 @@ function settingsFixture(overrides: Partial<LauncherSettings> = {}): LauncherSet
     closeOnLaunch: false,
     skipFileCheck: false,
     inGameOverlay: true,
+    inGameOverlayAcknowledged: true,
     inGameOverlayHotkey: 'Shift+Tab',
     wallpaperMode: 'auto',
     customWallpaper: '',

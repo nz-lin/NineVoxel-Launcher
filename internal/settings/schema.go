@@ -105,9 +105,15 @@ const (
 
 	// KeyLaunchInGameOverlay 表示是否启用游戏内覆盖层（Shift+Tab 面板）。
 	//
-	// 开启时启动进程会追加 -javaagent 注入覆盖层 Agent；默认开启。
-	// 目前只适配 OpenGL 呈现路径，暂不适配默认 Vulkan 的 26.4+。
+	// 默认关闭；必须先由用户在设置页主动开启并确认风险提示，才允许注入覆盖层 Agent。
+	// 是否实际注入还同时受 KeyLaunchInGameOverlayAcknowledged 约束。
 	KeyLaunchInGameOverlay = "launch.inGameOverlay"
+
+	// KeyLaunchInGameOverlayAcknowledged 表示用户已阅读并确认覆盖层的注入与风险提示。
+	//
+	// 默认 false；仅在用户首次启用覆盖层并同意提示时写入 true，用于阻断旧配置里
+	// 已存在的 launch.inGameOverlay=true 在未确认的情况下继续注入。
+	KeyLaunchInGameOverlayAcknowledged = "launch.inGameOverlayAcknowledged"
 
 	// KeyLaunchInGameOverlayHotkey 表示打开 / 收起游戏内覆盖层的快捷键。
 	//
@@ -403,8 +409,14 @@ var schemaDefinitions = []Schema{
 	{
 		Key:         KeyLaunchInGameOverlay,
 		Kind:        KindBool,
-		Default:     true,
-		Description: "启用游戏内覆盖层（Shift+Tab 面板）；关闭后启动游戏不注入覆盖层 Agent。",
+		Default:     false,
+		Description: "启用游戏内覆盖层（Shift+Tab 面板）；默认关闭，且需确认风险提示后启动游戏才注入覆盖层 Agent。",
+	},
+	{
+		Key:         KeyLaunchInGameOverlayAcknowledged,
+		Kind:        KindBool,
+		Default:     false,
+		Description: "用户是否已确认覆盖层的进程内注入与风险提示；默认关闭，由设置页首次启用确认框写入。",
 	},
 	{
 		Key:         KeyLaunchInGameOverlayHotkey,

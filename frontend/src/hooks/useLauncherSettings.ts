@@ -12,6 +12,7 @@ import {
   SETTINGS_KEY,
   fetchSettingsSnapshot,
   persistTheme,
+  updateSettings as updateSettingsRequest,
   updateSingleSetting,
   type SettingsSnapshot,
 } from '../services/settings';
@@ -88,6 +89,7 @@ function mergeSnapshot(base: LauncherSettings, snapshot: SettingsSnapshot): Laun
     closeOnLaunch: snapshot.launchCloseOnLaunch,
     skipFileCheck: snapshot.launchSkipFileCheck,
     inGameOverlay: snapshot.launchInGameOverlay,
+    inGameOverlayAcknowledged: snapshot.launchInGameOverlayAcknowledged,
     inGameOverlayHotkey: snapshot.launchInGameOverlayHotkey,
   };
 }
@@ -140,6 +142,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     closeOnLaunch: boolean;
     skipFileCheck: boolean;
     inGameOverlay: boolean;
+    inGameOverlayAcknowledged: boolean;
     inGameOverlayHotkey: string;
     wallpaperMode: WallpaperPreference['wallpaperMode'];
     customWallpaper: string;
@@ -180,6 +183,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
           closeOnLaunch: snapshot.launchCloseOnLaunch,
           skipFileCheck: snapshot.launchSkipFileCheck,
           inGameOverlay: snapshot.launchInGameOverlay,
+          inGameOverlayAcknowledged: snapshot.launchInGameOverlayAcknowledged,
           inGameOverlayHotkey: snapshot.launchInGameOverlayHotkey,
           wallpaperMode: settingsRef.current.wallpaperMode,
           customWallpaper: settingsRef.current.customWallpaper,
@@ -292,10 +296,21 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         await updateSingleSetting(SETTINGS_KEY.launchSkipFileCheck, next.skipFileCheck)
       })
     }
-    if (previous === null || previous.inGameOverlay !== next.inGameOverlay) {
+    // 覆盖层开关与确认标记必须在同一次批量更新中落盘：只写入开关而没有确认，
+    // 后端仍会拒绝注入；只写入确认而没有开关也会让状态难以解释。
+    const overlayEnabledChanged = previous === null || previous.inGameOverlay !== next.inGameOverlay;
+    const overlayAckChanged = previous === null || previous.inGameOverlayAcknowledged !== next.inGameOverlayAcknowledged;
+    if (overlayEnabledChanged || overlayAckChanged) {
       tasks.push(async () => {
-        await updateSingleSetting(SETTINGS_KEY.launchInGameOverlay, next.inGameOverlay)
-      })
+        const changes: Record<string, unknown> = {};
+        if (overlayEnabledChanged) {
+          changes[SETTINGS_KEY.launchInGameOverlay] = next.inGameOverlay;
+        }
+        if (overlayAckChanged) {
+          changes[SETTINGS_KEY.launchInGameOverlayAcknowledged] = next.inGameOverlayAcknowledged;
+        }
+        await updateSettingsRequest(changes);
+      });
     }
     if (previous === null || previous.inGameOverlayHotkey !== next.inGameOverlayHotkey) {
       tasks.push(async () => {
@@ -349,6 +364,7 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         closeOnLaunch: next.closeOnLaunch,
         skipFileCheck: next.skipFileCheck,
         inGameOverlay: next.inGameOverlay,
+        inGameOverlayAcknowledged: next.inGameOverlayAcknowledged,
         inGameOverlayHotkey: next.inGameOverlayHotkey,
         wallpaperMode: next.wallpaperMode,
         customWallpaper: next.customWallpaper,

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LauncherSettings } from '../types/launcher'
 
 const updateSingleSetting = vi.fn()
+const updateSettingsRequest = vi.fn()
 const persistTheme = vi.fn()
 let snapshot: Record<string, unknown>
 
@@ -26,7 +27,8 @@ function buildSnapshot(overrides: Record<string, unknown> = {}) {
     launchResolutionWidth: 854,
     launchResolutionHeight: 480,
     launchCloseOnLaunch: false,
-    launchInGameOverlay: true,
+    launchInGameOverlay: false,
+    launchInGameOverlayAcknowledged: false,
     launchInGameOverlayHotkey: 'Shift+Tab',
     updatedAtMs: 100,
     enabled: true,
@@ -43,6 +45,7 @@ vi.mock('../services/settings', async (importOriginal) => {
     ...actual,
     fetchSettingsSnapshot: vi.fn(async () => snapshot),
     persistTheme: (...args: unknown[]) => persistTheme(...args),
+    updateSettings: (...args: unknown[]) => updateSettingsRequest(...args),
     updateSingleSetting: (...args: unknown[]) => updateSingleSetting(...args),
   }
 })
@@ -54,6 +57,7 @@ describe('useLauncherSettings 持久化字段', () => {
     window.localStorage.clear()
     snapshot = buildSnapshot()
     updateSingleSetting.mockReset().mockResolvedValue({})
+    updateSettingsRequest.mockReset().mockResolvedValue(snapshot)
     persistTheme.mockReset().mockResolvedValue(true)
   })
 
@@ -107,7 +111,8 @@ describe('useLauncherSettings 持久化字段', () => {
       resolutionWidth: 1920,
       resolutionHeight: 1080,
       closeOnLaunch: true,
-      inGameOverlay: false,
+      inGameOverlay: true,
+      inGameOverlayAcknowledged: true,
       settingsNavMode: 'sidebar',
       // 以下字段尚未开放：只应更新本地状态，不得发给后端伪装成已保存。
       enableDiscordRPC: true,
@@ -126,10 +131,22 @@ describe('useLauncherSettings 持久化字段', () => {
       ['launch.resolutionWidth', 1920],
       ['launch.resolutionHeight', 1080],
       ['launch.closeOnLaunch', true],
-      ['launch.inGameOverlay', false],
       ['appearance.settingsNavMode', 'sidebar'],
     ]))
+    expect(updateSettingsRequest).toHaveBeenCalledWith({
+      'launch.inGameOverlay': true,
+      'launch.inGameOverlayAcknowledged': true,
+    })
+    expect(calls.some(([key]) => key === 'launch.inGameOverlay' || key === 'launch.inGameOverlayAcknowledged')).toBe(false)
     expect(calls.some(([key]) => key === 'launch.enableDiscordRPC' || key === 'launch.instancesDirectory')).toBe(false)
+  })
+
+  it('仅切换覆盖层开关时批量接口只提交变化的字段', async () => {
+    const { result } = renderHook(() => useLauncherSettings())
+    await waitFor(() => expect(result.current.loaded).toBe(true))
+    updateSettingsRequest.mockClear()
+    act(() => { result.current.updateSettings({ ...result.current.settings, inGameOverlay: true }) })
+    await waitFor(() => expect(updateSettingsRequest).toHaveBeenCalledWith({ 'launch.inGameOverlay': true }))
   })
 
   it('尚未开放的字段保留在 LOCAL_ONLY_FIELDS 中供界面显示「尚未支持」', () => {

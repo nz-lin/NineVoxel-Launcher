@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Cpu, Gamepad2, Monitor } from 'lucide-react';
+import { AlertTriangle, Cpu, Gamepad2, Monitor } from 'lucide-react';
 import { DEFAULT_OVERLAY_HOTKEY, isValidOverlayHotkey } from '../../services/settings';
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { SettingsSectionBaseProps } from './types';
@@ -108,6 +108,9 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
   const [listeningHotkey, setListeningHotkey] = useState(false);
   const [hotkeyError, setHotkeyError] = useState('');
   const [pendingPreset, setPendingPreset] = useState<'zgc' | 'shenandoah' | null>(null);
+  const [pendingOverlayEnable, setPendingOverlayEnable] = useState(false);
+  /** 只有开关与风险确认标记同时为真，启动器才会在下次启动游戏时注入覆盖层。 */
+  const overlayActive = settings.inGameOverlay && settings.inGameOverlayAcknowledged;
 
   useEffect(() => {
     if (!listeningHotkey) return undefined;
@@ -450,28 +453,45 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
               {unsupported.has('inGameOverlay') && <em className="not-italic text-amber-600 dark:text-amber-400">（尚未支持）</em>}
             </div>
             <p className="text-xs text-slate-500 dark:text-neutral-400 mt-0.5">
-              启动游戏后可在游戏内打开悬浮面板；支持 1.13 及以上版本，26.4 及以上版本采用新的合成方式（实验性）。
+              启动游戏后可在游戏内打开悬浮面板；支持 1.7.10 等 LWJGL2 旧版以及 1.13 及以上版本，26.4 及以上版本采用新的合成方式（实验性）。
             </p>
           </div>
           <button
             type="button"
             role="switch"
             aria-label="启用游戏内覆盖层"
-            aria-checked={settings.inGameOverlay}
+            aria-checked={overlayActive}
             disabled={unsupported.has('inGameOverlay')}
-            onClick={() => onSave({ ...settings, inGameOverlay: !settings.inGameOverlay })}
+            onClick={() => {
+              if (overlayActive) {
+                void onSave({ ...settings, inGameOverlay: false });
+                return;
+              }
+              if (settings.inGameOverlayAcknowledged) {
+                void onSave({ ...settings, inGameOverlay: true });
+                return;
+              }
+              setPendingOverlayEnable(true);
+            }}
             className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-              settings.inGameOverlay
+              overlayActive
                 ? 'bg-emerald-500/85 border-emerald-400/60'
                 : 'bg-slate-200 dark:bg-neutral-800 border-slate-300 dark:border-neutral-700'
             }`}
           >
             <span
               className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                settings.inGameOverlay ? 'translate-x-[22px]' : 'translate-x-[3px]'
+                overlayActive ? 'translate-x-[22px]' : 'translate-x-[3px]'
               }`}
             />
           </button>
+        </div>
+
+        <div className="flex items-start gap-2 rounded-xl border border-amber-400/40 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/5 px-3 py-2.5 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          <p>
+            开启后，启动器会在启动 Minecraft 时向游戏进程注入覆盖层组件（Java Agent），仅在内存中处理画面与快捷键，不会修改磁盘上的游戏文件。部分服务器规则或反作弊可能禁止此类修改，与部分模组也可能冲突；联机前请确认服务器规则。
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-neutral-800">
@@ -531,6 +551,19 @@ export const LaunchSection: React.FC<LaunchSectionProps> = ({
           void onSave({ ...settings, jvmPreset: preset });
         }}
         onCancel={() => setPendingPreset(null)}
+      />
+    )}
+    {pendingOverlayEnable && (
+      <ConfirmDialog
+        title="启用游戏内覆盖层"
+        message="开启后，启动器会在启动 Minecraft 时向游戏进程注入覆盖层组件（Java Agent），仅在内存中处理画面与快捷键，不会修改磁盘上的游戏文件。部分服务器规则或反作弊可能禁止此类修改，与部分模组也可能冲突。确认开启后，下次启动游戏时生效，可随时在设置中关闭。"
+        confirmLabel="同意并启用"
+        cancelLabel="暂不启用"
+        onConfirm={() => {
+          setPendingOverlayEnable(false);
+          void onSave({ ...settings, inGameOverlay: true, inGameOverlayAcknowledged: true });
+        }}
+        onCancel={() => setPendingOverlayEnable(false)}
       />
     )}
     </>

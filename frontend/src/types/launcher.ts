@@ -301,8 +301,10 @@ export interface LauncherSettings {
   closeOnLaunch: boolean;
   /** 启动前跳过实例文件检查，直接尝试启动。 */
   skipFileCheck: boolean;
-  /** 是否启用游戏内覆盖层。 */
+  /** 用户是否希望启用游戏内覆盖层（默认关闭，需与确认标记同时为真才注入）。 */
   inGameOverlay: boolean;
+  /** 用户是否已确认覆盖层的进程内注入与风险提示。 */
+  inGameOverlayAcknowledged: boolean;
   /** 打开 / 收起游戏内覆盖层的快捷键（至少一个修饰键 + 一个主键）。 */
   inGameOverlayHotkey: string;
   /** 启动页壁纸模式（appearance.wallpaperMode，本地持久化）。 */

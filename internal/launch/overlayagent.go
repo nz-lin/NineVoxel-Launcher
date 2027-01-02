@@ -11,7 +11,8 @@
 //
 //   - 不依赖任何加载器，原版实例同样生效；不修改游戏 jar 或磁盘上的类文件；
 //
-//   - 是否注入由设置项 `launch.inGameOverlay`（默认开启）控制。
+//   - 是否注入由设置项 `launch.inGameOverlay` 与 `launch.inGameOverlayAcknowledged`
+//     共同控制：默认关闭，用户主动开启并确认风险提示后才注入。
 //
 //   - Minecraft 26.4+ 默认走 RenderPearl（Vulkan/DXGI 呈现链），此时改为在
 //     `GameRenderer.render()` 返回前插入钩子，通过 RenderPearl API 在帧末合成覆盖层；
@@ -58,11 +59,15 @@ const (
 	overlaySettingsFileName = "overlay-settings.properties"
 )
 
-// inGameOverlayEnabled 读取设置 `launch.inGameOverlay`，决定本次启动是否注入覆盖层。
+// inGameOverlayEnabled 判断本次启动是否允许注入覆盖层。
 //
-// 设置服务不可用时按默认开启处理（fallback true），与设置项默认值一致。
+// 必须同时满足两个设置：用户开启了覆盖层，且已确认注入与风险提示。
+// 设置服务不可用时两项均按默认关闭处理，避免静默注入。
 func (s *Module) inGameOverlayEnabled() bool {
-	return s.launchSettingBool(settings.KeyLaunchInGameOverlay, true)
+	if !s.launchSettingBool(settings.KeyLaunchInGameOverlay, false) {
+		return false
+	}
+	return s.launchSettingBool(settings.KeyLaunchInGameOverlayAcknowledged, false)
 }
 
 // inGameOverlayHotkey 读取设置 `launch.inGameOverlayHotkey`。

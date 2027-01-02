@@ -87,5 +87,12 @@ describe('normalizeSnapshot 启动设置字段', () => {
     expect(snapshot.launchResolutionWidth).toBe(854)
     expect(snapshot.launchResolutionHeight).toBe(480)
     expect(snapshot.launchCloseOnLaunch).toBe(false)
+
+    expect(normalizeSnapshot(fullSnapshot({ launchInGameOverlay: true }) as never).launchInGameOverlay).toBe(true)
+    expect(normalizeSnapshot(fullSnapshot({ launchInGameOverlay: 'true', launchInGameOverlayAcknowledged: 1 }) as never)).toMatchObject({
+      launchInGameOverlay: false,
+      launchInGameOverlayAcknowledged: false,
+    })
+    expect(normalizeSnapshot(fullSnapshot({ launchInGameOverlayAcknowledged: true }) as never).launchInGameOverlayAcknowledged).toBe(true)
   })
 })

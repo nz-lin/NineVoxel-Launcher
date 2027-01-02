@@ -110,8 +110,10 @@ export const SETTINGS_KEY = {
   launchCloseOnLaunch: 'launch.closeOnLaunch',
   /** 启动前跳过实例文件检查。 */
   launchSkipFileCheck: 'launch.skipFileCheck',
-  /** 是否启用游戏内覆盖层（Shift+Tab 面板）。 */
+  /** 是否启用游戏内覆盖层（Shift+Tab 面板）；默认关闭。 */
   launchInGameOverlay: 'launch.inGameOverlay',
+  /** 用户是否已确认覆盖层注入与风险提示。 */
+  launchInGameOverlayAcknowledged: 'launch.inGameOverlayAcknowledged',
   /** 打开 / 收起游戏内覆盖层的快捷键。 */
   launchInGameOverlayHotkey: 'launch.inGameOverlayHotkey',
 } as const
@@ -183,8 +185,10 @@ export interface SettingsSnapshot {
   launchCloseOnLaunch: boolean
   /** 启动前是否跳过实例文件检查。 */
   launchSkipFileCheck: boolean
-  /** 是否启用游戏内覆盖层。 */
+  /** 用户是否希望启用游戏内覆盖层。 */
   launchInGameOverlay: boolean
+  /** 用户是否已确认覆盖层注入与风险提示。 */
+  launchInGameOverlayAcknowledged: boolean
   /** 打开 / 收起游戏内覆盖层的快捷键。 */
   launchInGameOverlayHotkey: string
   /** 最近一次写入时间（UTC Unix 毫秒）；从未写入为 0。 */
@@ -327,7 +331,11 @@ export function normalizeSnapshot(raw: SnapshotDTO): SettingsSnapshot {
     launchSkipFileCheck:
       typeof rawRecord['launchSkipFileCheck'] === 'boolean' ? (rawRecord['launchSkipFileCheck'] as boolean) : false,
     launchInGameOverlay:
-      typeof rawRecord['launchInGameOverlay'] === 'boolean' ? (rawRecord['launchInGameOverlay'] as boolean) : true,
+      typeof rawRecord['launchInGameOverlay'] === 'boolean' ? (rawRecord['launchInGameOverlay'] as boolean) : false,
+    launchInGameOverlayAcknowledged:
+      typeof rawRecord['launchInGameOverlayAcknowledged'] === 'boolean'
+        ? (rawRecord['launchInGameOverlayAcknowledged'] as boolean)
+        : false,
     launchInGameOverlayHotkey:
       typeof rawRecord['launchInGameOverlayHotkey'] === 'string' &&
       isValidOverlayHotkey(rawRecord['launchInGameOverlayHotkey'] as string)

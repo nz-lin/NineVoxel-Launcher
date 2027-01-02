@@ -113,8 +113,12 @@ type SettingsSnapshot struct {
 	// LaunchSkipFileCheck 对应 `launch.skipFileCheck`：启动前跳过文件检查。
 	LaunchSkipFileCheck bool `json:"launchSkipFileCheck"`
 
-	// LaunchInGameOverlay 对应 `launch.inGameOverlay`：是否启用游戏内覆盖层。
+	// LaunchInGameOverlay 对应 `launch.inGameOverlay`：用户是否希望启用游戏内覆盖层。
 	LaunchInGameOverlay bool `json:"launchInGameOverlay"`
+
+	// LaunchInGameOverlayAcknowledged 对应 `launch.inGameOverlayAcknowledged`：
+	// 用户是否已确认覆盖层注入与风险提示。
+	LaunchInGameOverlayAcknowledged bool `json:"launchInGameOverlayAcknowledged"`
 
 	// LaunchInGameOverlayHotkey 对应 `launch.inGameOverlayHotkey`：覆盖层快捷键。
 	LaunchInGameOverlayHotkey string `json:"launchInGameOverlayHotkey"`
@@ -294,30 +298,31 @@ func (s *Service) Snapshot() (SettingsSnapshot, error) {
 // 对外结构也始终是类型正确的六个值。
 func (s *Service) buildSnapshotLocked() SettingsSnapshot {
 	result := SettingsSnapshot{
-		Theme:                     stringValue(s.snapshot, KeyAppearanceTheme, ThemeSystem),
-		Language:                  stringValue(s.snapshot, KeyAppearanceLanguage, LocaleZhHans),
-		SettingsNavMode:           stringValue(s.snapshot, KeyAppearanceSettingsNavMode, SettingsNavTabs),
-		WindowWidth:               intValue(s.snapshot, KeyWindowWidth, 1120),
-		WindowHeight:              intValue(s.snapshot, KeyWindowHeight, 760),
-		WindowMaximized:           boolValue(s.snapshot, KeyWindowMaximized, false),
-		UpdateChannel:             stringValue(s.snapshot, KeyUpdateChannel, ChannelStable),
-		DownloadSourceMode:        stringValue(s.snapshot, KeyDownloadSourceMode, string(source.ModeAuto)),
-		LaunchJavaPath:            stringValue(s.snapshot, KeyLaunchJavaPath, ""),
-		LaunchMaxMemoryMb:         intValue(s.snapshot, KeyLaunchMaxMemoryMb, 8192),
-		LaunchMinMemoryMb:         intValue(s.snapshot, KeyLaunchMinMemoryMb, 2048),
-		LaunchAutoDownloadJava:    boolValue(s.snapshot, KeyLaunchAutoDownloadJava, false),
-		LaunchJVMPreset:           stringValue(s.snapshot, KeyLaunchJVMPreset, "standard"),
-		LaunchLWJGL2Arm64Mode:     stringValue(s.snapshot, KeyLaunchLWJGL2Arm64Mode, "auto"),
-		LaunchFullscreen:          boolValue(s.snapshot, KeyLaunchFullscreen, false),
-		LaunchResolutionWidth:     intValue(s.snapshot, KeyLaunchResolutionWidth, 854),
-		LaunchResolutionHeight:    intValue(s.snapshot, KeyLaunchResolutionHeight, 480),
-		LaunchCloseOnLaunch:       boolValue(s.snapshot, KeyLaunchCloseOnLaunch, false),
-		LaunchSkipFileCheck:       boolValue(s.snapshot, KeyLaunchSkipFileCheck, false),
-		LaunchInGameOverlay:       boolValue(s.snapshot, KeyLaunchInGameOverlay, true),
-		LaunchInGameOverlayHotkey: stringValue(s.snapshot, KeyLaunchInGameOverlayHotkey, DefaultInGameOverlayHotkey),
-		Enabled:                   s.enabled,
-		PathKind:                  s.pathStatus,
-		InitErrorCode:             s.initErr,
+		Theme:                           stringValue(s.snapshot, KeyAppearanceTheme, ThemeSystem),
+		Language:                        stringValue(s.snapshot, KeyAppearanceLanguage, LocaleZhHans),
+		SettingsNavMode:                 stringValue(s.snapshot, KeyAppearanceSettingsNavMode, SettingsNavTabs),
+		WindowWidth:                     intValue(s.snapshot, KeyWindowWidth, 1120),
+		WindowHeight:                    intValue(s.snapshot, KeyWindowHeight, 760),
+		WindowMaximized:                 boolValue(s.snapshot, KeyWindowMaximized, false),
+		UpdateChannel:                   stringValue(s.snapshot, KeyUpdateChannel, ChannelStable),
+		DownloadSourceMode:              stringValue(s.snapshot, KeyDownloadSourceMode, string(source.ModeAuto)),
+		LaunchJavaPath:                  stringValue(s.snapshot, KeyLaunchJavaPath, ""),
+		LaunchMaxMemoryMb:               intValue(s.snapshot, KeyLaunchMaxMemoryMb, 8192),
+		LaunchMinMemoryMb:               intValue(s.snapshot, KeyLaunchMinMemoryMb, 2048),
+		LaunchAutoDownloadJava:          boolValue(s.snapshot, KeyLaunchAutoDownloadJava, false),
+		LaunchJVMPreset:                 stringValue(s.snapshot, KeyLaunchJVMPreset, "standard"),
+		LaunchLWJGL2Arm64Mode:           stringValue(s.snapshot, KeyLaunchLWJGL2Arm64Mode, "auto"),
+		LaunchFullscreen:                boolValue(s.snapshot, KeyLaunchFullscreen, false),
+		LaunchResolutionWidth:           intValue(s.snapshot, KeyLaunchResolutionWidth, 854),
+		LaunchResolutionHeight:          intValue(s.snapshot, KeyLaunchResolutionHeight, 480),
+		LaunchCloseOnLaunch:             boolValue(s.snapshot, KeyLaunchCloseOnLaunch, false),
+		LaunchSkipFileCheck:             boolValue(s.snapshot, KeyLaunchSkipFileCheck, false),
+		LaunchInGameOverlay:             boolValue(s.snapshot, KeyLaunchInGameOverlay, false),
+		LaunchInGameOverlayAcknowledged: boolValue(s.snapshot, KeyLaunchInGameOverlayAcknowledged, false),
+		LaunchInGameOverlayHotkey:       stringValue(s.snapshot, KeyLaunchInGameOverlayHotkey, DefaultInGameOverlayHotkey),
+		Enabled:                         s.enabled,
+		PathKind:                        s.pathStatus,
+		InitErrorCode:                   s.initErr,
 	}
 
 	if s.enabled {
@@ -416,29 +421,30 @@ func (s *Service) emitSettingsChanged(keys []string, updatedAtMs int64) {
 // 而不是把「服务不可用」渲染成整页失败。
 func SnapshotOrDefault() SettingsSnapshot {
 	return SettingsSnapshot{
-		Theme:                     ThemeSystem,
-		Language:                  LocaleZhHans,
-		SettingsNavMode:           SettingsNavTabs,
-		WindowWidth:               1120,
-		WindowHeight:              760,
-		WindowMaximized:           false,
-		UpdateChannel:             ChannelStable,
-		LaunchJavaPath:            "",
-		LaunchMaxMemoryMb:         8192,
-		LaunchMinMemoryMb:         2048,
-		LaunchAutoDownloadJava:    false,
-		LaunchJVMPreset:           "standard",
-		LaunchLWJGL2Arm64Mode:     "auto",
-		LaunchFullscreen:          false,
-		LaunchResolutionWidth:     854,
-		LaunchResolutionHeight:    480,
-		LaunchCloseOnLaunch:       false,
-		LaunchSkipFileCheck:       false,
-		LaunchInGameOverlay:       true,
-		LaunchInGameOverlayHotkey: DefaultInGameOverlayHotkey,
-		Enabled:                   false,
-		StorageKind:               StorageKindMemory,
-		PathKind:                  PathKindUnavailable,
+		Theme:                           ThemeSystem,
+		Language:                        LocaleZhHans,
+		SettingsNavMode:                 SettingsNavTabs,
+		WindowWidth:                     1120,
+		WindowHeight:                    760,
+		WindowMaximized:                 false,
+		UpdateChannel:                   ChannelStable,
+		LaunchJavaPath:                  "",
+		LaunchMaxMemoryMb:               8192,
+		LaunchMinMemoryMb:               2048,
+		LaunchAutoDownloadJava:          false,
+		LaunchJVMPreset:                 "standard",
+		LaunchLWJGL2Arm64Mode:           "auto",
+		LaunchFullscreen:                false,
+		LaunchResolutionWidth:           854,
+		LaunchResolutionHeight:          480,
+		LaunchCloseOnLaunch:             false,
+		LaunchSkipFileCheck:             false,
+		LaunchInGameOverlay:             false,
+		LaunchInGameOverlayAcknowledged: false,
+		LaunchInGameOverlayHotkey:       DefaultInGameOverlayHotkey,
+		Enabled:                         false,
+		StorageKind:                     StorageKindMemory,
+		PathKind:                        PathKindUnavailable,
 	}
 }
 

@@ -32,6 +32,7 @@ func TestSchemaHasWhitelistedKeys(t *testing.T) {
 		KeyLaunchCloseOnLaunch,
 		KeyLaunchSkipFileCheck,
 		KeyLaunchInGameOverlay,
+		KeyLaunchInGameOverlayAcknowledged,
 		KeyLaunchInGameOverlayHotkey,
 	}
 
@@ -65,6 +66,8 @@ func TestDefaultsMatchFrozenValues(t *testing.T) {
 		{KeyDownloadSourceMode, "auto"},
 		{KeyLaunchJavaPath, ""},
 		{KeyLaunchMaxMemoryMb, 8192},
+		{KeyLaunchInGameOverlay, false},
+		{KeyLaunchInGameOverlayAcknowledged, false},
 	}
 
 	for _, tc := range cases {
@@ -466,5 +469,14 @@ func TestOverlayHotkeyValidation(t *testing.T) {
 	}
 	if err := ValidateChange(KeyLaunchInGameOverlayHotkey, "F12"); err == nil {
 		t.Fatal("缺少修饰键的快捷键应被拒绝")
+	}
+	if err := ValidateChange(KeyLaunchInGameOverlay, true); err != nil {
+		t.Fatalf("覆盖层开关应接受布尔值: %v", err)
+	}
+	if err := ValidateChange(KeyLaunchInGameOverlayAcknowledged, true); err != nil {
+		t.Fatalf("覆盖层确认标记应接受布尔值: %v", err)
+	}
+	if err := ValidateChange(KeyLaunchInGameOverlayAcknowledged, "true"); err == nil {
+		t.Fatal("覆盖层确认标记应拒绝非布尔值")
 	}
 }

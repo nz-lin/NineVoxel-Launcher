@@ -64,7 +64,8 @@ func TestLaunchSettingsPersistInSQLiteAndNormalize(t *testing.T) {
 	if defaults[KeyLaunchMinMemoryMb] != 2048 || defaults[KeyLaunchJVMPreset] != "standard" ||
 		defaults[KeyLaunchAutoDownloadJava] != false || defaults[KeyLaunchCloseOnLaunch] != false ||
 		defaults[KeyLaunchResolutionWidth] != 854 || defaults[KeyLaunchResolutionHeight] != 480 ||
-		defaults[KeyLaunchFullscreen] != false {
+		defaults[KeyLaunchFullscreen] != false ||
+		defaults[KeyLaunchInGameOverlay] != false || defaults[KeyLaunchInGameOverlayAcknowledged] != false {
 		t.Fatalf("默认设置快照不符: %+v", defaults)
 	}
 }
@@ -75,19 +76,21 @@ func TestBuildSnapshotCarriesLaunchSettings(t *testing.T) {
 	service := &Service{
 		enabled: true,
 		snapshot: map[string]any{
-			KeyLaunchMinMemoryMb:      3072,
-			KeyLaunchAutoDownloadJava: true,
-			KeyLaunchJVMPreset:        "zgc",
-			KeyLaunchFullscreen:       true,
-			KeyLaunchResolutionWidth:  1600,
-			KeyLaunchResolutionHeight: 900,
-			KeyLaunchCloseOnLaunch:    true,
+			KeyLaunchMinMemoryMb:               3072,
+			KeyLaunchAutoDownloadJava:          true,
+			KeyLaunchJVMPreset:                 "zgc",
+			KeyLaunchFullscreen:                true,
+			KeyLaunchResolutionWidth:           1600,
+			KeyLaunchResolutionHeight:          900,
+			KeyLaunchCloseOnLaunch:             true,
+			KeyLaunchInGameOverlay:             true,
+			KeyLaunchInGameOverlayAcknowledged: true,
 		},
 	}
 	snapshot := service.buildSnapshotLocked()
 	if snapshot.LaunchMinMemoryMb != 3072 || !snapshot.LaunchAutoDownloadJava || snapshot.LaunchJVMPreset != "zgc" ||
 		!snapshot.LaunchFullscreen || snapshot.LaunchResolutionWidth != 1600 || snapshot.LaunchResolutionHeight != 900 ||
-		!snapshot.LaunchCloseOnLaunch {
+		!snapshot.LaunchCloseOnLaunch || !snapshot.LaunchInGameOverlay || !snapshot.LaunchInGameOverlayAcknowledged {
 		t.Fatalf("设置快照未回显新字段: %+v", snapshot)
 	}
 	if snapshot.SettingsNavMode != SettingsNavTabs {

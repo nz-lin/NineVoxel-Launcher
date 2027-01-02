@@ -252,25 +252,47 @@ func TestInjectOverlayAgentArgumentsEmptyJarKeepsArgs(t *testing.T) {
 	}
 }
 
-// TestInGameOverlayEnabledReadsLaunchSetting 验证覆盖层开关读取 launch.inGameOverlay，且缺省为开启。
-func TestInGameOverlayEnabledReadsLaunchSetting(t *testing.T) {
+// TestInGameOverlayEnabledRequiresConsent 验证覆盖层必须同时开启且确认风险提示才注入，
+// 且两个设置项缺失时都按默认关闭处理。
+func TestInGameOverlayEnabledRequiresConsent(t *testing.T) {
 	oldBool := testSvc.launchSettingBool
 	t.Cleanup(func() { testSvc.launchSettingBool = oldBool })
 
-	var gotKey string
-	var gotFallback bool
-	testSvc.launchSettingBool = func(key string, fallback bool) bool {
-		gotKey = key
-		gotFallback = fallback
-		return false
+	cases := []struct {
+		name    string
+		enabled bool
+		ack     bool
+		want    bool
+	}{
+		{name: "默认关闭", enabled: false, ack: false, want: false},
+		{name: "旧配置开启但未确认", enabled: true, ack: false, want: false},
+		{name: "仅确认未开启", enabled: false, ack: true, want: false},
+		{name: "开启并确认", enabled: true, ack: true, want: true},
 	}
-	if testSvc.inGameOverlayEnabled() {
-		t.Fatalf("launchSettingBool 返回 false 时覆盖层应关闭")
-	}
-	if gotKey != settings.KeyLaunchInGameOverlay {
-		t.Fatalf("读取的设置键 = %q，期望 %q", gotKey, settings.KeyLaunchInGameOverlay)
-	}
-	if !gotFallback {
-		t.Fatalf("缺省回退应为 true")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := make(map[string]bool, 2)
+			testSvc.launchSettingBool = func(key string, fallback bool) bool {
+				calls[key] = true
+				if fallback {
+					t.Fatalf("设置 %q 的缺省回退应为 false", key)
+				}
+				switch key {
+				case settings.KeyLaunchInGameOverlay:
+					return tc.enabled
+				case settings.KeyLaunchInGameOverlayAcknowledged:
+					return tc.ack
+				default:
+					t.Fatalf("读取了意外的设置项 %q", key)
+					return fallback
+				}
+			}
+			if got := testSvc.inGameOverlayEnabled(); got != tc.want {
+				t.Fatalf("inGameOverlayEnabled() = %v，期望 %v", got, tc.want)
+			}
+			if tc.enabled && !calls[settings.KeyLaunchInGameOverlay] {
+				t.Fatal("未读取覆盖层开关设置")
+			}
+		})
 	}
 }
