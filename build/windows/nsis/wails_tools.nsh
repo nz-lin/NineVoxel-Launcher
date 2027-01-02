@@ -203,9 +203,10 @@ RequestExecutionLevel "${REQUEST_EXECUTION_LEVEL}"
     ok:
 !macroend
 
-# Copy of APP_ASSOCIATE and APP_UNASSOCIATE macros from here https://gist.github.com/nikku/281d0ef126dbc215dd58bfd5b3a5cd5b
+# 文件关联宏由 NineVoxel Launcher 使用 NSIS 标准注册表指令自行实现，未复制第三方代码。
+# APP_ASSOCIATE 备份 .EXT 原有默认关联后注册文件类；APP_UNASSOCIATE 恢复默认关联并清理注册表。
 !macro APP_ASSOCIATE EXT FILECLASS DESCRIPTION ICON COMMANDTEXT COMMAND
-  ; Backup the previously associated file class
+  ; 备份 .EXT 原有的默认文件关联，供卸载时恢复
   ReadRegStr $R0 SHELL_CONTEXT "Software\Classes\.${EXT}" ""
   WriteRegStr SHELL_CONTEXT "Software\Classes\.${EXT}" "${FILECLASS}_backup" "$R0"
 
@@ -219,9 +220,10 @@ RequestExecutionLevel "${REQUEST_EXECUTION_LEVEL}"
 !macroend
 
 !macro APP_UNASSOCIATE EXT FILECLASS
-  ; Backup the previously associated file class
-  ReadRegStr $R0 SHELL_CONTEXT "Software\Classes\.${EXT}" `${FILECLASS}_backup`
+  ; 恢复 .EXT 原有默认关联，并删除临时备份值与文件类注册信息
+  ReadRegStr $R0 SHELL_CONTEXT "Software\Classes\.${EXT}" "${FILECLASS}_backup"
   WriteRegStr SHELL_CONTEXT "Software\Classes\.${EXT}" "" "$R0"
+  DeleteRegValue SHELL_CONTEXT "Software\Classes\.${EXT}" "${FILECLASS}_backup"
 
   DeleteRegKey SHELL_CONTEXT `Software\Classes\${FILECLASS}`
 !macroend

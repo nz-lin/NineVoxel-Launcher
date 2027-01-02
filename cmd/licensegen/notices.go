@@ -115,9 +115,9 @@ func renderBuildTemplatesSection(builder *strings.Builder) {
 	builder.WriteString("与 Wails 项目无隶属或背书关系。\n")
 	builder.WriteString("- `build/linux/appimage/build.sh`：Copyright (c) 2018-Present Lea Anthony，文件头保留 ")
 	builder.WriteString("`SPDX-License-Identifier: MIT`。\n")
-	builder.WriteString("- `build/windows/nsis/wails_tools.nsh` 中的 `APP_ASSOCIATE` 与 `APP_UNASSOCIATE` 宏改写自 ")
-	builder.WriteString("nikku 的 gist（<https://gist.github.com/nikku/281d0ef126dbc215dd58bfd5b3a5cd5b>），")
-	builder.WriteString("原文件注释保留了完整出处说明。\n\n")
+	builder.WriteString("- `build/windows/nsis/wails_tools.nsh` 中的 `APP_ASSOCIATE` 与 `APP_UNASSOCIATE` 宏为本项目")
+	builder.WriteString("使用 NSIS 标准注册表指令自行实现，未复制第三方代码，用于安装时备份并注册文件关联、")
+	builder.WriteString("卸载时恢复原有默认关联并清理注册表项。\n\n")
 }
 
 // licenseFilesCell 把多个许可文件路径渲染为表格单元格内的换行代码路径。

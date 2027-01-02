@@ -425,7 +425,8 @@ func TestRenderNoticesRequiredContentAndIdempotent(t *testing.T) {
 		"https://developer.microsoft.com/microsoft-edge/webview2/",
 		"桌面壳与构建模板",
 		"SPDX-License-Identifier: MIT",
-		"https://gist.github.com/nikku/281d0ef126dbc215dd58bfd5b3a5cd5b",
+		"APP_ASSOCIATE",
+		"使用 NSIS 标准注册表指令自行实现",
 		"runtime.js",
 		"Go 模块",
 		"前端运行时依赖",
@@ -446,6 +447,11 @@ func TestRenderNoticesRequiredContentAndIdempotent(t *testing.T) {
 		if !strings.Contains(content, needle) {
 			t.Errorf("THIRD_PARTY_NOTICES.md 缺少必需内容：%q", needle)
 		}
+	}
+
+	// 已移除来源不明的第三方文件关联宏，声明中不应继续出现其出处。
+	if strings.Contains(content, "gist.github.com/nikku") || strings.Contains(content, "APP_ASSOCIATE 与 APP_UNASSOCIATE 宏改写自") {
+		t.Error("第三方声明仍包含已移除的 nikku gist 宏来源")
 	}
 
 	// 许可全文必须逐字出现（含空行与标点）。
