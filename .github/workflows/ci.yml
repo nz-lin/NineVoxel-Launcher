@@ -119,6 +119,16 @@ jobs:
       - name: 安装前端依赖
         run: pnpm --dir frontend install --frozen-lockfile
 
+      - name: 第三方许可产物校验
+        shell: bash
+        env:
+          # 生成器按 GOOS=windows/darwin/linux 交叉执行 go list -deps，关闭 cgo 避免交叉目标要求本地 C 编译器。
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          # licenses/ 与 THIRD_PARTY_NOTICES.md 必须与 go.mod、frontend 生产依赖和覆盖层 Agent Jar 一致，依赖变更后未重新生成即失败。
+          go run ./cmd/licensegen -check
+
       - name: 安装 Wails CLI
         shell: bash
         run: |

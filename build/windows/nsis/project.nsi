@@ -1,4 +1,4 @@
-Unicode true
+﻿Unicode true
 
 ####
 ## Please note: Template replacements don't work in this file. They are provided with default defines like
@@ -58,7 +58,8 @@ ManifestDPIAware true
 !define MUI_ABORTWARNING # This will warn the user if they exit from the installer.
 
 !insertmacro MUI_PAGE_WELCOME # Welcome to the installer page.
-# !insertmacro MUI_PAGE_LICENSE "resources\eula.txt" # Adds a EULA page to the installer
+# F-01：恢复安装向导许可页，向用户展示仓库根 LICENSE（MIT License）。
+!insertmacro MUI_PAGE_LICENSE "..\..\..\LICENSE"
 !insertmacro MUI_PAGE_DIRECTORY # In which folder install page.
 !insertmacro MUI_PAGE_INSTFILES # Installing page.
 !insertmacro MUI_PAGE_FINISH # Finished installation page.
@@ -92,6 +93,20 @@ Section
     SetOutPath $INSTDIR
     
     !insertmacro wails.files
+
+    # F-01：随安装目录落盘第三方许可声明与各依赖许可原文，便于用户离线查看。
+    # THIRD_PARTY_NOTICES.md 同时说明 Microsoft Edge WebView2 引导程序
+    # （安装阶段 wails.webview2runtime 释放并静默调用的
+    # MicrosoftEdgeWebview2Setup.exe）的来源与许可；完整依赖许可见 licenses 目录。
+    SetOutPath $INSTDIR
+    File "..\..\..\LICENSE"
+    File "..\..\..\THIRD_PARTY_NOTICES.md"
+    # 先把输出目录切到 licenses，再以 *.* 匹配 licenses 目录内容递归复制，
+    # 使最终结构为 $INSTDIR\licenses\<依赖>\...，避免多出一层 licenses\licenses。
+    SetOutPath "$INSTDIR\licenses"
+    File /r "..\..\..\licenses\*.*"
+    # 还原输出目录为安装根，避免影响后续快捷方式与卸载器写入。
+    SetOutPath $INSTDIR
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
