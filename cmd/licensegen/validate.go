@@ -38,12 +38,18 @@ var expectedFrontendPackages = map[string]bool{
 	"@fontsource/plus-jakarta-sans": true,
 }
 
-// validateComponents 校验收集结果与 F-01 核查的组件集合一致，
+// expectedJavaComponents 是覆盖层 Agent Jar 内提取的组件 ID 与展示名。
+var expectedJavaComponents = map[string]string{
+	"java/asm":          "ASM",
+	"java/noto-sans-sc": "Noto Sans SC",
+}
+
+// validateComponents 校验收集结果与 F-01/F-03 核查的组件集合一致，
 // 并确保每个组件都有许可标识与至少一个许可文件。
 func validateComponents(components []*Component) error {
 	goNames := make(map[string]bool)
 	frontendNames := make(map[string]bool)
-	javaCount := 0
+	javaIDs := make(map[string]bool)
 
 	for _, component := range components {
 		if component.License == "" {
@@ -58,10 +64,11 @@ func validateComponents(components []*Component) error {
 		case "frontend":
 			frontendNames[component.Name] = true
 		case "java":
-			javaCount++
-			if component.ID != "java/asm" || component.Name != "ASM" {
+			expectedName, ok := expectedJavaComponents[component.ID]
+			if !ok || component.Name != expectedName {
 				return fmt.Errorf("Java 组件元数据异常：%s (%s)", component.ID, component.Name)
 			}
+			javaIDs[component.ID] = true
 		default:
 			return fmt.Errorf("未知组件分组：%s", component.Group)
 		}
@@ -73,8 +80,12 @@ func validateComponents(components []*Component) error {
 	if err := expectSameSet("前端运行时包", frontendNames, expectedFrontendPackages); err != nil {
 		return err
 	}
-	if javaCount != 1 {
-		return fmt.Errorf("Java 组件数量应为 1（ASM），实际为 %d", javaCount)
+	expectedJavaIDs := make(map[string]bool, len(expectedJavaComponents))
+	for id := range expectedJavaComponents {
+		expectedJavaIDs[id] = true
+	}
+	if err := expectSameSet("Java 组件", javaIDs, expectedJavaIDs); err != nil {
+		return err
 	}
 	return nil
 }
@@ -98,6 +109,6 @@ func expectSameSet(label string, actual, expected map[string]bool) error {
 	if len(missing) == 0 && len(extra) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s集合与预期不一致；缺失 %v，多余 %v。若依赖已合法变更，请同步更新 cmd/licensegen/validate.go 与 F-01 核查结论",
+	return fmt.Errorf("%s集合与预期不一致；缺失 %v，多余 %v。若依赖已合法变更，请同步更新 cmd/licensegen/validate.go 与合规核查结论",
 		label, missing, extra)
 }

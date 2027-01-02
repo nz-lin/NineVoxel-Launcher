@@ -21,7 +21,8 @@
 | `LegacyGlBackend.java` | LWJGL2（≤1.12.2）后端：固定管线 `glOrtho` + 客户端顶点数组 |
 | `FontAtlas.java` | 运行时从 Jar 内资源加载字体图集（不在游戏进程里创建 AWT 字体） |
 | `VertexBatch.java` / `OverlayBackend.java` | 顶点批次与后端接口 |
-| `tools/FontAtlasGen.java` | 构建期字体图集生成器（AWT 只在这里用），输出 `font.png` + `font.txt` |
+| `tools/FontAtlasGen.java` | 构建期字体图集生成器（AWT 只在这里用），必须显式传入字体文件，输出 `font.png` + `font.txt` |
+| `tools/fonts/NotoSansSC-OFL.txt` | Noto Sans SC 的 OFL-1.1 许可原文（含版权声明），构建时写入 Agent Jar 的 `META-INF/LICENSE-NotoSansSC.txt` |
 | `resources/com/ninezhou/ninevoxel/overlay/` | 生成好的字体图集（已提交） |
 | `ninevoxel-overlay-agent.jar` | 编译产物（已提交，被 Go 侧 `go:embed` 嵌入） |
 
@@ -33,11 +34,11 @@
 bash scripts/build-overlay-agent.sh
 ```
 
-脚本需要本机有 JDK（`javac`/`java`/`jar`，支持 `--release 8`）和 `curl`。依赖的 ASM 与 LWJGL 编译期 Jar 会自动从 Maven Central 下载到临时目录，不进入仓库。
+脚本需要本机有 JDK（`javac`/`java`/`jar`，支持 `--release 8`）和 `curl`。依赖的 ASM 与 LWJGL 编译期 Jar 会自动从 Maven Central 下载到临时目录，不进入仓库；字体图集源字体 `Noto Sans SC Regular 2.004` 会按固定提交从 notofonts/noto-cjk 下载到临时目录并校验 SHA-256，也不提交字体本体。离线或本地已有字体时可用 `NINEVOXEL_OVERLAY_FONT=/path/to/NotoSansSC-Regular.otf` 指定，脚本仍会校验同一哈希。
 
 注意：LWJGL2 与 LWJGL3 共用 `org.lwjgl.opengl.GL11` 等类名但方法签名不同，脚本按两轮 `javac` 分别编译现代后端与传统后端，不能合并成一个 classpath。现代后端中 GLFW 与 SDL 两个窗口后端分别编译：`ModernGlBackend` 只引用 `org.lwjgl.glfw.*`，`SdlGlBackend` 只引用 `org.lwjgl.sdl.*`（编译期用 `lwjgl-sdl 3.4.3`），运行时按实际触发的呈现钩子反射实例化对应后端——Minecraft 26.3 的库清单里已经没有 `lwjgl-glfw`，不能在任何公共路径上链接 GLFW 的类。
 
-字体图集（`font.png`/`font.txt`）由构建机的 Java 逻辑字体 `SansSerif`（映射到宿主机系统字体）在构建期渲染生成，不随仓库分发任何第三方字体文件；位图与度量仅覆盖界面文案与 GB2312 一级常用汉字，不构成字体软件的再分发。在不同平台重新生成会得到不同的度量与位图。`tools/FontAtlasGen.java` 预置 ASCII 与 GB2312 一级常用汉字（3755 字），并扫描源码目录中的全部 `.java` 字符，修改界面文案后不能再用 `SKIP_FONT_ATLAS=1`，需要正常执行脚本重新生成图集；只改逻辑、不新增字符时才可复用图集。图集为 2048×2048，行高按实际可见字形收紧，支持中英文界面文案与常见中文实例名/玩家名。
+字体图集（`font.png`/`font.txt`）由构建期工具 `tools/FontAtlasGen.java` 使用**固定版本 Noto Sans SC Regular 2.004（SIL OFL-1.1）**渲染生成，不再使用宿主机逻辑字体 `SansSerif` 或系统字体。字体文件和 SHA-256 校验值固定写在 `scripts/build-overlay-agent.sh` 中，生成器还会校验字符集中每个码位都有字形、不存在缺字方框，并在图集溢出时直接失败。`tools/FontAtlasGen.java` 预置 ASCII 与 GB2312 一级常用汉字（3755 字），并扫描源码目录中的全部 `.java` 字符，修改界面文案后不能再用 `SKIP_FONT_ATLAS=1`，需要正常执行脚本重新生成图集；只改逻辑、不新增字符时才可复用图集。图集为 2048×2048，行高按实际可见字形收紧，支持中英文界面文案与常见中文实例名/玩家名。字体版本或字符集范围变化后需要重新生成图集并提交，保证跨平台产物可复现。
 
 脚本还会用 `tools/RelocateAsm.java` 把内嵌 ASM 从 `org.objectweb.asm` 重定位到 `com.ninezhou.ninevoxel.overlay.asm`：游戏 classpath 上常带旧版 ASM（如 Forge 1.7.10 的 `asm-all-5.0.3`），且系统类加载器先搜游戏 classpath、再搜 Agent Jar，不重定位时 Agent 会链接到旧版 ASM，表现为 `transform failed ... IllegalArgumentException`。
 
@@ -71,4 +72,4 @@ Forge/NeoForge 的 ModLauncher 用 `ModuleClassLoader` 加载游戏与 LWJGL，�
 - 改写仅发生在内存中的类字节码上，不改动磁盘上的游戏 Jar。
 ## 第三方许可
 
-Jar 内嵌重定位后的 ASM 9.9.1（BSD-3-Clause），`scripts/build-overlay-agent.sh` 打包时会写入 `META-INF/LICENSE-ASM.txt`；完整声明见仓库根目录 `THIRD_PARTY_NOTICES.md`。
+Jar 内嵌重定位后的 ASM 9.9.1（BSD-3-Clause），`scripts/build-overlay-agent.sh` 打包时会写入 `META-INF/LICENSE-ASM.txt`；字体图集源字体 Noto Sans SC 2.004 使用 SIL OFL-1.1，打包时会把 `tools/fonts/NotoSansSC-OFL.txt` 写入 `META-INF/LICENSE-NotoSansSC.txt`。完整声明见仓库根目录 `THIRD_PARTY_NOTICES.md`。

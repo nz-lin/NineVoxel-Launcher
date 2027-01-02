@@ -251,6 +251,16 @@
       "licenseFiles": [
         "licenses/java/asm/LICENSE-ASM.txt"
       ]
+    },
+    {
+      "id": "java/noto-sans-sc",
+      "group": "java",
+      "name": "Noto Sans SC",
+      "version": "2.004",
+      "license": "OFL-1.1",
+      "licenseFiles": [
+        "licenses/java/noto-sans-sc/OFL.txt"
+      ]
     }
   ]
 }

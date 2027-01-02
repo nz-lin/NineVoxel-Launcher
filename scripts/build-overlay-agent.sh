@@ -4,11 +4,12 @@
 # 为什么产物要提交到仓库：与 launcherpart 同理，构建启动器本体时不应依赖本机 JDK
 # 或外网；只有在改了 overlayagent/ 下的源码/字体工具时才需要跑本脚本。
 #
-# 依赖（脚本会自动从 Maven Central 下载到临时目录）：
+# 依赖（脚本会自动下载到临时目录）：
 #   - org.ow2.asm:asm（字节码改写，打包后内嵌进 Agent Jar）
 #   - org.lwjgl.lwjgl:lwjgl 2.9.3（仅编译期 API 引用，传统固定管线后端）
 #   - org.lwjgl:lwjgl / lwjgl-opengl / lwjgl-glfw 3.3.3（仅编译期 API 引用，GLFW 现代后端）
 #   - org.lwjgl:lwjgl-sdl 3.4.3（仅编译期 API 引用，SDL3 现代后端，对应 Minecraft 26.3+）
+#   - Noto Sans SC Regular 2.004（字体图集源字体，OFL-1.1，固定版本下载并校验 SHA-256）
 #
 # 字节码目标：Java 8（class 版本 52.0），因为 1.12.2 及更早实例仍运行在 Java 8 上。
 set -euo pipefail
@@ -16,6 +17,21 @@ set -euo pipefail
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source_root="${repository_root}/internal/launch/overlayagent"
 output_jar="${source_root}/ninevoxel-overlay-agent.jar"
+font_license="${source_root}/tools/fonts/NotoSansSC-OFL.txt"
+
+# Noto Sans SC Regular 2.004 官方仓库固定提交：
+# https://github.com/notofonts/noto-cjk/tree/f8d157532fbfaeda587e826d4cd5b21a49186f7c
+# 字体本体不提交到仓库，构建时下载到临时目录并按 SHA-256 校验；可用环境变量
+# NINEVOXEL_OVERLAY_FONT 指向本地已下载的同一字体副本（仍会校验哈希）。
+noto_sans_sc_commit="f8d157532fbfaeda587e826d4cd5b21a49186f7c"
+noto_sans_sc_sha256="faa6c9df652116dde789d351359f3d7e5d2285a2b2a1f04a2d7244df706d5ea9"
+noto_sans_sc_url_cdn="https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@${noto_sans_sc_commit}/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf"
+noto_sans_sc_url_raw="https://raw.githubusercontent.com/notofonts/noto-cjk/${noto_sans_sc_commit}/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf"
+
+if [ ! -f "${font_license}" ]; then
+    echo "missing font license file: ${font_license}" >&2
+    exit 1
+fi
 
 work_dir="$(mktemp -d "${TMPDIR:-/tmp}/ninevoxel-overlay-agent-build.XXXXXX")"
 trap 'rm -rf "${work_dir}"' EXIT
@@ -32,6 +48,17 @@ fetch() {
     fi
 }
 
+sha256_file() {
+    local target="$1"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "${target}" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "${target}" | awk '{print $1}'
+    else
+        openssl dgst -sha256 "${target}" | awk '{print $NF}'
+    fi
+}
+
 fetch "https://repo1.maven.org/maven2/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar" "${libs}/asm-9.9.1.jar"
 fetch "https://repo1.maven.org/maven2/org/ow2/asm/asm-commons/9.9.1/asm-commons-9.9.1.jar" "${libs}/asm-commons-9.9.1.jar"
 fetch "https://repo1.maven.org/maven2/org/ow2/asm/asm-tree/9.9.1/asm-tree-9.9.1.jar" "${libs}/asm-tree-9.9.1.jar"
@@ -42,12 +69,29 @@ fetch "https://repo1.maven.org/maven2/org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.
 fetch "https://repo1.maven.org/maven2/org/lwjgl/lwjgl-sdl/3.4.3/lwjgl-sdl-3.4.3.jar" "${libs}/lwjgl-sdl-3.4.3.jar"
 
 # 1) 生成字体图集（PNG + 度量表）到资源目录。
-# 字体图集依赖系统字体，跨平台重新生成会得到不同的字形度量/位图；未改动字体工具时
-# 可用 SKIP_FONT_ATLAS=1 复用已提交的图集，避免把无关的字体差异带进产物。
+# 字体图集使用固定版本的 Noto Sans SC Regular（OFL-1.1），不再使用宿主机逻辑字体；
+# 未改动字体工具时可用 SKIP_FONT_ATLAS=1 复用已提交的图集。
 resources="${source_root}/resources/com/ninezhou/ninevoxel/overlay"
 if [ "${SKIP_FONT_ATLAS:-0}" != "1" ] || [ ! -f "${resources}/font.png" ] || [ ! -f "${resources}/font.txt" ]; then
+    font_file="${NINEVOXEL_OVERLAY_FONT:-}"
+    if [ -z "${font_file}" ]; then
+        mkdir -p "${work_dir}/fonts"
+        font_file="${work_dir}/fonts/NotoSansSC-Regular.otf"
+        if ! curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 -o "${font_file}" "${noto_sans_sc_url_cdn}"; then
+            curl -fsSL --retry 3 --connect-timeout 15 --max-time 300 -o "${font_file}" "${noto_sans_sc_url_raw}"
+        fi
+    fi
+    if [ ! -f "${font_file}" ]; then
+        echo "overlay font file not found: ${font_file}" >&2
+        exit 1
+    fi
+    actual_font_sha256="$(sha256_file "${font_file}")"
+    if [ "${actual_font_sha256}" != "${noto_sans_sc_sha256}" ]; then
+        echo "overlay font SHA-256 mismatch: expected ${noto_sans_sc_sha256}, got ${actual_font_sha256}" >&2
+        exit 1
+    fi
     mkdir -p "${resources}"
-    java "${source_root}/tools/FontAtlasGen.java" "${resources}" "${source_root}/src"
+    java "${source_root}/tools/FontAtlasGen.java" "${resources}" "${font_file}" "${source_root}/src"
 fi
 
 # 2) 编译 Agent（Java 8 字节码）。
@@ -94,8 +138,9 @@ cp "${final_classes}/com/ninezhou/ninevoxel/overlay"/AgentHooks*.class \
 jar cf "${final_classes}/META-INF/ninevoxel/overlay-bridge.jar" -C "${bridge_classes}" .
 rm -f "${final_classes}/com/ninezhou/ninevoxel/overlay"/AgentHooks*.class
 
-# 3.2) 写入内嵌 ASM 的版权与许可声明（BSD-3-Clause 要求二进制再分发时保留）。
+# 3.2) 写入内嵌 ASM 与字体图集的版权与许可声明（BSD-3-Clause / OFL-1.1 要求二进制再分发时保留）。
 mkdir -p "${final_classes}/META-INF"
+cp "${font_license}" "${final_classes}/META-INF/LICENSE-NotoSansSC.txt"
 cat > "${final_classes}/META-INF/LICENSE-ASM.txt" <<'ASM_LICENSE'
 ASM: a very small and fast Java bytecode manipulation framework
 Copyright (c) 2000-2011 INRIA, France Telecom
