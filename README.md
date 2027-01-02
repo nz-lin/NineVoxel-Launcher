@@ -85,6 +85,16 @@ wails3 task package               # 当前平台安装包
 - 模组工坊通过 Modrinth 官方 API 按当前实例的 Minecraft 版本与加载器搜索模组、光影包和资源包；远程安装会递归解析 `required` 依赖，全部文件先下载到隐藏临时文件并完成大小与 SHA-512 校验后才替换旧版本，索引记录在实例目录的 `content-index.json`。可选依赖与内嵌依赖不会自动安装，CurseForge 尚未接入。
 - Modrinth 请求复用 `internal/platform` 的代理/环境变量解析，设置 `HTTP_PROXY` / `HTTPS_PROXY` 即可走本地代理。联网冒烟测试默认跳过，可设置 `NINEVOXEL_CONTENT_NETWORK_TEST=1` 运行 `go test ./internal/content -run TestNetwork -count=1 -v`。
 
+## 游戏内覆盖层与进程注入说明
+
+游戏内覆盖层是可选功能，**默认关闭**。只有在「设置 → 运行与启动 → 游戏内覆盖」中主动启用并确认风险提示后，启动器才会在后续启动的游戏 Java 进程中加载覆盖层组件。
+
+- 注入方式：启动器在启动 Minecraft 时向本次游戏进程追加 `-javaagent`，挂载覆盖层 Agent；仅对启动器启动的 Minecraft Java 进程生效，不注入其他进程。
+- 修改范围：覆盖层只在内存中改写画面输出、输入事件和窗口交换相关的类字节码，用于绘制悬浮面板和拦截快捷键；不会修改磁盘上的 Minecraft Jar、核心清单、实例配置或游戏文件。
+- 兼容范围：LWJGL2 旧版路径（≤1.12.2，含已验证的 1.7.10）、1.13–26.2 的 GLFW 路径、26.3 的 SDL3 OpenGL 路径，以及 26.4 及以上的 RenderPearl 路径（实验性）。具体能否显示取决于版本与加载器是否经过对应呈现点；与 Forge、NeoForge、Fabric、Quilt 等加载器配合时，可能受 Mixin、LaunchWrapper 或其他核心模组影响。若启动失败或渲染异常，请先在设置中关闭覆盖层。
+- 使用风险：内存注入属于对游戏客户端运行过程的修改。部分服务器规则或反作弊系统可能禁止此类行为；联机前请确认目标服务器规则。
+- 关闭方式：在设置中关闭开关后，下一次启动不再注入；已运行的游戏需重启后生效。
+
 ## 数据与日志位置
 
 应用根目录 `<AppRoot>`：
