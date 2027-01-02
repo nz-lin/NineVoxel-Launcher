@@ -74,6 +74,8 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
     wallpaperMode === 'custom' && !hasCustomWallpaper ? 'auto' : wallpaperMode;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  /** 记录裁剪会话正在使用的 blob URL，关闭弹窗或卸载时及时释放大图内存。 */
+  const cropPreviewUrlRef = useRef<string | null>(null);
   const cropDragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -104,11 +106,28 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
     )
     : null;
 
+  /** 释放裁剪预览使用的 blob URL；data URL（如测试或旧数据）无需释放。 */
+  const releaseCropPreview = (previewUrl: string | null | undefined) => {
+    if (!previewUrl || !previewUrl.startsWith('blob:')) return;
+    try {
+      URL.revokeObjectURL(previewUrl);
+    } catch {
+      // 忽略重复释放或 WebView 不支持时的异常，不影响壁纸功能。
+    }
+  };
+
+  useEffect(() => () => {
+    releaseCropPreview(cropPreviewUrlRef.current);
+    cropPreviewUrlRef.current = null;
+  }, []);
+
   useEffect(() => {
     if (!cropSession) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !processingWallpaper) {
         cropDragRef.current = null;
+        releaseCropPreview(cropPreviewUrlRef.current);
+        cropPreviewUrlRef.current = null;
         setCropSession(null);
         setWallpaperError('');
       }
@@ -126,6 +145,8 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
     setReadingWallpaper(true);
     try {
       const source = await loadWallpaperSource(file);
+      releaseCropPreview(cropPreviewUrlRef.current);
+      cropPreviewUrlRef.current = source.previewUrl;
       setCropSession({ source, zoom: 1, offsetX: 0, offsetY: 0 });
     } catch (cause) {
       setWallpaperError(
@@ -141,6 +162,8 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
   const closeCropDialog = () => {
     if (processingWallpaper) return;
     cropDragRef.current = null;
+    releaseCropPreview(cropPreviewUrlRef.current);
+    cropPreviewUrlRef.current = null;
     setCropSession(null);
     setWallpaperError('');
   };
@@ -159,6 +182,8 @@ export const AppearanceSection: React.FC<SettingsSectionBaseProps> = ({
         customWallpaperTone: processed.tone,
       });
       cropDragRef.current = null;
+      releaseCropPreview(cropPreviewUrlRef.current);
+      cropPreviewUrlRef.current = null;
       setCropSession(null);
     } catch (cause) {
       setWallpaperError(

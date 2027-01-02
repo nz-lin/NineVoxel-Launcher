@@ -11,8 +11,8 @@ import type { WallpaperMode, WallpaperTone } from '../types/launcher';
 /** 本机壁纸偏好存储键。 */
 export const WALLPAPER_STORAGE_KEY = 'ninevoxel.wallpaper.v1';
 
-/** 自定义壁纸原文件体积上限（15 MiB），避免把超大原图读入内存。 */
-export const MAX_WALLPAPER_FILE_BYTES = 15 * 1024 * 1024;
+/** 自定义壁纸原文件体积上限（80 MiB），覆盖超高分辨率 PNG / 4K 壁纸，同时避免异常大文件耗尽内存。 */
+export const MAX_WALLPAPER_FILE_BYTES = 80 * 1024 * 1024;
 
 /** 压缩后 data URL 的长度上限，远低于 WebView localStorage 常见 5 MiB 配额。 */
 export const MAX_WALLPAPER_DATA_URL_LENGTH = 3_200_000;
@@ -216,19 +216,6 @@ export function computeWallpaperTransform(
   };
 }
 
-/** 读取 File 为 data URL。 */
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') resolve(reader.result);
-      else reject(new Error('无法读取这张图片，请换一张 PNG、JPG 或 WebP 图片。'));
-    };
-    reader.onerror = () => reject(new Error('无法读取这张图片，请确认文件未损坏后重试。'));
-    reader.readAsDataURL(file);
-  });
-}
-
 /** 读取图片，返回可按比例绘制到画布的 HTMLImageElement。 */
 function loadImage(source: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -249,16 +236,22 @@ export async function loadWallpaperSource(file: File): Promise<WallpaperImageSou
     throw new Error('请选择 PNG、JPG、WebP 等图片文件。');
   }
   if (file.size > MAX_WALLPAPER_FILE_BYTES) {
-    throw new Error('图片过大（超过 15 MB），请选择更小的图片。');
+    throw new Error('图片过大（超过 80 MB），请选择更小的图片。');
   }
-  const previewUrl = await readFileAsDataUrl(file);
-  const image = await loadImage(previewUrl);
-  const width = image.naturalWidth || image.width;
-  const height = image.naturalHeight || image.height;
-  if (width <= 0 || height <= 0) {
-    throw new Error('图片尺寸无效，请换一张图片。');
+  // 使用 blob URL 作为裁剪预览，避免超大原图先转成 base64 带来额外内存与卡顿。
+  const previewUrl = URL.createObjectURL(file);
+  try {
+    const image = await loadImage(previewUrl);
+    const width = image.naturalWidth || image.width;
+    const height = image.naturalHeight || image.height;
+    if (width <= 0 || height <= 0) {
+      throw new Error('图片尺寸无效，请换一张图片。');
+    }
+    return { previewUrl, width, height, fileName: file.name };
+  } catch (cause) {
+    URL.revokeObjectURL(previewUrl);
+    throw cause;
   }
-  return { previewUrl, width, height, fileName: file.name };
 }
 
 /** 计算图片平均亮度，决定主视觉上采用深色还是浅色遮罩与文字。 */

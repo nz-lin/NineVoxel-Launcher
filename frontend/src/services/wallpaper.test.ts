@@ -64,6 +64,12 @@ describe('壁纸偏好归一化与本机持久化', () => {
       loadWallpaperSource(new File(['notes'], 'notes.txt', { type: 'text/plain' })),
     ).rejects.toThrow('请选择 PNG、JPG、WebP 等图片文件。')
   })
+
+  it('允许常见大图，但拒绝超过 80 MB 的异常文件', async () => {
+    const oversized = new File(['big'], 'huge.png', { type: 'image/png' })
+    Object.defineProperty(oversized, 'size', { value: 81 * 1024 * 1024 })
+    await expect(loadWallpaperSource(oversized)).rejects.toThrow('超过 80 MB')
+  })
 })
 
 describe('computeWallpaperTransform 裁剪取景换算', () => {
