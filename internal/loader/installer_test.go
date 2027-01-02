@@ -61,6 +61,7 @@ func TestForgeInstallUnsupportedBlocksOnlyMissingInstallerVersions(t *testing.T)
 }
 
 func TestLegacyFMLGameLibrariesFor152(t *testing.T) {
+	t.Setenv("NINEVOXEL_LEGACY_FML_BASE_URL", "")
 	if libraries := LegacyFMLGameLibraries("1.5.1"); len(libraries) != 0 {
 		t.Fatalf("1.5.1 不应有旧 FML 资产：%+v", libraries)
 	}
@@ -70,7 +71,7 @@ func TestLegacyFMLGameLibrariesFor152(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, library := range libraries {
-		if library.URL == "" || !strings.HasPrefix(library.URL, "https://files.prismlauncher.org/fmllibs/") ||
+		if library.URL != legacyFMLBaseURL+library.Name ||
 			!validProfileSHA1(library.SHA1) || library.Size <= 0 ||
 			!strings.HasPrefix(library.TargetRelPath, "libraries/legacy-fml/1.5.2/") {
 			t.Fatalf("旧 FML 资产定义不完整：%+v", library)
@@ -81,6 +82,32 @@ func TestLegacyFMLGameLibrariesFor152(t *testing.T) {
 		if !seen[name] {
 			t.Fatalf("缺少旧 FML 文件 %s", name)
 		}
+	}
+}
+
+func TestLegacyFMLGameLibrariesBaseURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     string
+		wantURL string
+	}{
+		{name: "默认使用自建镜像", env: "", wantURL: "https://file.ninevoxel.ninezhou.com/fmllibs/"},
+		{name: "自定义镜像自动补末尾斜杠", env: " https://mirror.example/fmllibs ", wantURL: "https://mirror.example/fmllibs/"},
+		{name: "自定义镜像保留已有末尾斜杠", env: "https://mirror.example/files/", wantURL: "https://mirror.example/files/"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("NINEVOXEL_LEGACY_FML_BASE_URL", test.env)
+			libraries := LegacyFMLGameLibraries("1.5.2")
+			if len(libraries) != 6 {
+				t.Fatalf("Forge 1.5.2 应有 6 个旧 FML 兼容文件，实际 %d", len(libraries))
+			}
+			for _, library := range libraries {
+				if want := test.wantURL + library.Name; library.URL != want {
+					t.Fatalf("旧 FML 文件 %s 下载地址 = %q，期望 %q", library.Name, library.URL, want)
+				}
+			}
+		})
 	}
 }
 
