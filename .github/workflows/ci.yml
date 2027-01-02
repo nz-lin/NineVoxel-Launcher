@@ -2,8 +2,11 @@
 #
 # 工程检查与桌面构建流水线：
 #   - Linux：gofmt、go vet、SQLite 门槛、Wails bindings、前端类型检查与生产构建；
-#   - Windows：amd64 / arm64 双架构构建（amd64 附带全量 Go 测试）；
-#   - macOS：arm64 / amd64 双架构构建（arm64 附带全量 Go 测试，amd64 仅交叉出产物）。
+#     独立执行 Go / 前端许可证白名单扫描与许可产物校验；
+#   - Windows：amd64 / arm64 双架构构建（amd64 附带全量 Go 测试，并构建 NSIS
+#     安装器校验其中实际打包的许可文件）；
+#   - macOS：arm64 / amd64 双架构构建（arm64 附带全量 Go 测试，amd64 仅交叉出产物）；
+#     校验 .app 包内实际打包的许可文件。
 #
 # 版本锁定与仓库声明保持一致：
 #   - Go       -> go.mod 的 toolchain（go1.27.3）
@@ -31,6 +34,7 @@ env:
   NODE_VERSION: "22.16.0"
   PNPM_VERSION: "10.33.0"
   WAILS_VERSION: "v3.0.0"
+  GO_LICENSES_VERSION: "v2.0.1"
 
 jobs:
   check:
@@ -119,6 +123,26 @@ jobs:
       - name: 安装前端依赖
         run: pnpm --dir frontend install --frozen-lockfile
 
+      - name: 安装 go-licenses
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 安装工具前还原宿主目标，避免继承交叉分析用的 GOOS/GOARCH。
+          unset GOOS GOARCH CGO_ENABLED ARCH
+          go install "github.com/google/go-licenses/v2@${GO_LICENSES_VERSION}"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Go 许可证白名单扫描
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          # 以 Windows amd64 主程序为目标独立检查实际链接依赖的许可证类型；
+          # 与 licensegen 的模块清单互相独立，捕获新增的禁用/未知许可证。
+          GOOS=windows GOARCH=amd64 go-licenses check ./... \
+            --allowed_licenses=MIT,BSD-2-Clause,BSD-3-Clause,ISC,Apache-2.0
+
       - name: 第三方许可产物校验
         shell: bash
         env:
@@ -128,6 +152,13 @@ jobs:
           set -euo pipefail
           # licenses/ 与 THIRD_PARTY_NOTICES.md 必须与 go.mod、frontend 生产依赖和覆盖层 Agent Jar 一致，依赖变更后未重新生成即失败。
           go run ./cmd/licensegen -check
+
+      - name: 前端许可证独立扫描
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --dir frontend licenses list --prod --json > /tmp/frontend-licenses.json
+          node scripts/check-frontend-licenses.mjs /tmp/frontend-licenses.json
 
       - name: 安装 Wails CLI
         shell: bash
@@ -235,6 +266,32 @@ jobs:
         shell: pwsh
         run: wails3 task build GOOS=windows ARCH=${{ matrix.arch }}
 
+      - name: 准备 NSIS 安装器
+        if: matrix.arch == 'amd64'
+        shell: pwsh
+        run: |
+          $nsisDir = 'C:\Program Files (x86)\NSIS'
+          $makensis = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $makensis -and -not (Test-Path "$nsisDir\makensis.exe")) {
+            choco install nsis --no-progress -y
+          }
+          if (Test-Path "$nsisDir\makensis.exe") {
+            $nsisDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } elseif ($makensis) {
+            Split-Path $makensis.Source | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } else {
+            throw 'NSIS makensis 未安装'
+          }
+
+      - name: 构建并校验 Windows NSIS 安装器
+        if: matrix.arch == 'amd64'
+        shell: pwsh
+        run: |
+          wails3 task package GOOS=windows ARCH=amd64
+          $installer = Get-ChildItem -LiteralPath bin -Filter 'ninevoxel-launcher-amd64-installer.exe' -File | Select-Object -First 1
+          if (-not $installer) { throw 'NSIS 安装器产物不存在' }
+          & ./scripts/check-windows-installer.ps1 -InstallerPath $installer.FullName
+
       - name: 校验产物
         shell: pwsh
         run: |
@@ -325,6 +382,17 @@ jobs:
 
       - name: Wails 构建
         run: wails3 task build GOOS=darwin ARCH=${{ matrix.arch }}
+
+      - name: 校验应用包内许可文件
+        shell: bash
+        run: |
+          set -euo pipefail
+          resources="bin/ninevoxel-launcher.app/Contents/Resources"
+          test -f "$resources/LICENSE"
+          test -f "$resources/THIRD_PARTY_NOTICES.md"
+          cmp LICENSE "$resources/LICENSE"
+          cmp THIRD_PARTY_NOTICES.md "$resources/THIRD_PARTY_NOTICES.md"
+          diff -qr licenses "$resources/licenses"
 
       - name: 校验产物
         shell: bash
