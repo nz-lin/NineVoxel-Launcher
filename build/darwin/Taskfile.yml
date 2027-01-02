@@ -149,7 +149,9 @@ tasks:
         {{if .DMG_FILES}}--files "{{.DMG_FILES}}"{{end}}
     vars:
       DMG_BACKGROUND: '{{.DMG_BACKGROUND | default "build/darwin/dmg-background.png"}}'
-      DMG_VOLUME_ICON: '{{.DMG_VOLUME_ICON | default "build/darwin/icons.icns"}}'
+      # --volume-icon 决定挂载后桌面/侧边栏显示的卷图标（.VolumeIcon.icns），
+      # 与 --file-icon 控制的 .dmg 文件图标分开；统一使用磁盘图标保持视觉一致。
+      DMG_VOLUME_ICON: '{{.DMG_VOLUME_ICON | default "build/darwin/dmg-file-icon.icns"}}'
       DMG_FILE_ICON: '{{.DMG_FILE_ICON | default "build/darwin/dmg-file-icon.icns"}}'
       DMG_WINDOW_WIDTH: '{{.DMG_WINDOW_WIDTH | default "540"}}'
       DMG_WINDOW_HEIGHT: '{{.DMG_WINDOW_HEIGHT | default "380"}}'
