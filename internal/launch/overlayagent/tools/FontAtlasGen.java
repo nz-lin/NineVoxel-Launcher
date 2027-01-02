@@ -26,9 +26,12 @@ import javax.imageio.ImageIO;
  * <p>只在开发/构建机器上运行，不进入游戏运行期；运行期 Agent 只做 ImageIO 解码，
  * 不在游戏线程触碰 AWT 字体栈（macOS 上 AWT 与 GLFW 争用 AppKit 主线程有稳定性风险）。</p>
  *
- * <p>用法：{@code java FontAtlasGen.java <输出目录> [源码目录]}。字符集在 ASCII 与
- * GB2312 一级常用汉字（3755 字，覆盖绝大多数中文实例名/玩家名）的基础上，再扫描源码目录中
- * 所有 {@code .java} 文件的字符（界面文案直接写在源码里），避免新增中文文案或实例名出现缺字。</p>
+ * <p>用法：{@code java FontAtlasGen.java <输出目录> <字体文件> [源码目录]}。字体文件
+ * 必须由调用方显式传入（当前构建使用 Noto Sans SC Regular 2.004，由构建脚本按固定
+ * 版本下载并校验 SHA-256），不再回退到宿主机逻辑字体 {@code SansSerif}，避免依赖
+ * 系统专有字体并保证字形来源可追溯。字符集在 ASCII 与 GB2312 一级常用汉字（3755 字，
+ * 覆盖绝大多数中文实例名/玩家名）的基础上，再扫描源码目录中所有 {@code .java} 文件的
+ * 字符（界面文案直接写在源码里），避免新增中文文案或实例名出现缺字。</p>
  */
 public final class FontAtlasGen {
 
@@ -45,18 +48,24 @@ public final class FontAtlasGen {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 1) {
-            System.err.println("usage: FontAtlasGen <outputDir> [sourceDir]");
+        if (args.length < 2) {
+            System.err.println("usage: FontAtlasGen <outputDir> <fontFile> [sourceDir]");
             System.exit(1);
         }
         File outputDir = new File(args[0]);
         if (!outputDir.isDirectory() && !outputDir.mkdirs()) {
             throw new IllegalStateException("cannot create output dir: " + outputDir);
         }
-        File sourceDir = args.length >= 2 ? new File(args[1]) : null;
+        File fontFile = new File(args[1]);
+        if (!fontFile.isFile()) {
+            throw new IllegalStateException("font file not found: " + fontFile);
+        }
+        File sourceDir = args.length >= 3 ? new File(args[2]) : null;
 
         String charset = buildCharset(sourceDir);
-        Font font = new Font("SansSerif", Font.PLAIN, FONT_SIZE);
+        Font baseFont = Font.createFont(Font.TRUETYPE_FONT, fontFile);
+        Font font = baseFont.deriveFont(Font.PLAIN, (float) FONT_SIZE);
+        ensureGlyphCoverage(font, charset);
 
         BufferedImage probe = new BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB);
         Graphics2D probeGraphics = probe.createGraphics();
@@ -140,7 +149,20 @@ public final class FontAtlasGen {
             writer.close();
         }
         System.out.println("font atlas written: " + glyphs.size() + " glyphs, "
-                + ATLAS_WIDTH + "x" + ATLAS_HEIGHT + ", lineHeight=" + lineHeight);
+                + ATLAS_WIDTH + "x" + ATLAS_HEIGHT + ", lineHeight=" + lineHeight
+                + ", font=" + font.getFontName());
+    }
+
+    /** 校验字符集中每个码位都有对应字形，避免静默渲染成缺字方框。 */
+    private static void ensureGlyphCoverage(Font font, String charset) {
+        for (int i = 0; i < charset.length(); ) {
+            int codePoint = charset.codePointAt(i);
+            i += Character.charCount(codePoint);
+            if (!font.canDisplay(codePoint)) {
+                throw new IllegalStateException("font " + font.getFontName()
+                        + " lacks glyph for U+" + Integer.toHexString(codePoint));
+            }
+        }
     }
 
     private static void applyHints(Graphics2D graphics) {

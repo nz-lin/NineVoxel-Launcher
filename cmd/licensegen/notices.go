@@ -75,7 +75,8 @@ func renderOverview(builder *strings.Builder, goComponents, frontendComponents, 
 	builder.WriteString("| --- | ---: | --- | --- |\n")
 	builder.WriteString(fmt.Sprintf("| Go 模块 | %d | MIT、BSD-3-Clause、BSD-2-Clause、ISC | 来自 `go.mod` 的全部 Require（直接依赖与间接依赖），含模块顶层及实际链接包目录中的随附许可文件 |\n", len(goComponents)))
 	builder.WriteString(fmt.Sprintf("| 前端运行时包 | %d | MIT、ISC AND MIT、OFL-1.1 | 仅统计 `frontend/package.json` 的 `dependencies` 生产依赖闭包，不含 `devDependencies` |\n", len(frontendComponents)))
-	builder.WriteString(fmt.Sprintf("| Java Agent | %d | BSD-3-Clause | 覆盖层 Agent Jar 内嵌的 ASM 9.9.1 |\n", len(javaComponents)))
+	builder.WriteString(fmt.Sprintf("| Java Agent | %d | %s | 覆盖层 Agent Jar 内嵌的 ASM 9.9.1 与 Noto Sans SC 2.004 字体许可（字体图集由构建期渲染） |\n",
+		len(javaComponents), strings.Join(uniqueLicenseSummary(javaComponents), "、")))
 	builder.WriteString(fmt.Sprintf("| **合计** | **%d** | — | 许可全文见文末「完整许可文本」 |\n\n",
 		len(goComponents)+len(frontendComponents)+len(javaComponents)))
 	builder.WriteString("> **Wails 内嵌运行时说明：** Wails v3 编译进主程序的前端运行时（`runtime.js`、")
@@ -159,18 +160,48 @@ func renderFrontendTable(builder *strings.Builder, components []*Component) {
 	builder.WriteString("并在 `licenses/manifest.json` 该组件的 `note` 字段中注明。\n\n")
 }
 
-// renderJavaSection 输出 Java Agent ASM 说明。
+// renderJavaSection 输出 Java Agent 内嵌第三方组件（ASM 与字体图集源字体）说明。
 func renderJavaSection(builder *strings.Builder, components []*Component) {
-	builder.WriteString("## Java Agent：ASM 9.9.1\n\n")
-	builder.WriteString("覆盖层 Agent `internal/launch/overlayagent/ninevoxel-overlay-agent.jar` 内嵌重定位后的 ")
-	builder.WriteString("ASM 9.9.1 字节码（原包名 `org.objectweb.asm` 被重定位为 ")
-	builder.WriteString("`com.ninezhou.ninevoxel.overlay.asm`），由 `scripts/build-overlay-agent.sh` 从 Maven Central ")
-	builder.WriteString("获取后打包；Jar 内 `META-INF/LICENSE-ASM.txt` 随附 BSD-3-Clause 许可文本，")
-	builder.WriteString("生成器将其原样提取到 `licenses/java/asm/LICENSE-ASM.txt`。\n\n")
+	builder.WriteString("## Java Agent 第三方组件\n\n")
+	builder.WriteString("覆盖层 Agent `internal/launch/overlayagent/ninevoxel-overlay-agent.jar` 随附以下第三方组件；")
+	builder.WriteString("Jar 内的许可文本由生成器原样提取到 `licenses/java/` 下。\n\n")
+	for _, component := range components {
+		switch component.ID {
+		case "java/asm":
+			builder.WriteString("ASM 9.9.1 以重定位字节码形式内嵌于 Jar（原包名 `org.objectweb.asm` 被重定位为 ")
+			builder.WriteString("`com.ninezhou.ninevoxel.overlay.asm`），由 `scripts/build-overlay-agent.sh` 从 Maven Central ")
+			builder.WriteString("获取后打包；Jar 内 `META-INF/LICENSE-ASM.txt` 随附 BSD-3-Clause 许可文本，")
+			builder.WriteString("生成器将其原样提取到 `licenses/java/asm/LICENSE-ASM.txt`。\n\n")
+		case "java/noto-sans-sc":
+			builder.WriteString("Noto Sans SC 2.004 是覆盖层字体图集的源字体（SIL OFL-1.1），由 `scripts/build-overlay-agent.sh` ")
+			builder.WriteString("按固定版本下载并校验 SHA-256；构建期由 `FontAtlasGen` 使用该字体渲染 `font.png` / `font.txt`。")
+			builder.WriteString("Jar 内 `META-INF/LICENSE-NotoSansSC.txt` 随附版权声明与 OFL 许可全文，")
+			builder.WriteString("生成器将其原样提取到 `licenses/java/noto-sans-sc/OFL.txt`。\n\n")
+		}
+	}
 	for _, component := range components {
 		builder.WriteString(fmt.Sprintf("- 组件：`%s` %s；许可：%s；许可文件：`%s`\n\n",
 			component.Name, component.Version, component.License, component.LicenseFiles[0]))
 	}
+}
+
+// uniqueLicenseSummary 返回组件许可标识去重排序后的列表，用于总览表。
+func uniqueLicenseSummary(components []*Component) []string {
+	seen := make(map[string]bool)
+	for _, component := range components {
+		for _, id := range strings.Split(component.License, " AND ") {
+			id = strings.TrimSpace(id)
+			if id != "" {
+				seen[id] = true
+			}
+		}
+	}
+	result := make([]string, 0, len(seen))
+	for id := range seen {
+		result = append(result, id)
+	}
+	sort.Strings(result)
+	return result
 }
 
 // renderRuntimeContentSection 输出运行期第三方内容说明。

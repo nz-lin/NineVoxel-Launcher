@@ -7,7 +7,7 @@ import "sort"
 // JSON 字段顺序即 manifest 的稳定输出顺序，调整字段时需同步评估下游
 // legalservice.go 的只读镜像结构；SchemaVersion 固定为 1，schema 不可随意改动。
 type Component struct {
-	// ID 为组件稳定标识：go/<module path>、frontend/<包名> 或 java/asm。
+	// ID 为组件稳定标识：go/<module path>、frontend/<包名> 或 java/<组件名>。
 	ID string `json:"id"`
 
 	// Group 为组件分组：go、frontend 或 java。

@@ -7,7 +7,8 @@
 //     链接包目录收集祖先目录中的嵌套许可文件；
 //   - 前端侧：仅从 frontend/package.json 的 dependencies 出发，按 Node 解析
 //     规则遍历生产依赖闭包，复制各包根部许可文件；
-//   - Java 侧：从覆盖层 Agent Jar 内提取 META-INF/LICENSE-ASM.txt。
+//   - Java 侧：从覆盖层 Agent Jar 内提取 META-INF/LICENSE-ASM.txt 与
+//     META-INF/LICENSE-NotoSansSC.txt。
 //
 // 产物为 licenses/ 目录（含 manifest.json）与根目录 THIRD_PARTY_NOTICES.md，
 // 二者均为生成文件，禁止手工编辑。`-check` 模式只校验已提交产物是否与重新

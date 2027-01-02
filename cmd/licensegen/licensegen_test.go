@@ -289,16 +289,23 @@ func fixtureComponents() ([]*Component, map[string][]byte) {
 	goLicense := []byte("MIT License\n\nCopyright (c) 2026 Example\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of the Software, to deal in the Software without restriction.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\".\n")
 	feLicense := []byte("ISC License\n\nPermission to use, copy, modify, and/or distribute this software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES.\n\n---\n\nThe MIT License (MIT) (for portions derived from Feather)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of the Software, to deal in the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\".\n")
 	javaLicense := []byte("ASM: a very small and fast Java bytecode manipulation framework\n\nRedistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\n1. Redistributions of source code must retain the above copyright notice.\n2. Redistributions in binary form must reproduce the above copyright notice.\n3. Neither the name of the copyright holders nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\".\n")
+	fontLicense := []byte("Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\n\nSIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n")
 
 	goPath := "licenses/go/github.com/example/one/LICENSE"
 	fePath := "licenses/frontend/lucide-react/LICENSE"
 	javaPath := "licenses/java/asm/LICENSE-ASM.txt"
+	fontPath := "licenses/java/noto-sans-sc/OFL.txt"
 
 	components := []*Component{
 		{
 			ID: "java/asm", Group: "java", Name: "ASM", Version: "9.9.1",
 			License: "BSD-3-Clause", LicenseFiles: []string{javaPath},
 			files: map[string][]byte{javaPath: javaLicense},
+		},
+		{
+			ID: "java/noto-sans-sc", Group: "java", Name: "Noto Sans SC", Version: "2.004",
+			License: "OFL-1.1", LicenseFiles: []string{fontPath},
+			files: map[string][]byte{fontPath: fontLicense},
 		},
 		{
 			ID: "frontend/lucide-react", Group: "frontend", Name: "lucide-react", Version: "0.546.0",
@@ -315,6 +322,7 @@ func fixtureComponents() ([]*Component, map[string][]byte) {
 		goPath:   goLicense,
 		fePath:   feLicense,
 		javaPath: javaLicense,
+		fontPath: fontLicense,
 	}
 	return components, files
 }
@@ -353,11 +361,11 @@ func TestRenderManifestStableAndOrdered(t *testing.T) {
 	if err := json.Unmarshal(first, &decoded); err != nil {
 		t.Fatalf("manifest 不是合法 JSON：%v", err)
 	}
-	if decoded.SchemaVersion != 1 || len(decoded.Components) != 3 {
+	if decoded.SchemaVersion != 1 || len(decoded.Components) != 4 {
 		t.Fatalf("manifest 顶层字段异常：%+v", decoded)
 	}
-	gotIDs := []string{decoded.Components[0].ID, decoded.Components[1].ID, decoded.Components[2].ID}
-	wantIDs := []string{"go/github.com/example/one", "frontend/lucide-react", "java/asm"}
+	gotIDs := []string{decoded.Components[0].ID, decoded.Components[1].ID, decoded.Components[2].ID, decoded.Components[3].ID}
+	wantIDs := []string{"go/github.com/example/one", "frontend/lucide-react", "java/asm", "java/noto-sans-sc"}
 	if !equalStringSlices(gotIDs, wantIDs) {
 		t.Fatalf("manifest 组件顺序 = %v, want %v", gotIDs, wantIDs)
 	}
@@ -421,15 +429,18 @@ func TestRenderNoticesRequiredContentAndIdempotent(t *testing.T) {
 		"runtime.js",
 		"Go 模块",
 		"前端运行时依赖",
-		"Java Agent：ASM 9.9.1",
+		"Java Agent 第三方组件",
 		"运行期第三方内容",
 		"完整许可文本",
 		"github.com/example/one v1.0.0 — LICENSE",
 		"lucide-react 0.546.0 — LICENSE",
 		"ASM 9.9.1 — LICENSE-ASM.txt",
+		"Noto Sans SC 2.004 — OFL.txt",
 		"licenses/go/github.com/example/one/LICENSE",
 		"licenses/java/asm/LICENSE-ASM.txt",
+		"licenses/java/noto-sans-sc/OFL.txt",
 		"ISC AND MIT",
+		"BSD-3-Clause、OFL-1.1",
 	}
 	for _, needle := range required {
 		if !strings.Contains(content, needle) {
@@ -643,9 +654,9 @@ func TestVerifyArtifacts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// manifest + 3 个许可文件共 4 个 licenses 产物；声明文档仍在磁盘且一致。
-		if len(diffs) != 4 {
-			t.Fatalf("期望 4 条缺失，实际 %d 条：%v", len(diffs), diffs)
+		// manifest + 4 个许可文件共 5 个 licenses 产物；声明文档仍在磁盘且一致。
+		if len(diffs) != 5 {
+			t.Fatalf("期望 5 条缺失，实际 %d 条：%v", len(diffs), diffs)
 		}
 	})
 }
