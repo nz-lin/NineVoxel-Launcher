@@ -15,6 +15,11 @@ import {
   updateSingleSetting,
   type SettingsSnapshot,
 } from '../services/settings';
+import {
+  loadWallpaperPreference,
+  saveWallpaperPreference,
+  type WallpaperPreference,
+} from '../services/wallpaper';
 
 /**
  * 只在本会话生效、后端暂无对应设置项的字段。
@@ -109,7 +114,11 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
   // 用 ref 保存回调，避免调用方每次渲染传新函数导致 persistChanges 反复重建。
   const onPersistedRef = useRef(options.onPersisted)
   onPersistedRef.current = options.onPersisted
-  const [settings, setSettings] = useState<LauncherSettings>(INITIAL_SETTINGS);
+  // 壁纸偏好存放在本机 WebView 存储中（含自定义图片 data URL），首帧即回显避免闪回默认图。
+  const [settings, setSettings] = useState<LauncherSettings>(() => ({
+    ...INITIAL_SETTINGS,
+    ...loadWallpaperPreference(),
+  }));
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -132,6 +141,10 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
     skipFileCheck: boolean;
     inGameOverlay: boolean;
     inGameOverlayHotkey: string;
+    wallpaperMode: WallpaperPreference['wallpaperMode'];
+    customWallpaper: string;
+    customWallpaperName: string;
+    customWallpaperTone: WallpaperPreference['customWallpaperTone'];
   } | null>(null);
   // 串行化写入：设置项连续变化时按顺序落盘，避免后发先至覆盖。
   const writeChainRef = useRef<Promise<void>>(Promise.resolve());
@@ -168,6 +181,10 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
           skipFileCheck: snapshot.launchSkipFileCheck,
           inGameOverlay: snapshot.launchInGameOverlay,
           inGameOverlayHotkey: snapshot.launchInGameOverlayHotkey,
+          wallpaperMode: settingsRef.current.wallpaperMode,
+          customWallpaper: settingsRef.current.customWallpaper,
+          customWallpaperName: settingsRef.current.customWallpaperName,
+          customWallpaperTone: settingsRef.current.customWallpaperTone,
         };
       } catch {
         // 读取失败时保留初始值，界面不提示「已保存」；错误由调用方的
@@ -286,6 +303,25 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
       })
     }
 
+    // 壁纸偏好保存在本机存储（自定义图片体积可能较大，不适合放进 SQLite 设置表）；
+    // 与后端字段一起纳入串行写入链，保证失败时同样可以回滚界面状态。
+    if (
+      previous === null ||
+      previous.wallpaperMode !== next.wallpaperMode ||
+      previous.customWallpaper !== next.customWallpaper ||
+      previous.customWallpaperName !== next.customWallpaperName ||
+      previous.customWallpaperTone !== next.customWallpaperTone
+    ) {
+      tasks.push(async () => {
+        saveWallpaperPreference({
+          wallpaperMode: next.wallpaperMode,
+          customWallpaper: next.customWallpaper,
+          customWallpaperName: next.customWallpaperName,
+          customWallpaperTone: next.customWallpaperTone,
+        });
+      });
+    }
+
     if (tasks.length === 0) {
       return true;
     }
@@ -314,6 +350,10 @@ export function useLauncherSettings(options: UseLauncherSettingsOptions = {}): L
         skipFileCheck: next.skipFileCheck,
         inGameOverlay: next.inGameOverlay,
         inGameOverlayHotkey: next.inGameOverlayHotkey,
+        wallpaperMode: next.wallpaperMode,
+        customWallpaper: next.customWallpaper,
+        customWallpaperName: next.customWallpaperName,
+        customWallpaperTone: next.customWallpaperTone,
       };
       // 写入确实成功才打时间戳；界面据此提示「已自动保存」，
       // 失败时不会走到这里（异常被下面的 catch 接住）。

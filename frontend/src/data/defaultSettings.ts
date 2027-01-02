@@ -27,5 +27,9 @@ export const INITIAL_SETTINGS: LauncherSettings = {
   closeOnLaunch: false,
   skipFileCheck: false,
   inGameOverlay: true,
-  inGameOverlayHotkey: 'Shift+Tab'
+  inGameOverlayHotkey: 'Shift+Tab',
+  wallpaperMode: 'auto',
+  customWallpaper: '',
+  customWallpaperName: '',
+  customWallpaperTone: 'light'
 };

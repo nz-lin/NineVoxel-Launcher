@@ -21,6 +21,7 @@ function buildSnapshot(overrides: Record<string, unknown> = {}) {
     launchMinMemoryMb: 2048,
     launchAutoDownloadJava: false,
     launchJvmPreset: 'standard',
+    launchLwjgl2Arm64Mode: 'auto',
     launchFullscreen: false,
     launchResolutionWidth: 854,
     launchResolutionHeight: 480,
@@ -50,6 +51,7 @@ import { useLauncherSettings, LOCAL_ONLY_FIELDS } from './useLauncherSettings'
 
 describe('useLauncherSettings 持久化字段', () => {
   beforeEach(() => {
+    window.localStorage.clear()
     snapshot = buildSnapshot()
     updateSingleSetting.mockReset().mockResolvedValue({})
     persistTheme.mockReset().mockResolvedValue(true)
@@ -154,5 +156,37 @@ describe('useLauncherSettings 持久化字段', () => {
 
     act(() => { result.current.updateSettings({ ...result.current.settings, theme: 'system' }) })
     await waitFor(() => expect(persistTheme).toHaveBeenCalledWith('system'))
+  })
+
+  it('壁纸偏好写入本机存储并在重新挂载后回显，不写入后端设置', async () => {
+    const first = renderHook(() => useLauncherSettings())
+    await waitFor(() => expect(first.result.current.loaded).toBe(true))
+    updateSingleSetting.mockClear()
+
+    act(() => {
+      first.result.current.updateSettings({
+        ...first.result.current.settings,
+        wallpaperMode: 'light',
+        customWallpaper: 'data:image/jpeg;base64,AAAA',
+        customWallpaperName: 'mine.jpg',
+        customWallpaperTone: 'dark',
+      })
+    })
+    await waitFor(() => expect(first.result.current.lastSavedAt).not.toBeNull())
+    const stored = JSON.parse(window.localStorage.getItem('ninevoxel.wallpaper.v1') || '{}')
+    expect(stored).toMatchObject({
+      wallpaperMode: 'light',
+      customWallpaper: 'data:image/jpeg;base64,AAAA',
+      customWallpaperName: 'mine.jpg',
+      customWallpaperTone: 'dark',
+    })
+    expect(updateSingleSetting).not.toHaveBeenCalled()
+    first.unmount()
+
+    const second = renderHook(() => useLauncherSettings())
+    await waitFor(() => expect(second.result.current.loaded).toBe(true))
+    expect(second.result.current.settings.wallpaperMode).toBe('light')
+    expect(second.result.current.settings.customWallpaper).toBe('data:image/jpeg;base64,AAAA')
+    expect(second.result.current.settings.customWallpaperTone).toBe('dark')
   })
 })

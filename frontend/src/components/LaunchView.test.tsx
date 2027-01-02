@@ -55,6 +55,8 @@ interface RenderOptions {
   launchError?: string | null
   onDismissLaunchError?: () => void
   onRepairInstance?: (instance: Instance) => void
+  heroImage?: string
+  heroTone?: 'dark' | 'light'
 }
 
 function renderLaunch(overrides: Partial<Instance> = {}, options: RenderOptions = {}) {
@@ -76,9 +78,27 @@ function renderLaunch(overrides: Partial<Instance> = {}, options: RenderOptions 
       onNavigateTab={options.onNavigateTab ?? vi.fn()}
       onOpenFolder={vi.fn()}
       locallyPreparing={options.locallyPreparing ?? false}
+      heroImage={options.heroImage}
+      heroTone={options.heroTone}
     />,
   )
 }
+
+describe('LaunchView 主视觉壁纸', () => {
+  it('亮色壁纸使用传入图片并切换为深色文字', () => {
+    renderLaunch({}, { heroImage: 'data:image/jpeg;base64,AAAA', heroTone: 'light' })
+    const image = screen.getByRole('img', { name: '测试实例' })
+    expect(image.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA')
+    expect(screen.getByRole('heading', { level: 1, name: '测试实例' }).className).toContain('text-slate-900')
+  })
+
+  it('实例自带 bannerUrl 时优先使用实例横幅', () => {
+    renderLaunch({ bannerUrl: 'https://example.com/banner.jpg' }, { heroImage: 'data:image/jpeg;base64,AAAA', heroTone: 'light' })
+    const image = screen.getByRole('img', { name: '测试实例' })
+    expect(image.getAttribute('src')).toBe('https://example.com/banner.jpg')
+    expect(screen.getByRole('heading', { level: 1, name: '测试实例' }).className).toContain('text-white')
+  })
+})
 
 describe('LaunchView 启动按钮状态', () => {
   it('后台核验进行中仍允许点击已安装实例启动', () => {

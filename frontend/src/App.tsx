@@ -30,6 +30,7 @@ import { useInstances } from './hooks/useInstances';
 import { useInstanceGroups } from './hooks/useInstanceGroups';
 import { isLaunchActiveState, useLaunchProcess } from './hooks/useLaunchProcess';
 import { instanceService, type InstanceConfig } from './services/instance';
+import { resolveWallpaper } from './data/wallpapers';
 import { launchInstanceFromMenu } from './services/instanceLaunch';
 import { useAccounts } from './hooks/useAccounts';
 import { runtimeService } from './services/runtime';
@@ -111,6 +112,8 @@ export default function App() {
   const effectiveTheme: 'dark' | 'light' = settings.theme === 'system'
     ? (systemPrefersDark ? 'dark' : 'light')
     : settings.theme;
+  // 启动页主视觉：跟随主题时自动使用对应亮暗内置图；用户也可固定内置图或本机自定义图片。
+  const resolvedWallpaper = resolveWallpaper(settings, effectiveTheme);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return undefined;
@@ -823,6 +826,8 @@ export default function App() {
         allInstances: instances,
         currentAccount,
         globalMemoryMb: settings.maxMemoryMb,
+        heroImage: resolvedWallpaper.src,
+        heroTone: resolvedWallpaper.tone,
         onSelectInstance: handleSelectInstance,
         onLaunchGame: handleLaunchGame,
         onRetryInstall: handleRetryInstall,

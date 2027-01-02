@@ -273,6 +273,12 @@ export interface CrashDiagnosis {
 /** 「全局设置」页内导航布局：tabs 顶部页签（默认）/ sidebar 左侧二级子菜单。 */
 export type SettingsNavMode = 'tabs' | 'sidebar';
 
+/** 启动页壁纸选择：跟随主题 / 固定暗色 / 固定亮色 / 用户自定义图片。 */
+export type WallpaperMode = 'auto' | 'dark' | 'light' | 'custom';
+
+/** 壁纸整体明暗倾向，用于决定主视觉上的遮罩与文字配色。 */
+export type WallpaperTone = 'dark' | 'light';
+
 export interface LauncherSettings {
   /** 全局设置页内导航布局（appearance.settingsNavMode）。 */
   settingsNavMode: SettingsNavMode;
@@ -299,4 +305,12 @@ export interface LauncherSettings {
   inGameOverlay: boolean;
   /** 打开 / 收起游戏内覆盖层的快捷键（至少一个修饰键 + 一个主键）。 */
   inGameOverlayHotkey: string;
+  /** 启动页壁纸模式（appearance.wallpaperMode，本地持久化）。 */
+  wallpaperMode: WallpaperMode;
+  /** 用户自定义壁纸（压缩后的 data URL；空串表示未选择）。 */
+  customWallpaper: string;
+  /** 自定义壁纸的原文件名，仅用于界面展示。 */
+  customWallpaperName: string;
+  /** 自定义壁纸的明暗倾向，用于自动匹配主视觉遮罩与文字配色。 */
+  customWallpaperTone: WallpaperTone;
 }
